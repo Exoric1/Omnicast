@@ -28,7 +28,8 @@
     "preview:ui": "node scripts/preview-server.js",
     "dist": "npm run icon && electron-builder --win --x64",
     "check:features": "electron scripts/feature-check.js",
-    "release": "node scripts/release.js"
+    "release": "node scripts/release.js",
+    "check:update-read": "node scripts/update-read-check.js"
   },
   "build": {
     "appId": "com.omnicast.app",

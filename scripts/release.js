@@ -42,8 +42,9 @@ const REPO = 'Omnicast';
 const API = 'https://api.github.com';
 const FEED = `https://github.com/${OWNER}/${REPO}/releases/latest/download`;
 
-const IS_WIN = process.platform === 'win32';
-const NPM = IS_WIN ? 'npm.cmd' : 'npm';
+// Node refuses to spawn npm.cmd directly on Windows, so npm is run through the
+// script npm itself provides - which is exactly the npm that started this run.
+const NPM_CLI = process.env.npm_execpath && /npm-cli\.js$/.test(process.env.npm_execpath) ? process.env.npm_execpath : null;
 
 // ---------------------------------------------------------------------------
 // small helpers
@@ -61,6 +62,15 @@ function fail(message) {
 function run(cmd, args, options = {}) {
   process.stdout.write(`   $ ${cmd} ${args.join(' ')}\n`);
   return execFileSync(cmd, args, { cwd: ROOT, stdio: 'inherit', ...options });
+}
+
+/** `npm run <script>`, however npm has to be reached on this platform. */
+function npm(args) {
+  if (NPM_CLI) return run(process.execPath, [NPM_CLI, ...args]);
+  // No npm around this process: let the shell resolve npm, which is how Windows
+  // finds npm.cmd without Node refusing to spawn it.
+  process.stdout.write(`   $ npm ${args.join(' ')}\n`);
+  return execFileSync('npm', args, { cwd: ROOT, stdio: 'inherit', shell: true });
 }
 
 function capture(cmd, args, options = {}) {
@@ -221,7 +231,7 @@ async function main() {
   step('version');
   if (!CURRENT) {
     process.stdout.write(`   bumping the ${LEVEL} version\n`);
-    run(NPM, ['--no-git-tag-version', 'version', LEVEL]);
+    npm(['--no-git-tag-version', 'version', LEVEL]);
   }
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const version = pkg.version;
@@ -231,15 +241,15 @@ async function main() {
   // --- 2. checks ----------------------------------------------------------
   if (!SKIP_CHECKS) {
     step('checks');
-    run(NPM, ['run', 'check']);
-    if (WITH_MATRIX) run(NPM, ['run', 'matrix']);
+    npm(['run', 'check']);
+    if (WITH_MATRIX) npm(['run', 'matrix']);
   } else {
     step('checks skipped');
   }
 
   // --- 3. build -----------------------------------------------------------
   step('build');
-  run(NPM, ['run', 'dist']);
+  npm(['run', 'dist']);
 
   const installer = path.join(ROOT, 'dist', `Omnicast-Setup-${version}.exe`);
   const manifest = path.join(ROOT, 'dist', 'latest.yml');

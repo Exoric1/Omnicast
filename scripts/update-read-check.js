@@ -1,0 +1,171 @@
+'use strict';
+
+/**
+ * Does the shipped app really read the release folder it is pointed at?
+ *
+ * The other update checks prove the mechanics against a local server. This one
+ * asks the question the release page has to answer, with the real address:
+ *
+ *   A. the packaged app, with nothing saved, reads its built-in address —
+ *      https://github.com/Exoric1/Omnicast/releases/latest/download/ — sees the
+ *      published release, and reports `current` when that release is the version
+ *      it is running.
+ *
+ *   B. the same app, pointed at a local feed that offers a higher version,
+ *      reports `available` and names that version. It reads the manifest and
+ *      nothing else: no installer is downloaded until the user asks.
+ *
+ * It runs the app with `--check-update`, which prints JSON and exits, and gives
+ * it a profile of its own, so a real installation is never touched.
+ *
+ *   npm run check:update-read
+ *
+ * Run it after `npm run release`: A fails when the release's manifest is not
+ * live yet, which is exactly the failure worth catching.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const http = require('http');
+const crypto = require('crypto');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const EXE = path.join(ROOT, 'dist', 'win-unpacked', 'Omnicast.exe');
+const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+const PORT = Number(process.env.UPDATE_READ_PORT || 8975);
+const FEED = `http://127.0.0.1:${PORT}/`;
+const NEXT = '99.0.1';
+const INSTALLER = `Omnicast-Setup-${NEXT}.exe`;
+
+const results = [];
+function check(name, ok, detail) {
+  results.push({ name, ok });
+  console.log(`  ${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  ${detail}` : ''}`);
+}
+
+function scratch(name) {
+  const dir = path.join(os.tmpdir(), `omnicast-update-read-${name}`);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** Run the shipped app's own update check and read what it reports. */
+function checkUpdate(label, profile, env = {}) {
+  const out = path.join(profile, 'update-check.json');
+  const started = Date.now();
+  const res = spawnSync(EXE, [`--user-data-dir=${profile}`, '--check-update', `--check-update-out=${out}`], {
+    encoding: 'utf8',
+    timeout: 180000,
+    env: { ...process.env, ...env },
+  });
+  const ms = Date.now() - started;
+
+  if (!fs.existsSync(out)) {
+    return { failed: `the app wrote no result (exit ${res.status}) ${(res.stderr || '').slice(0, 300)}`, ms };
+  }
+  try {
+    return { ...JSON.parse(fs.readFileSync(out, 'utf8')), ms };
+  } catch (err) {
+    return { failed: `the result was not JSON: ${err.message}`, ms };
+  }
+}
+
+async function main() {
+  if (!fs.existsSync(EXE)) {
+    console.error(`the packaged app is not built: ${EXE}`);
+    process.exit(1);
+  }
+
+  // --- A. the address built into the app, over the real network ------------
+  const bare = scratch('builtin');
+  const a = checkUpdate('A', bare);
+  if (a.failed) {
+    check('the shipped app reads its built-in release folder', false, a.failed);
+  } else {
+    check(
+      'the shipped app reads its built-in release folder',
+      a.feedSource === 'default' && /^https:\/\/github\.com\/Exoric1\/Omnicast\/releases\/latest\/download\/$/.test(a.feed || ''),
+      `${a.feed} (from the ${a.feedSource})`
+    );
+    check(
+      `and reports no update when that release is v${VERSION}`,
+      a.status === 'current' && String(a.currentVersion) === VERSION,
+      `status ${a.status}, running ${a.currentVersion}, latest ${a.latestVersion}`
+    );
+  }
+
+  // --- B. a higher version is offered, not installed ----------------------
+  const stub = crypto.randomBytes(2048);
+  const sha512 = crypto.createHash('sha512').update(stub).digest('base64');
+  const requests = [];
+  const manifest = [
+    `version: ${NEXT}`,
+    'files:',
+    `  - url: ${INSTALLER}`,
+    `    sha512: ${sha512}`,
+    `    size: ${stub.length}`,
+    `path: ${INSTALLER}`,
+    `sha512: ${sha512}`,
+    'releaseDate: 2026-12-12T00:00:00.000Z',
+    '',
+  ].join('\n');
+
+  const server = http.createServer((req, res) => {
+    const url = req.url.split('?')[0];
+    requests.push(url);
+    if (url === '/latest.yml') {
+      res.writeHead(200, { 'Content-Type': 'text/yaml' });
+      res.end(manifest);
+      return;
+    }
+    if (url === `/${INSTALLER}`) {
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(stub.length) });
+      res.end(stub);
+      return;
+    }
+    res.writeHead(404);
+    res.end('not found');
+  });
+  await new Promise((resolve) => server.listen(PORT, '127.0.0.1', resolve));
+
+  const pointed = scratch('higher');
+  fs.writeFileSync(
+    path.join(pointed, 'update-feed.json'),
+    `${JSON.stringify({ url: FEED }, null, 2)}\n`,
+    'utf8'
+  );
+
+  try {
+    const b = checkUpdate('B', pointed, { OMNICAST_UPDATE_FEED: '' });
+    if (b.failed) {
+      check('a higher version is offered', false, b.failed);
+    } else {
+      check(
+        'a higher version on the source is offered, with its number',
+        b.status === 'available' && String(b.latestVersion) === NEXT,
+        `status ${b.status}, running ${b.currentVersion}, offered ${b.latestVersion}`
+      );
+      check(
+        'and nothing was downloaded before the user asks',
+        requests.includes('/latest.yml') && !requests.includes(`/${INSTALLER}`),
+        `requests: ${requests.join(', ') || '(none)'}`
+      );
+    }
+  } finally {
+    server.close();
+    fs.rmSync(bare, { recursive: true, force: true });
+    fs.rmSync(pointed, { recursive: true, force: true });
+  }
+
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} update-read checks passed.`);
+  process.exit(failed.length ? 1 : 0);
+}
+
+main().catch((err) => {
+  console.error(err && err.stack ? err.stack : err);
+  process.exit(1);
+});
