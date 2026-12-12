@@ -471,6 +471,18 @@ server), and once with the source set the way the app sets it, where the server
 must see the manifest request. That request can only come from the saved setting, and nothing is
 downloaded until the user asks.
 
+```bash
+npm run check:update-read
+```
+
+This is the only check that uses the real address. It runs the *shipped* app's
+`--check-update` with nothing saved, so the app reads
+`https://github.com/Exoric1/Omnicast/releases/latest/download/latest.yml` and
+reports `current` when the published release is the version it is running. It then
+points the app at a local feed that offers a higher version, and checks that the
+version is offered and that nothing is downloaded. Run it after a release: it fails
+until that release's manifest is live.
+
 ---
 
 ## Development
@@ -491,6 +503,7 @@ npm run check:features # batches, presets, watch folder, cancel, 200 files
 npm run check:update   # the in-app updater, against a local feed
 npm run check:scale    # the window at 100%, 125% and 150% display scaling
 npm run check          # smoke, electron, ui, features and update
+npm run check:update-read # the shipped app against the published release
 
 npm run preview:ui     # design harness: real UI in a browser, stubbed file IO
 npm run dist           # build dist/Omnicast-Setup-<version>.exe

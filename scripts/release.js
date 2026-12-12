@@ -315,7 +315,10 @@ async function main() {
     }
     let log = '';
     try {
-      const previous = git(['describe', '--tags', '--abbrev=0', `${tag}^`]);
+      // The first release has no previous tag; that is not an error worth printing.
+      const previous = git(['describe', '--tags', '--abbrev=0', `${tag}^`], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
       log = git(['log', `${previous}..HEAD`, '--pretty=- %s']).split('\n').slice(0, 40).join('\n');
     } catch {
       log = '';

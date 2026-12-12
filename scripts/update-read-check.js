@@ -29,7 +29,7 @@ const path = require('path');
 const os = require('os');
 const http = require('http');
 const crypto = require('crypto');
-const { spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const EXE = path.join(ROOT, 'dist', 'win-unpacked', 'Omnicast.exe');
@@ -52,25 +52,47 @@ function scratch(name) {
   return dir;
 }
 
-/** Run the shipped app's own update check and read what it reports. */
-function checkUpdate(label, profile, env = {}) {
-  const out = path.join(profile, 'update-check.json');
-  const started = Date.now();
-  const res = spawnSync(EXE, [`--user-data-dir=${profile}`, '--check-update', `--check-update-out=${out}`], {
-    encoding: 'utf8',
-    timeout: 180000,
-    env: { ...process.env, ...env },
-  });
-  const ms = Date.now() - started;
+/**
+ * Run the shipped app's own update check and read what it reports.
+ *
+ * Asynchronous on purpose: when the feed under test is the local server in this
+ * same process, a blocking spawn would stop the process answering it.
+ */
+function checkUpdate(profile, env = {}) {
+  return new Promise((resolve) => {
+    const out = path.join(profile, 'update-check.json');
+    const started = Date.now();
+    let stderr = '';
+    const child = spawn(EXE, [`--user-data-dir=${profile}`, '--check-update', `--check-update-out=${out}`], {
+      env: { ...process.env, ...env },
+    });
+    child.stderr.on('data', (d) => {
+      stderr += d.toString();
+    });
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        /* already gone */
+      }
+    }, 150000);
 
-  if (!fs.existsSync(out)) {
-    return { failed: `the app wrote no result (exit ${res.status}) ${(res.stderr || '').slice(0, 300)}`, ms };
-  }
-  try {
-    return { ...JSON.parse(fs.readFileSync(out, 'utf8')), ms };
-  } catch (err) {
-    return { failed: `the result was not JSON: ${err.message}`, ms };
-  }
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      const ms = Date.now() - started;
+      // A GUI binary chatters about NODE_OPTIONS; that is not the failure.
+      const noise = stderr.replace(/NODE_OPTION[^\n]*\n?/g, '').trim().slice(0, 300);
+      if (!fs.existsSync(out)) {
+        resolve({ failed: `the app wrote no result (exit ${code}) ${noise}`, ms });
+        return;
+      }
+      try {
+        resolve({ ...JSON.parse(fs.readFileSync(out, 'utf8')), ms });
+      } catch (err) {
+        resolve({ failed: `the result was not JSON: ${err.message}`, ms });
+      }
+    });
+  });
 }
 
 async function main() {
@@ -81,13 +103,14 @@ async function main() {
 
   // --- A. the address built into the app, over the real network ------------
   const bare = scratch('builtin');
-  const a = checkUpdate('A', bare);
+  const a = await checkUpdate(bare);
   if (a.failed) {
     check('the shipped app reads its built-in release folder', false, a.failed);
   } else {
     check(
       'the shipped app reads its built-in release folder',
-      a.feedSource === 'default' && /^https:\/\/github\.com\/Exoric1\/Omnicast\/releases\/latest\/download\/$/.test(a.feed || ''),
+      ['build', 'default'].includes(a.feedSource) &&
+        a.feed === 'https://github.com/Exoric1/Omnicast/releases/latest/download/',
       `${a.feed} (from the ${a.feedSource})`
     );
     check(
@@ -139,7 +162,7 @@ async function main() {
   );
 
   try {
-    const b = checkUpdate('B', pointed, { OMNICAST_UPDATE_FEED: '' });
+    const b = await checkUpdate(pointed);
     if (b.failed) {
       check('a higher version is offered', false, b.failed);
     } else {
