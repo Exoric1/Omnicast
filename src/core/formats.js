@@ -1,0 +1,272 @@
+'use strict';
+
+/**
+ * The format registry.
+ *
+ * Every format Omnicast understands, what category it belongs to, the MIME it
+ * maps to and a human label. Engines reference these keys, never extensions
+ * directly, so there is exactly one source of truth for "what is a wav".
+ */
+
+// category -> formats. `doc` means "a real document container", `data` means
+// "structured records", `text` means "markup / plain text".
+const FORMATS = {
+  // ---- images -------------------------------------------------------------
+  png: { cat: 'image', mime: 'image/png', label: 'PNG' },
+  jpg: { cat: 'image', mime: 'image/jpeg', label: 'JPEG', aliases: ['jpeg', 'jfif'] },
+  webp: { cat: 'image', mime: 'image/webp', label: 'WebP' },
+  avif: { cat: 'image', mime: 'image/avif', label: 'AVIF' },
+  gif: { cat: 'image', mime: 'image/gif', label: 'GIF' },
+  bmp: { cat: 'image', mime: 'image/bmp', label: 'BMP' },
+  tiff: { cat: 'image', mime: 'image/tiff', label: 'TIFF', aliases: ['tif'] },
+  ico: { cat: 'image', mime: 'image/x-icon', label: 'Icon' },
+  svg: { cat: 'image', mime: 'image/svg+xml', label: 'SVG' },
+  ppm: { cat: 'image', mime: 'image/x-portable-pixmap', label: 'PPM' },
+  pgm: { cat: 'image', mime: 'image/x-portable-graymap', label: 'PGM' },
+  pbm: { cat: 'image', mime: 'image/x-portable-bitmap', label: 'PBM' },
+  tga: { cat: 'image', mime: 'image/x-tga', label: 'TGA' },
+  // High dynamic range rasters. libvips in this build has no OpenEXR or
+  // Radiance reader, so these two go through ffmpeg, which reads and writes
+  // both (verified against files ffmpeg produced itself).
+  exr: { cat: 'image', mime: 'image/x-exr', label: 'OpenEXR' },
+  hdr: { cat: 'image', mime: 'image/vnd.radiance', label: 'Radiance HDR', aliases: ['rgbe'] },
+
+  // ---- audio --------------------------------------------------------------
+  mp3: { cat: 'audio', mime: 'audio/mpeg', label: 'MP3' },
+  wav: { cat: 'audio', mime: 'audio/wav', label: 'WAV' },
+  flac: { cat: 'audio', mime: 'audio/flac', label: 'FLAC' },
+  ogg: { cat: 'audio', mime: 'audio/ogg', label: 'OGG' },
+  opus: { cat: 'audio', mime: 'audio/opus', label: 'Opus' },
+  aac: { cat: 'audio', mime: 'audio/aac', label: 'AAC' },
+  m4a: { cat: 'audio', mime: 'audio/mp4', label: 'M4A' },
+  wma: { cat: 'audio', mime: 'audio/x-ms-wma', label: 'WMA' },
+  aiff: { cat: 'audio', mime: 'audio/aiff', label: 'AIFF' },
+  amr: { cat: 'audio', mime: 'audio/amr', label: 'AMR' },
+  mp2: { cat: 'audio', mime: 'audio/mpeg', label: 'MP2' },
+  ac3: { cat: 'audio', mime: 'audio/ac3', label: 'AC-3' },
+  eac3: { cat: 'audio', mime: 'audio/eac3', label: 'E-AC-3' },
+  au: { cat: 'audio', mime: 'audio/basic', label: 'AU', aliases: ['snd'] },
+  m4b: { cat: 'audio', mime: 'audio/mp4', label: 'M4B audiobook' },
+  // Lossless and legacy formats the bundled ffmpeg both reads and writes.
+  wv: { cat: 'audio', mime: 'audio/x-wavpack', label: 'WavPack' },
+  tta: { cat: 'audio', mime: 'audio/x-tta', label: 'True Audio' },
+  caf: { cat: 'audio', mime: 'audio/x-caf', label: 'Apple CAF' },
+  spx: { cat: 'audio', mime: 'audio/x-speex', label: 'Speex', aliases: ['speex'] },
+  // DSD in a .dsf container. ffmpeg decodes it but has no DSD encoder in this
+  // build, so it is a source only: listing it as a target would be a lie.
+  dsf: { cat: 'audio', mime: 'audio/x-dsf', label: 'DSD (DSF)', readOnly: true },
+
+  // ---- video --------------------------------------------------------------
+  mp4: { cat: 'video', mime: 'video/mp4', label: 'MP4' },
+  webm: { cat: 'video', mime: 'video/webm', label: 'WebM' },
+  mkv: { cat: 'video', mime: 'video/x-matroska', label: 'MKV' },
+  avi: { cat: 'video', mime: 'video/x-msvideo', label: 'AVI' },
+  mov: { cat: 'video', mime: 'video/quicktime', label: 'MOV' },
+  wmv: { cat: 'video', mime: 'video/x-ms-wmv', label: 'WMV' },
+  flv: { cat: 'video', mime: 'video/x-flv', label: 'FLV' },
+  m4v: { cat: 'video', mime: 'video/x-m4v', label: 'M4V' },
+  ogv: { cat: 'video', mime: 'video/ogg', label: 'OGV', aliases: ['ogm'] },
+  ts: { cat: 'video', mime: 'video/mp2t', label: 'MPEG-TS' },
+  mpg: { cat: 'video', mime: 'video/mpeg', label: 'MPEG', aliases: ['mpeg'] },
+  '3gp': { cat: 'video', mime: 'video/3gpp', label: '3GP' },
+  '3g2': { cat: 'video', mime: 'video/3gpp2', label: '3G2' },
+  vob: { cat: 'video', mime: 'video/dvd', label: 'DVD VOB' },
+  f4v: { cat: 'video', mime: 'video/x-f4v', label: 'F4V' },
+  // Blu-ray, AVCHD and set-top-box transport streams (the files that live in
+  // a disc's BDMV/STREAM folder) plus the other containers a movie arrives in.
+  m2ts: { cat: 'video', mime: 'video/mp2t', label: 'Blu-ray M2TS', aliases: ['mts', 'm2t', 'trp'] },
+  divx: { cat: 'video', mime: 'video/x-msvideo', label: 'DivX', aliases: ['xvid'] },
+  rm: { cat: 'video', mime: 'application/vnd.rn-realmedia', label: 'RealMedia', aliases: ['rmvb'] },
+  asf: { cat: 'video', mime: 'video/x-ms-asf', label: 'ASF' },
+  dv: { cat: 'video', mime: 'video/dv', label: 'DV', aliases: ['dif'] },
+  mxf: { cat: 'video', mime: 'application/mxf', label: 'MXF' },
+  wtv: { cat: 'video', mime: 'video/x-ms-wtv', label: 'WTV' },
+  y4m: { cat: 'video', mime: 'video/x-yuv4mpeg', label: 'YUV4MPEG', aliases: ['yuv4mpeg'] },
+  m2v: { cat: 'video', mime: 'video/mpeg', label: 'MPEG-2 Video' },
+  h264: { cat: 'video', mime: 'video/h264', label: 'H.264 raw', aliases: ['264', 'avc'] },
+  hevc: { cat: 'video', mime: 'video/hevc', label: 'HEVC raw', aliases: ['265', 'h265'] },
+  // Next-generation codecs in an IVF container. WebM already carries VP9, so
+  // these two exist for the case that asks for the codec itself.
+  av1: { cat: 'video', mime: 'video/av1', label: 'AV1 video (IVF)' },
+  vp9: { cat: 'video', mime: 'video/vp9', label: 'VP9 video (IVF)' },
+
+  // ---- documents ----------------------------------------------------------
+  pdf: { cat: 'doc', mime: 'application/pdf', label: 'PDF' },
+  docx: { cat: 'doc', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', label: 'Word' },
+  odt: { cat: 'doc', mime: 'application/vnd.oasis.opendocument.text', label: 'OpenDocument Text' },
+  ods: { cat: 'doc', mime: 'application/vnd.oasis.opendocument.spreadsheet', label: 'OpenDocument Sheet' },
+  epub: { cat: 'doc', mime: 'application/epub+zip', label: 'EPUB' },
+  mobi: { cat: 'doc', mime: 'application/x-mobipocket-ebook', label: 'Kindle MOBI', aliases: ['prc'] },
+  azw3: { cat: 'doc', mime: 'application/vnd.amazon.ebook', label: 'Kindle AZW3', aliases: ['kf8'] },
+  azw: { cat: 'doc', mime: 'application/vnd.amazon.ebook', label: 'Kindle AZW' },
+  rtf: { cat: 'doc', mime: 'application/rtf', label: 'RTF' },
+  // A comic archive is a zip of page images. Read-only source: it becomes a
+  // paginated PDF. (.cbr is RAR, which nothing bundled can open.)
+  cbz: { cat: 'doc', mime: 'application/vnd.comicbook+zip', label: 'Comic book (CBZ)' },
+
+  // ---- structured data ----------------------------------------------------
+  json: { cat: 'data', mime: 'application/json', label: 'JSON' },
+  csv: { cat: 'data', mime: 'text/csv', label: 'CSV' },
+  tsv: { cat: 'data', mime: 'text/tab-separated-values', label: 'TSV' },
+  yaml: { cat: 'data', mime: 'application/yaml', label: 'YAML', aliases: ['yml'] },
+  xml: { cat: 'data', mime: 'application/xml', label: 'XML' },
+  toml: { cat: 'data', mime: 'application/toml', label: 'TOML' },
+  ini: { cat: 'data', mime: 'text/plain', label: 'INI' },
+  properties: { cat: 'data', mime: 'text/plain', label: 'Properties' },
+  jsonl: { cat: 'data', mime: 'application/x-ndjson', label: 'JSON Lines', aliases: ['ndjson'] },
+  xlsx: { cat: 'data', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', label: 'Excel', sheet: true },
+
+  // ---- map packs and other bundles -----------------------------------------
+  // A map pack is a container, not a medium: a `.mappack` holds one or more
+  // files plus an index describing them. Registered so that the packs people
+  // already have are recognised and can be read, and so a conversion can be
+  // bundled into one.
+  mappack: { cat: 'archive', mime: 'application/x-mappack', label: 'Map pack' },
+
+  // ---- text / markup ------------------------------------------------------
+  txt: { cat: 'text', mime: 'text/plain', label: 'Text' },
+  md: { cat: 'text', mime: 'text/markdown', label: 'Markdown', aliases: ['markdown'] },
+  html: { cat: 'text', mime: 'text/html', label: 'HTML', aliases: ['htm'] },
+  srt: { cat: 'text', mime: 'application/x-subrip', label: 'SubRip' },
+  vtt: { cat: 'text', mime: 'text/vtt', label: 'WebVTT' },
+  // The rest of the subtitle dialects people actually have on disk. All five
+  // convert to each other and to text/markup through the same cue model.
+  ass: { cat: 'text', mime: 'text/x-ass', label: 'ASS/SSA subtitle', aliases: ['ssa'] },
+  sbv: { cat: 'text', mime: 'text/x-subviewer', label: 'SubViewer (SBV)' },
+  lrc: { cat: 'text', mime: 'text/x-lrc', label: 'LRC lyrics' },
+  smi: { cat: 'text', mime: 'application/x-sami', label: 'SAMI', aliases: ['sami'] },
+};
+
+// alias -> canonical key
+const ALIAS = {};
+for (const [key, def] of Object.entries(FORMATS)) {
+  ALIAS[key] = key;
+  for (const a of def.aliases || []) ALIAS[a] = key;
+}
+
+const IMAGES = keysOf('image');
+const AUDIO = keysOf('audio');
+const VIDEO = keysOf('video');
+const DOCS = keysOf('doc');
+const DATA = keysOf('data');
+const TEXT = keysOf('text');
+const ARCHIVE = keysOf('archive');
+
+// Video containers that carry no audio track, so nothing may be mapped into
+// them. Kept here (rather than in the planner) because both the planner and the
+// ffmpeg engine need the same answer.
+const VIDEO_ONLY = ['m2v', 'y4m', 'h264', 'hevc', 'av1', 'vp9'];
+const VIDEO_WITH_AUDIO = VIDEO.filter((v) => !VIDEO_ONLY.includes(v));
+
+// Formats that can never hold an audio track: images, documents, records, text,
+// the video-only streams above, and GIF (which is a picture sequence). Asking
+// ffmpeg to extract audio from one of these produces an unwritable file, so the
+// planner does not offer audio targets from them at all.
+const SILENT = [...IMAGES, ...DOCS, ...DATA, ...TEXT, ...VIDEO_ONLY, 'gif'];
+
+// Targets that only mean anything when the source has words in it. A picture or
+// a movie has no text layer, and chaining one to PDF and extracting anyway
+// produces an empty file rather than text.
+const TEXTUAL_TARGETS = ['txt', 'md', 'html', 'docx', 'odt', 'epub', 'rtf', 'srt', 'vtt', 'ass', 'sbv', 'lrc', 'smi'];
+
+// The subtitle dialects, in the order the planner prefers them.
+const SUBTITLES = ['srt', 'vtt', 'ass', 'sbv', 'lrc', 'smi'];
+
+// Every audio format ffmpeg can decode, and the subset it can also encode.
+// A source-only format (`readOnly`) may start a conversion but is never offered
+// as a target.
+const AUDIO_READ = AUDIO;
+const AUDIO_WRITE = AUDIO.filter((a) => !FORMATS[a].readOnly);
+const VIDEO_WRITE = VIDEO.filter((v) => !FORMATS[v].readOnly);
+
+// Rasters ffmpeg decodes and encodes. libvips cannot read exr or hdr, so the
+// planner treats those as ffmpeg-only instead of promising sharp can touch them.
+const IMAGE_FF_READ = ['png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff', 'tga', 'ppm', 'pgm', 'pbm', 'ico', 'exr', 'hdr'];
+const IMAGE_FF_WRITE = ['png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff', 'tga', 'ppm', 'pgm', 'pbm', 'exr', 'hdr'];
+// Rasters that only ffmpeg can read (no libvips decoder in this build).
+const IMAGE_FF_ONLY = ['exr', 'hdr'];
+
+// Formats ffmpeg can reasonably read and write.
+const FF_IN = new Set([...AUDIO_READ, ...VIDEO, IMAGE_FF_READ, 'svg']);
+const FF_OUT = new Set([...AUDIO_WRITE, ...VIDEO_WRITE, IMAGE_FF_WRITE]);
+
+// Formats sharp reads / writes.
+const SHARP_IN = new Set(['png', 'jpg', 'webp', 'avif', 'gif', 'tiff', 'svg', 'bmp']);
+const SHARP_OUT = new Set(['png', 'jpg', 'webp', 'avif', 'gif', 'tiff']);
+
+function keysOf(cat) {
+  return Object.keys(FORMATS).filter((k) => FORMATS[k].cat === cat);
+}
+
+function isFormat(key) {
+  return Object.prototype.hasOwnProperty.call(FORMATS, key);
+}
+
+function canon(ext) {
+  if (!ext) return null;
+  const e = String(ext).toLowerCase().replace(/^\./, '').trim();
+  return ALIAS[e] || null;
+}
+
+function meta(key) {
+  return FORMATS[key] || null;
+}
+
+function categoryOf(key) {
+  return key && FORMATS[key] ? FORMATS[key].cat : null;
+}
+
+/** Every canonical format key, grouped, for the UI. */
+function catalog() {
+  return {
+    image: IMAGES,
+    audio: AUDIO,
+    video: VIDEO,
+    doc: DOCS,
+    data: DATA,
+    archive: ARCHIVE,
+    text: TEXT,
+  };
+}
+
+/** Human list of all target formats with labels + categories. */
+function allTargets() {
+  return Object.keys(FORMATS).map((key) => ({
+    ext: key,
+    label: FORMATS[key].label,
+    cat: FORMATS[key].cat,
+  }));
+}
+
+module.exports = {
+  FORMATS,
+  ALIAS,
+  IMAGES,
+  AUDIO,
+  VIDEO,
+  VIDEO_WITH_AUDIO,
+  VIDEO_ONLY,
+  VIDEO_WRITE,
+  AUDIO_READ,
+  AUDIO_WRITE,
+  SILENT,
+  SUBTITLES,
+  TEXTUAL_TARGETS,
+  IMAGE_FF_READ,
+  IMAGE_FF_WRITE,
+  IMAGE_FF_ONLY,
+  DOCS,
+  DATA,
+  TEXT,
+  ARCHIVE,
+  FF_IN,
+  FF_OUT,
+  SHARP_IN,
+  SHARP_OUT,
+  canon,
+  meta,
+  isFormat,
+  categoryOf,
+  catalog,
+  allTargets,
+};

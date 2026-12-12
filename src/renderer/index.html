@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self';" />
+<title>Omnicast</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app">
+
+    <!-- ================= title bar ================= -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="21" height="21">
+            <path d="M6 5h12l8 8v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+            <path d="M11 19l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M16 14v9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <strong>Omnicast</strong>
+          <span class="version" id="version">—</span>
+        </div>
+      </div>
+
+      <div class="engine-pills" id="engine-pills" aria-label="Conversion engines"></div>
+
+      <div class="topbar-actions">
+        <button class="btn update-pill hidden" id="btn-update-pill" title="An update is ready to install">
+          <span class="dot"></span><span id="update-pill-text">Update available</span>
+        </button>
+        <button class="btn ghost icon-only" id="btn-theme" title="Switch between the dark and light interface" aria-label="Switch theme">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+            <path class="icon-moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+            <g class="icon-sun">
+              <circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.9"/>
+              <path d="M12 2.6v2.2M12 19.2v2.2M4.7 4.7l1.6 1.6M17.7 17.7l1.6 1.6M2.6 12h2.2M19.2 12h2.2M4.7 19.3l1.6-1.6M17.7 6.3l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+            </g>
+          </svg>
+        </button>
+        <button class="btn ghost" id="btn-formats-top" title="See every format Omnicast understands">Formats</button>
+        <button class="btn ghost" id="btn-add-folder" title="Add a whole folder, with the option to keep its tree (Ctrl+Shift+F)">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <path d="M3 7h6l2 2h10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+          </svg>
+          Folder
+        </button>
+        <button class="btn primary" id="btn-add" title="Add files (Ctrl+O)">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+          Add files
+        </button>
+      </div>
+    </header>
+
+    <!-- ================= the conversion pipeline ================= -->
+    <div class="toolbar" id="pipeline">
+      <div class="pipe-step">
+        <span class="step-index">1</span>
+        <div class="field">
+          <label for="target">Convert everything to</label>
+          <div class="target-row">
+            <select id="target" class="select">
+              <option value="">Choose a format…</option>
+            </select>
+            <button class="btn icon-only" id="btn-picker" title="Browse the formats that fit what you have queued" aria-label="Browse formats">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                <circle cx="11" cy="11" r="6.4" fill="none" stroke="currentColor" stroke-width="2"/>
+                <path d="M15.8 15.8 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pipe-arrow" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16"><path d="M5 12h13m0 0-5-5m5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+
+      <div class="pipe-step grow">
+        <span class="step-index">2</span>
+        <div class="field grow">
+          <label for="outdir">Save to</label>
+          <div class="path-row">
+            <div class="path-field">
+              <input id="outdir" class="input" type="text" placeholder="Same folder as each original file" spellcheck="false" />
+              <button class="path-clear hidden" id="btn-reset-out" title="Use each file's own folder" aria-label="Clear output folder">✕</button>
+            </div>
+            <button class="btn" id="btn-browse">Browse</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pipe-arrow" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="16" height="16"><path d="M5 12h13m0 0-5-5m5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+
+      <div class="pipe-step">
+        <span class="step-index">3</span>
+        <div class="field">
+          <label for="conflict">If a file exists</label>
+          <select id="conflict" class="select">
+            <option value="rename">Keep both (rename)</option>
+            <option value="overwrite">Overwrite</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="toolbar-actions">
+        <button class="btn primary lg" id="btn-convert" disabled>
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+            <path d="M5 12h13m0 0-5-5m5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          Convert
+        </button>
+        <button class="btn danger lg hidden" id="btn-cancel">Cancel</button>
+      </div>
+    </div>
+
+    <div class="progress-wrap hidden" id="progress-wrap">
+      <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+      <div class="progress-row">
+        <div class="progress-label" id="progress-label">Working…</div>
+        <div class="progress-total" id="progress-total"></div>
+      </div>
+    </div>
+
+    <!-- ================= queue + panels ================= -->
+    <main class="content">
+      <section class="queue-pane">
+        <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Add files to convert">
+          <div class="dropzone-inner">
+            <div class="drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 48 48" width="46" height="46">
+                <path d="M24 33V13m0 0l-8 8m8-8l8 8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M9 30v6a3 3 0 0 0 3 3h24a3 3 0 0 0 3-3v-6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <h2>Drop files here to convert</h2>
+            <p class="lead">Any mix of images, audio, video, documents, spreadsheets, ebooks, map packs and data files — Blu-ray and DVD clips included.</p>
+            <p class="drop-hint">…or <b>click anywhere in this panel</b> to browse</p>
+
+            <div class="hero-stats">
+              <div class="hero-stat">
+                <b id="format-count">—</b>
+                <span>formats</span>
+              </div>
+              <div class="hero-stat">
+                <b id="engine-count">—</b>
+                <span>engines</span>
+              </div>
+              <div class="hero-stat">
+                <b>0</b>
+                <span>uploads</span>
+              </div>
+            </div>
+
+            <p class="hint">Dropping a whole disc folder picks the main movie out of its BDMV/STREAM automatically.</p>
+            <p class="hint offline">Everything runs on this computer. Nothing is uploaded.</p>
+          </div>
+        </div>
+
+        <div class="queue hidden" id="queue-wrap">
+          <div class="queue-head">
+            <div class="queue-title">
+              <span class="queue-count" id="queue-count">0 files</span>
+              <div class="queue-summary" id="queue-summary"></div>
+            </div>
+            <div class="queue-head-actions">
+              <div class="quick-actions" id="quick-actions">
+                <button class="btn ghost small hidden" id="btn-pull-audio" title="Set every video to pull its audio out as MP3">Pull audio</button>
+                <button class="btn ghost small hidden" id="btn-frames" title="Write every frame of each video as a numbered image">Frames</button>
+                <button class="btn ghost small hidden" id="btn-combine" title="Build one clip from the images in the queue">Images → video</button>
+              </div>
+              <span class="hint" id="common-hint"></span>
+              <button class="btn ghost small" id="btn-clear">Clear all</button>
+            </div>
+          </div>
+
+          <div class="queue-tools" id="queue-tools">
+            <div class="tool-field">
+              <label for="preset-select">Preset</label>
+              <div class="tool-row">
+                <select id="preset-select" class="select" title="Apply a preset to the whole queue">
+                  <option value="">Choose a preset…</option>
+                </select>
+                <button class="btn ghost small" id="btn-preset-save" title="Save the current format and options as a named preset">Save</button>
+                <button class="btn ghost small hidden" id="btn-preset-delete" title="Delete this preset">Delete</button>
+              </div>
+            </div>
+            <div class="tool-field">
+              <label for="concurrency">Files at once</label>
+              <select id="concurrency" class="select" title="How many files convert at the same time">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+                <option value="6">6</option>
+                <option value="8">8</option>
+              </select>
+            </div>
+            <label class="checkbox inline" title="Keep the folder tree when a folder is converted">
+              <input type="checkbox" id="keep-tree" checked /> Keep folders
+            </label>
+            <label class="checkbox inline" title="Leave out files whose result is already there">
+              <input type="checkbox" id="skip-existing" /> Skip done files
+            </label>
+          </div>
+
+          <div class="batch-summary hidden" id="batch-summary"></div>
+          <ul class="queue-list" id="queue-list"></ul>
+        </div>
+      </section>
+
+      <aside class="side-pane">
+        <div class="panel" id="panel-watch">
+          <div class="panel-head">
+            <h3>Watch folder</h3>
+            <label class="switch" title="Convert anything dropped into the watched folder">
+              <input type="checkbox" id="watch-toggle" />
+              <span class="track"><span class="knob"></span></span>
+            </label>
+          </div>
+          <div class="watch-body">
+            <div class="watch-row">
+              <button class="btn small" id="btn-watch-choose">Choose folder…</button>
+              <select id="watch-preset" class="select small" title="The preset used for new files"></select>
+            </div>
+            <div class="watch-dir" id="watch-dir">No folder chosen.</div>
+            <div class="hint" id="watch-count">Off. Nothing is being watched.</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Options</h3>
+            <span class="panel-sub" id="options-scope">Applies to what you're converting</span>
+          </div>
+          <div class="options" id="options"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Activity</h3>
+            <button class="btn ghost small" id="btn-clear-log" title="Clear the activity log">Clear log</button>
+          </div>
+          <div class="log" id="log"></div>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="statusbar">
+      <span id="status-text">Ready.</span>
+      <span class="spacer"></span>
+      <div class="shortcuts">
+        <span class="kbd-hint"><b>Ctrl</b>+<b>O</b> add</span>
+        <span class="kbd-hint"><b>Ctrl</b>+<b>Enter</b> convert</span>
+        <span class="kbd-hint"><b>Esc</b> cancel</span>
+        <button class="btn ghost small" id="btn-shortcuts" title="Every keyboard shortcut (F1)">Keys</button>
+      </div>
+      <span id="status-detail"></span>
+    </footer>
+  </div>
+
+  <!-- ================= update prompt ================= -->
+  <div class="modal hidden" id="update-modal">
+    <div class="modal-card update-card">
+      <div class="update-head">
+        <div class="update-icon" id="update-icon" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="22" height="22">
+            <path d="M16 22V9m0 0l-5.5 5.5M16 9l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M7 20v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="update-head-text">
+          <h2 id="update-title">Update available</h2>
+          <p id="update-subtitle" class="update-sub">—</p>
+        </div>
+        <button class="btn ghost small" id="btn-update-close" title="Not now">✕</button>
+      </div>
+
+      <div class="update-body">
+        <div class="update-meta" id="update-meta">
+          <div class="update-ver">
+            <span class="uv-label">Installed</span>
+            <span class="uv-value" id="update-from">—</span>
+          </div>
+          <div class="update-arrow" aria-hidden="true">→</div>
+          <div class="update-ver">
+            <span class="uv-label">Available</span>
+            <span class="uv-value accent" id="update-to">—</span>
+          </div>
+          <div class="update-size" id="update-size"></div>
+        </div>
+
+        <div class="update-notes hidden" id="update-notes-wrap">
+          <div class="update-notes-title">What's new</div>
+          <div class="update-notes" id="update-notes"></div>
+        </div>
+
+        <div class="update-progress hidden" id="update-progress">
+          <div class="progress-bar"><div class="progress-fill" id="update-fill"></div></div>
+          <div class="update-progress-label" id="update-progress-label">Downloading…</div>
+        </div>
+
+        <div class="update-error hidden" id="update-error"></div>
+
+        <div class="update-source hidden" id="update-source-wrap">
+          <div class="update-notes-title">Where updates come from</div>
+          <div class="update-source-row">
+            <input class="input" id="update-feed-input" type="text" spellcheck="false"
+                   placeholder="https://github.com/Exoric1/Omnicast/releases/latest/download/" />
+            <button class="btn primary" id="btn-update-feed-save">Save</button>
+          </div>
+          <p class="update-source-help">
+            The web address of the folder that holds your release files — <b>latest.yml</b> and the
+            installer. Omnicast only ever reads that folder, and the address can be changed again
+            at any time without reinstalling.
+          </p>
+        </div>
+
+        <p class="update-hint" id="update-hint">
+          Omnicast will close, install the update, and reopen on the new version. Nothing is lost —
+          your queue and settings live for as long as the app is open.
+        </p>
+      </div>
+
+      <div class="update-actions">
+        <button class="btn ghost" id="btn-update-later">Not now</button>
+        <button class="btn" id="btn-update-download">Download update</button>
+        <button class="btn primary hidden" id="btn-update-install">Restart and install</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= format reference ================= -->
+  <div class="modal hidden" id="formats-modal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>Supported formats</h2>
+        <input class="input" id="formats-search" type="search" placeholder="Filter formats…" spellcheck="false" />
+        <button class="btn ghost" id="btn-formats-close">Close</button>
+      </div>
+      <div class="modal-body" id="formats-body"></div>
+    </div>
+  </div>
+
+  <!-- ================= format picker ================= -->
+  <div class="modal hidden" id="picker-modal">
+    <div class="modal-card picker-card">
+      <div class="modal-head">
+        <h2>Choose a format</h2>
+        <input class="input" id="picker-search" type="search" placeholder="Search by name or extension…" spellcheck="false" />
+        <button class="btn ghost" id="btn-picker-close">Close</button>
+      </div>
+      <div class="modal-body" id="picker-body"></div>
+    </div>
+  </div>
+
+  <!-- ================= keyboard shortcuts ================= -->
+  <div class="modal hidden" id="shortcuts-modal">
+    <div class="modal-card shortcuts-card">
+      <div class="modal-head">
+        <h2>Keyboard shortcuts</h2>
+        <button class="btn ghost" id="btn-shortcuts-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <table class="shortcut-table">
+          <tbody>
+            <tr><td><b>Ctrl</b>+<b>O</b></td><td>Add files</td></tr>
+            <tr><td><b>Ctrl</b>+<b>Shift</b>+<b>F</b></td><td>Add a folder</td></tr>
+            <tr><td><b>Ctrl</b>+<b>Shift</b>+<b>O</b></td><td>Choose the output folder</td></tr>
+            <tr><td><b>Ctrl</b>+<b>Enter</b></td><td>Start converting</td></tr>
+            <tr><td><b>Esc</b></td><td>Cancel a batch, or close the open panel</td></tr>
+            <tr><td><b>Ctrl</b>+<b>↑</b> / <b>Ctrl</b>+<b>↓</b></td><td>Move the focused file up or down the queue</td></tr>
+            <tr><td><b>F1</b></td><td>This sheet</td></tr>
+          </tbody>
+        </table>
+        <p class="hint">Drag a row by its handle to reorder the queue too.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= save a preset ================= -->
+  <div class="modal hidden" id="preset-modal">
+    <div class="modal-card preset-card">
+      <div class="modal-head">
+        <h2>Save a preset</h2>
+        <button class="btn ghost" id="btn-preset-cancel">Cancel</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint" id="preset-what">The format and options in the queue right now.</p>
+        <input class="input" id="preset-name" type="text" maxlength="60" placeholder="Preset name, e.g. Web hero image" />
+        <div class="hint" id="preset-error"></div>
+        <div class="modal-actions">
+          <button class="btn primary" id="btn-preset-ok">Save preset</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= drop overlay ================= -->
+  <div class="overlay hidden" id="overlay">
+    <div class="overlay-card">
+      <svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true">
+        <path d="M24 33V13m0 0l-8 8m8-8l8 8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M9 30v6a3 3 0 0 0 3 3h24a3 3 0 0 0 3-3v-6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      <span>Release to add files</span>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

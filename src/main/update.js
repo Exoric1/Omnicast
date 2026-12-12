@@ -1,0 +1,689 @@
+'use strict';
+
+const { app } = require('electron');
+const fsp = require('fs/promises');
+const fs = require('fs');
+const path = require('path');
+
+/**
+ * In-app updates.
+ *
+ * The window asks this module what the update situation is, and this module
+ * owns the whole conversation with electron-updater: check the feed, download
+ * on the user's say-so, then hand off to the installer.
+ *
+ * Two deliberate choices:
+ *
+ * - **Nothing is downloaded until the user asks.** `autoDownload` is off, so the
+ *   popup is a question ("1.0.5 is available — download?") rather than a
+ *   fait accompli on somebody's metered connection.
+ * - **The install is silent and relaunches.** `quitAndInstall(true, true)` runs
+ *   the NSIS installer with `/S` and `--force-run`, so "Restart and install"
+ *   really does come back up on the new version instead of parking the user in
+ *   an installer wizard. The app is `oneClick: false`, but NSIS still honours
+ *   `/S`, which is the same mechanism electron-updater uses for every Windows
+ *   app it updates.
+ *
+ * electron-updater is required lazily: a headless `--doctor` run must not load
+ * it at all, and a build that somehow ships without it should still start.
+ */
+
+const LOG_LIMIT = 120;
+const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+// The build's feed URL is not written here. It lives in exactly one place —
+// `build.publish` in package.json — and reaches the running app through
+// `resources/app-update.yml`. See resolveFeed() below for the whole picture.
+
+/** @type {import('electron-updater').AppUpdater|null} */
+let updater = null;
+/** @type {import('electron').BrowserWindow|null} */
+let target = null;
+let wired = false;
+let conversionBusy = false;
+let checkTimer = null;
+
+const logLines = [];
+
+const state = {
+  status: 'idle', // idle | checking | current | available | downloading | ready | installing | error | unsupported
+  currentVersion: null,
+  latestVersion: null,
+  releaseName: '',
+  releaseNotes: '',
+  releaseDate: null,
+  downloadSize: 0,
+  percent: 0,
+  transferred: 0,
+  total: 0,
+  bytesPerSecond: 0,
+  error: null,
+  checkedAt: null,
+  trigger: null,
+  // The version whose installer is already sitting on disk. Kept separate from
+  // `status` because `status` is transient: a routine background re-check runs
+  // through `checking`, and a finished download must survive that.
+  downloadedVersion: null,
+  canInstall: false,
+  canDownload: false,
+  supported: false,
+  packaged: false,
+  feed: null,
+  feedConfigured: false,
+  feedSource: 'none',
+};
+
+// ---------------------------------------------------------------------------
+// small logger
+// ---------------------------------------------------------------------------
+
+function log(level, message) {
+  const line = `${new Date().toISOString().slice(11, 19)} ${level} ${String(message).trim()}`;
+  logLines.push(line);
+  if (logLines.length > LOG_LIMIT) logLines.shift();
+}
+
+// ---------------------------------------------------------------------------
+// state plumbing
+// ---------------------------------------------------------------------------
+
+function snapshot() {
+  return { ...state, log: logLines.slice(-30) };
+}
+
+function emit() {
+  if (target && !target.isDestroyed() && target.webContents) {
+    target.webContents.send('update:state', snapshot());
+  }
+}
+
+function set(patch) {
+  Object.assign(state, patch);
+  emit();
+}
+
+// ---------------------------------------------------------------------------
+// configuration
+// ---------------------------------------------------------------------------
+
+/**
+ * Where the feed may come from, in order of precedence:
+ *
+ *   1. `OMNICAST_UPDATE_FEED` — the escape hatch a developer or the test
+ *      harness uses to point the app at a local server.
+ *   2. A source the user set in the app itself, kept in userData. This is what
+ *      makes the source changeable without rebuilding the app.
+ *   3. `resources/app-update.yml`, which electron-builder writes from
+ *      `build.publish` in package.json — the build's own default.
+ *
+ *   4. If none of those exist, the address built into the code: this project's
+ *      own GitHub release folder. A shipped build therefore always has a real
+ *      source, and it is the project's own, not a domain anyone else can claim.
+ */
+
+const FEED_FILE = 'update-feed.json';
+
+/** Where the released files are served: the newest GitHub release's assets. */
+const DEFAULT_FEED = 'https://github.com/Exoric1/Omnicast/releases/latest/download/';
+
+// Reserved by RFC 2606 / RFC 6761: these can never resolve. A source typed into
+// the app is refused if it names one, because it can never serve updates.
+const RESERVED_HOST = /(^|\.)(invalid|test|example|localhost)$|(^|\.)example\.(com|net|org)$/i;
+
+/** A feed override makes the updater runnable outside a packaged build. */
+function feedOverride() {
+  const raw = process.env.OMNICAST_UPDATE_FEED;
+  return raw && raw.trim() ? raw.trim() : null;
+}
+
+function devConfigForced() {
+  return Boolean(feedOverride()) || process.env.OMNICAST_UPDATE_DEV_CONFIG === '1';
+}
+
+function isSupported() {
+  return app.isPackaged || devConfigForced();
+}
+
+function devConfigPath() {
+  return path.join(app.getAppPath(), 'dev-app-update.yml');
+}
+
+function feedSettingPath() {
+  return path.join(app.getPath('userData'), FEED_FILE);
+}
+
+async function readFeedSetting() {
+  try {
+    const saved = JSON.parse(await fsp.readFile(feedSettingPath(), 'utf8'));
+    if (saved && typeof saved.url === 'string' && saved.url.trim()) return saved.url.trim();
+  } catch {
+    /* nothing saved, or unreadable: there is simply no setting */
+  }
+  return null;
+}
+
+async function writeFeedSetting(url) {
+  const file = feedSettingPath();
+  if (!url) {
+    try {
+      await fsp.rm(file, { force: true });
+    } catch {
+      /* already gone */
+    }
+    return;
+  }
+  await fsp.writeFile(file, `${JSON.stringify({ url }, null, 2)}\n`, 'utf8');
+}
+
+/** The url written into the build's own update config, if there is one. */
+async function readBuildFeed() {
+  // electron-updater lets the path be redirected (the test harness does this),
+  // and the url we report has to be the one that will really be read.
+  let file = null;
+  try {
+    const { autoUpdater } = require('electron-updater');
+    if (autoUpdater && typeof autoUpdater.updateConfigPath === 'string' && autoUpdater.updateConfigPath) {
+      file = autoUpdater.updateConfigPath;
+    }
+  } catch {
+    /* not loaded yet: fall back to the standard locations */
+  }
+  if (!file) {
+    file = app.isPackaged
+      ? path.join(process.resourcesPath || '', 'app-update.yml')
+      : devConfigPath();
+  }
+
+  try {
+    const raw = await fsp.readFile(file, 'utf8');
+    const hit = /^\s*url:\s*(.+?)\s*$/m.exec(raw);
+    if (hit) return hit[1].replace(/^['"]|['"]$/g, '');
+  } catch {
+    /* no config on disk */
+  }
+  return null;
+}
+
+/** An address reserved for examples, which must never be queried or trusted. */
+function isReservedAddress(url) {
+  try {
+    return RESERVED_HOST.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** How to name a source in a message. */
+function sourceLabel(source) {
+  if (source === 'environment') return 'environment';
+  if (source === 'app') return 'address set in the app';
+  if (source === 'build') return 'build';
+  return 'address built into the app';
+}
+
+/**
+ * The feed actually in force, and where it came from.
+ * @returns {Promise<{url: string, source: 'environment'|'app'|'build'|'default', configured: boolean}>}
+ */
+async function resolveFeed() {
+  const override = feedOverride();
+  if (override) return { url: override, source: 'environment', configured: true };
+
+  const saved = await readFeedSetting();
+  if (saved) return { url: saved, source: 'app', configured: true };
+
+  const built = await readBuildFeed();
+  if (built && !isReservedAddress(built)) return { url: built, source: 'build', configured: true };
+
+  return { url: DEFAULT_FEED, source: 'default', configured: true };
+}
+
+/** The feed in force, resolved once at init and again whenever the user changes it. */
+let activeFeed = { url: DEFAULT_FEED, source: 'default', configured: true };
+
+/** The status an idle updater should report, given how it is configured. */
+function idleStatus() {
+  if (!isSupported()) return 'unsupported';
+  if (!activeFeed.configured) return 'unconfigured';
+  return 'idle';
+}
+
+// ---------------------------------------------------------------------------
+// updater construction
+// ---------------------------------------------------------------------------
+
+function createUpdater() {
+  if (updater) return updater;
+
+  // Lazy on purpose - see the module comment.
+  const { autoUpdater } = require('electron-updater');
+
+  autoUpdater.autoDownload = false;
+  // A downloaded update is applied when the user next quits, so choosing "Later"
+  // is not the same as throwing the download away.
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoRunAppAfterInstall = true;
+  // Only NSIS installers are built, so a "web installer" package is never a
+  // legitimate target.
+  autoUpdater.disableWebInstaller = true;
+
+  if (devConfigForced() && !app.isPackaged) autoUpdater.forceDevUpdateConfig = true;
+
+  // A feed the user set in the app (or the harness passed in) has to be pushed
+  // into the updater explicitly: left alone it reads only the build's config.
+  if (activeFeed.configured && activeFeed.source !== 'build') {
+    autoUpdater.setFeedURL({ provider: 'generic', url: activeFeed.url });
+  }
+
+  autoUpdater.logger = {
+    info: (m) => log('info', m),
+    warn: (m) => log('warn', m),
+    error: (m) => log('error', m),
+    debug: (m) => log('debug', m),
+  };
+
+  updater = autoUpdater;
+  return updater;
+}
+
+function updaterReady() {
+  try {
+    return createUpdater();
+  } catch (err) {
+    set({ status: 'error', error: `The updater could not be loaded: ${err.message}` });
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// release metadata
+// ---------------------------------------------------------------------------
+
+/** Release notes arrive as markdown, HTML or an array of per-version blobs. */
+function flattenNotes(notes) {
+  if (!notes) return '';
+  if (typeof notes === 'string') return plainText(notes);
+  if (Array.isArray(notes)) {
+    return notes
+      .map((n) => {
+        if (typeof n === 'string') return plainText(n);
+        const head = n && n.version ? `v${n.version}\n` : '';
+        return head + plainText((n && n.note) || '');
+      })
+      .filter(Boolean)
+      .join('\n\n')
+      .trim();
+  }
+  return '';
+}
+
+function plainText(s) {
+  return String(s)
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '\u2022 ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function describe(info) {
+  const files = Array.isArray(info && info.files) ? info.files : [];
+  const primary = files[0] || null;
+  return {
+    latestVersion: (info && info.version) || null,
+    releaseName: typeof (info && info.releaseName) === 'string' ? info.releaseName : '',
+    releaseNotes: flattenNotes(info && info.releaseNotes),
+    releaseDate: (info && info.releaseDate) || null,
+    downloadSize: primary && Number(primary.size) ? Number(primary.size) : 0,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// wiring
+// ---------------------------------------------------------------------------
+
+function wire() {
+  if (wired) return;
+  wired = true;
+
+  const u = updaterReady();
+  if (!u) return;
+
+  u.on('checking-for-update', () => set({ status: 'checking', error: null }));
+
+  u.on('update-available', (info) => {
+    const next = { ...describe(info), error: null, checkedAt: Date.now() };
+    // A background re-check must never undo a download that already finished:
+    // the installer is on disk, so the honest state is "ready", not "available".
+    if (state.downloadedVersion && state.downloadedVersion === next.latestVersion) {
+      set({ ...next, status: 'ready', percent: 100, canInstall: true, canDownload: false });
+      return;
+    }
+    set({ ...next, status: 'available', percent: 0, canInstall: false, canDownload: true });
+  });
+
+  u.on('update-not-available', (info) => {
+    // Same reasoning: once downloaded, the update is real regardless of what the
+    // feed says now, and it will still install on quit.
+    if (state.downloadedVersion) {
+      set({ status: 'ready', percent: 100, canInstall: true, checkedAt: Date.now() });
+      return;
+    }
+    set({
+      status: 'current',
+      latestVersion: (info && info.version) || state.currentVersion,
+      error: null,
+      checkedAt: Date.now(),
+      canDownload: false,
+      canInstall: false,
+    });
+  });
+
+  u.on('download-progress', (p) =>
+    set({
+      status: 'downloading',
+      percent: Number(p && p.percent) || 0,
+      transferred: Number(p && p.transferred) || 0,
+      total: Number(p && p.total) || 0,
+      bytesPerSecond: Number(p && p.bytesPerSecond) || 0,
+      error: null,
+    })
+  );
+
+  u.on('update-downloaded', (info) => {
+    const done = describe(info);
+    set({
+      ...done,
+      downloadedVersion: done.latestVersion,
+      status: 'ready',
+      percent: 100,
+      canInstall: true,
+      canDownload: false,
+      error: null,
+    });
+  });
+
+  u.on('error', (err) => {
+    if (state.status === 'installing') return;
+    set({
+      status: 'error',
+      error: (err && err.message) || String(err),
+      canDownload: state.latestVersion != null,
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// public operations
+// ---------------------------------------------------------------------------
+
+async function init(win) {
+  target = win;
+  state.currentVersion = app.getVersion();
+  state.packaged = app.isPackaged;
+  activeFeed = await resolveFeed();
+  state.supported = isSupported();
+  set({
+    status: idleStatus(),
+    feed: activeFeed.url,
+    feedConfigured: activeFeed.configured,
+    feedSource: activeFeed.source,
+  });
+}
+
+async function checkForUpdates({ trigger = 'manual' } = {}) {
+  if (!isSupported()) {
+    set({ status: 'unsupported', trigger, checkedAt: Date.now(), error: null });
+    return snapshot();
+  }
+
+  // No source means no network traffic at all: there is nothing to ask, and
+  // quietly polling an address that is not ours is exactly the behaviour that
+  // looks like "updates work" while never delivering one.
+  if (!activeFeed.configured) {
+    set({
+      status: 'unconfigured',
+      trigger,
+      checkedAt: Date.now(),
+      error: null,
+      feed: null,
+      feedConfigured: false,
+      feedSource: activeFeed.source,
+    });
+    return snapshot();
+  }
+
+  const u = updaterReady();
+  if (!u) return snapshot();
+
+  wire();
+  // A check that runs while an update is already downloaded keeps showing
+  // "ready" rather than dropping back to a spinner or a fresh offer.
+  set({ trigger, error: null, status: state.downloadedVersion ? 'ready' : 'checking' });
+
+  try {
+    const res = await u.checkForUpdates();
+    // A null result means electron-updater declined to run (not packaged and no
+    // dev config). Say so rather than leaving a spinner up forever.
+    if (!res && state.status === 'checking' && !state.downloadedVersion) {
+      set({ status: 'unsupported', error: null, checkedAt: Date.now() });
+    }
+  } catch (err) {
+    set({ status: 'error', error: (err && err.message) || String(err), checkedAt: Date.now() });
+  }
+
+  return snapshot();
+}
+
+async function downloadUpdate() {
+  const u = updaterReady();
+  if (!u) return snapshot();
+
+  if (state.downloadedVersion) return snapshot();
+  if (state.status !== 'available' && state.status !== 'error') {
+    // Nothing was offered yet, so ask first - the download needs update info.
+    const checked = await checkForUpdates({ trigger: 'auto' });
+    if (checked.status !== 'available') return snapshot();
+  }
+
+  set({ status: 'downloading', error: null, percent: 0, transferred: 0, bytesPerSecond: 0 });
+
+  try {
+    await u.downloadUpdate();
+    // update-downloaded normally lands first; this is the belt-and-braces path
+    // for a provider that resolves without emitting it.
+    if (!state.downloadedVersion && state.status === 'downloading') {
+      set({ downloadedVersion: state.latestVersion, status: 'ready', percent: 100, canInstall: true });
+    }
+  } catch (err) {
+    set({ status: 'error', error: (err && err.message) || String(err) });
+  }
+
+  return snapshot();
+}
+
+/**
+ * Point the updater somewhere else, from inside the app.
+ *
+ * This is what keeps the feed a setting rather than a rebuild: a new host, a
+ * moved bucket or a staging server can be adopted without shipping a new build,
+ * which is the difference between an updater that works and one that is
+ * permanently married to whatever URL was compiled into it.
+ *
+ * Passing an empty value clears the setting, falling back to the build's own.
+ */
+async function setFeed(url) {
+  const value = typeof url === 'string' ? url.trim() : '';
+
+  if (value) {
+    let parsed;
+    try {
+      parsed = new URL(value);
+    } catch {
+      return { ok: false, error: 'That does not look like a web address.', state: snapshot() };
+    }
+    if (!/^https?:$/.test(parsed.protocol)) {
+      return { ok: false, error: 'An update source must be an http or https address.', state: snapshot() };
+    }
+    if (isReservedAddress(value)) {
+      return {
+        ok: false,
+        error: 'That address is reserved for examples and can never serve updates.',
+        state: snapshot(),
+      };
+    }
+  }
+
+  try {
+    await writeFeedSetting(value);
+  } catch (err) {
+    return { ok: false, error: `The update source could not be saved: ${err.message}`, state: snapshot() };
+  }
+
+  activeFeed = await resolveFeed();
+
+  // electron-updater reads its feed when it is constructed, so re-point it.
+  try {
+    const u = updaterReady();
+    if (u && activeFeed.configured) u.setFeedURL({ provider: 'generic', url: activeFeed.url });
+  } catch {
+    /* the next check reports anything wrong with it */
+  }
+
+  log('info', `Update source: ${activeFeed.url || 'none'} (from the ${sourceLabel(activeFeed.source)}).`);
+  set({
+    feed: activeFeed.url,
+    feedConfigured: activeFeed.configured,
+    feedSource: activeFeed.source,
+    status: idleStatus(),
+    error: null,
+    checkedAt: null,
+  });
+  return { ok: true, state: snapshot() };
+}
+
+/**
+ * Quit, install, come back.
+ *
+ * Refused while a conversion is running: the app has to exit for the installer
+ * to replace its files, and ending somebody's batch as a side effect of a
+ * button labelled "Restart" would be a nasty surprise.
+ */
+function installUpdate() {
+  const u = updaterReady();
+  if (!u) return { ok: false, error: state.error || 'The updater is unavailable.' };
+
+  // Keyed off the download itself rather than the transient status, so a check
+  // racing in the background cannot make the button lie.
+  if (!state.downloadedVersion) {
+    return { ok: false, error: 'No update has been downloaded yet.' };
+  }
+  if (state.status === 'installing') {
+    return { ok: false, error: 'The installer is already starting.' };
+  }
+  if (conversionBusy) {
+    return { ok: false, error: 'A conversion is running — finish or cancel it first, then restart.' };
+  }
+
+  set({ status: 'installing' });
+  // setImmediate so the renderer receives "installing" before the process goes.
+  setImmediate(() => {
+    try {
+      u.quitAndInstall(true, true);
+    } catch (err) {
+      set({ status: 'error', error: (err && err.message) || String(err) });
+    }
+  });
+
+  return { ok: true };
+}
+
+/** The main process tells the updater when a batch is in flight. */
+function setConversionBusy(busy) {
+  conversionBusy = Boolean(busy);
+}
+
+/** Check on launch, then periodically, without ever nagging. */
+function scheduleAutoCheck(delayMs = 2500) {
+  if (!isSupported()) return;
+  setTimeout(() => {
+    checkForUpdates({ trigger: 'auto' }).catch((err) => log('error', err.message));
+  }, delayMs).unref?.();
+
+  if (!checkTimer) {
+    checkTimer = setInterval(() => {
+      checkForUpdates({ trigger: 'auto' }).catch((err) => log('error', err.message));
+    }, CHECK_INTERVAL_MS);
+    checkTimer.unref?.();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// introspection (tests + diagnostics)
+// ---------------------------------------------------------------------------
+
+function getState() {
+  return snapshot();
+}
+
+function getLog() {
+  return logLines.slice();
+}
+
+/**
+ * Offline report of the update channel, resolving the feed exactly the way the
+ * running app does. Used by the doctor.
+ */
+async function inspectUpdater() {
+  const feed = await resolveFeed();
+  const info = {
+    currentVersion: app.getVersion(),
+    packaged: app.isPackaged,
+    supported: isSupported(),
+    feed: feed.url,
+    feedSource: feed.source,
+    feedConfigured: feed.configured,
+    settingPath: feedSettingPath(),
+    settingExists: fs.existsSync(feedSettingPath()),
+    devConfig: devConfigForced(),
+    devConfigPath: app.isPackaged ? null : devConfigPath(),
+    devConfigExists: !app.isPackaged && fs.existsSync(devConfigPath()),
+    packagedConfigExists:
+      app.isPackaged && Boolean(process.resourcesPath) && fs.existsSync(path.join(process.resourcesPath, 'app-update.yml')),
+    available: false,
+    version: null,
+    error: null,
+  };
+
+  try {
+    const { autoUpdater } = require('electron-updater');
+    info.available = Boolean(autoUpdater && typeof autoUpdater.checkForUpdates === 'function');
+    info.version = require('electron-updater/package.json').version;
+  } catch (err) {
+    info.error = err.message;
+  }
+
+  return info;
+}
+
+module.exports = {
+  DEFAULT_FEED,
+  sourceLabel,
+  init,
+  checkForUpdates,
+  downloadUpdate,
+  installUpdate,
+  setFeed,
+  setConversionBusy,
+  scheduleAutoCheck,
+  getState,
+  getLog,
+  inspectUpdater,
+};
