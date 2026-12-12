@@ -459,6 +459,7 @@ function buildMenu() {
         { label: 'Check for Updates…', click: () => checkForUpdates() },
         { label: 'Update Source…', click: () => openUpdateSource() },
         { type: 'separator' },
+        { label: 'About Omnicast', click: () => showAbout() },
         {
           label: 'Powered by FFmpeg, sharp, Potrace and Chromium',
           enabled: false,
@@ -491,6 +492,29 @@ function openUpdateSource() {
   mainWindow.show();
   mainWindow.focus();
   mainWindow.webContents.send('menu:action', 'update-source');
+}
+
+/**
+ * Help → About Omnicast.
+ *
+ * The version beside the title is small, so this is the place to look after an
+ * update: it names the version that is running now, not the one that was
+ * downloaded.
+ */
+function showAbout() {
+  const state = updater.getState();
+  dialog.showMessageBox(mainWindow, {
+    type: 'info',
+    title: 'About Omnicast',
+    message: `Omnicast ${app.getVersion()}`,
+    detail:
+      'Convert any file to any other file type — offline, on your desktop.\n\n' +
+      `Update source: ${state.feed || 'none'}${
+        state.feedSource ? ` (from the ${updater.sourceLabel(state.feedSource)})` : ''
+      }`,
+    buttons: ['Close'],
+    noLink: true,
+  });
 }
 
 async function checkForUpdates() {
