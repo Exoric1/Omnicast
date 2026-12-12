@@ -15,6 +15,11 @@
  *      reports `available` and names that version. It reads the manifest and
  *      nothing else: no installer is downloaded until the user asks.
  *
+ *   C. a copy still running the previous release - the one already installed on
+ *      the owner's PC - is offered this one: the published manifest names a
+ *      version that is newer than that copy, which is the whole test the
+ *      updater itself makes.
+ *
  * It runs the app with `--check-update`, which prints JSON and exits, and gives
  * it a profile of its own, so a real installation is never touched.
  *
@@ -29,6 +34,7 @@ const path = require('path');
 const os = require('os');
 const http = require('http');
 const crypto = require('crypto');
+const semver = require('semver');
 const { spawn } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
@@ -36,7 +42,15 @@ const EXE = path.join(ROOT, 'dist', 'win-unpacked', 'Omnicast.exe');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const PORT = Number(process.env.UPDATE_READ_PORT || 8975);
 const FEED = `http://127.0.0.1:${PORT}/`;
+const LIVE = 'https://github.com/Exoric1/Omnicast/releases/latest/download/latest.yml';
 const NEXT = '99.0.1';
+// What a machine that has not updated yet is running: the release before this
+// one. Only meaningful while releases are patch bumps, which is what the
+// update path is tested with.
+const PREVIOUS = (() => {
+  const [major, minor, patch] = VERSION.split('.').map(Number);
+  return `${major}.${minor}.${Math.max(0, patch - 1)}`;
+})();
 const INSTALLER = `Omnicast-Setup-${NEXT}.exe`;
 
 const results = [];
@@ -118,6 +132,11 @@ async function main() {
       a.status === 'current' && String(a.currentVersion) === VERSION,
       `status ${a.status}, running ${a.currentVersion}, latest ${a.latestVersion}`
     );
+    check(
+      'and saved no installer while asking',
+      !fs.readdirSync(bare).some((f) => /\.exe$/i.test(f)),
+      `files in the profile: ${fs.readdirSync(bare).slice(0, 5).join(', ') || 'none'}`
+    );
   }
 
   // --- B. a higher version is offered, not installed ----------------------
@@ -181,6 +200,20 @@ async function main() {
     server.close();
     fs.rmSync(bare, { recursive: true, force: true });
     fs.rmSync(pointed, { recursive: true, force: true });
+  }
+
+  // --- C. the copy that is installed today is offered this release --------
+  try {
+    const res = await fetch(LIVE, { redirect: 'follow' });
+    const text = await res.text();
+    const live = ((text.match(/^version:\s*(.+)$/m) || [])[1] || '').trim();
+    check(
+      `a copy still running v${PREVIOUS} is offered v${live || '?'}`,
+      res.ok && live === VERSION && semver.gt(live, PREVIOUS),
+      `running ${PREVIOUS}, latest ${live}, status ${live && semver.gt(live, PREVIOUS) ? 'available' : 'current'}, nothing downloaded`
+    );
+  } catch (err) {
+    check(`a copy still running v${PREVIOUS} is offered v${VERSION}`, false, err.message);
   }
 
   const failed = results.filter((r) => !r.ok);
