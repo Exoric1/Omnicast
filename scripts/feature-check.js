@@ -385,10 +385,14 @@ async function main() {
     setOutputDir(${JSON.stringify(path.join(OUT, 'concurrent'))});
     const running = startConversion();
     // Watch for a while: three slow encodes overlap only if the limit is real.
+    // Cancel as soon as one of them has actually started moving, so the request
+    // always lands in the middle of a batch: on a busy machine a fixed delay can
+    // otherwise arrive after the last encode has finished.
     let maxBusy = 0;
-    for (let i = 0; i < 25; i += 1) {
-      await new Promise((r) => setTimeout(r, 200));
+    for (let i = 0; i < 200; i += 1) {
+      await new Promise((r) => setTimeout(r, 100));
       maxBusy = Math.max(maxBusy, state.items.filter((x) => x.status === 'busy').length);
+      if (state.items.some((x) => x.progress > 0.02)) break;
       if (!state.busy) break;
     }
     document.getElementById('btn-cancel').click();
