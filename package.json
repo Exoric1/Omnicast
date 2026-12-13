@@ -1,7 +1,7 @@
 {
   "name": "omnicast",
   "productName": "Omnicast",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "description": "Convert any file to any other file type - offline, on your desktop.",
   "main": "src/main/index.js",
   "repository": {
@@ -21,8 +21,9 @@
     "check:electron": "electron scripts/electron-check.js",
     "check:ui": "electron scripts/ui-check.js",
     "check:update": "electron scripts/update-check.js",
+    "check:tools": "node scripts/tools-check.js",
     "check:scale": "electron scripts/scale-check.js",
-    "check": "npm run smoke && npm run check:electron && npm run check:ui && npm run check:features && npm run check:update",
+    "check": "npm run smoke && npm run check:electron && npm run check:tools && npm run check:ui && npm run check:features && npm run check:update",
     "check:packaged": "node scripts/verify-package.js && node scripts/packaged-update-check.js",
     "icon": "node scripts/make-icon.js",
     "preview:ui": "node scripts/preview-server.js",

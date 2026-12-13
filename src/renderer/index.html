@@ -45,6 +45,14 @@
           <button class="nav-btn" id="nav-tools" aria-haspopup="true" aria-expanded="false">Tools <span class="caret" aria-hidden="true">▾</span></button>
           <div class="nav-pop hidden" id="nav-tools-menu" role="menu">
             <button role="menuitem" data-action="inspect">Inspect a file…</button>
+            <div class="nav-sep"></div>
+            <button role="menuitem" data-action="rename">Rename files…</button>
+            <button role="menuitem" data-action="duplicates">Find duplicates…</button>
+            <button role="menuitem" data-action="pdf">PDF toolkit…</button>
+            <button role="menuitem" data-action="images">Picture toolkit…</button>
+            <button role="menuitem" data-action="archive">Archive tool…</button>
+            <button role="menuitem" data-action="checksum">Checksum checker…</button>
+            <div class="nav-sep"></div>
             <button role="menuitem" data-action="sim">Sim toolkit…</button>
             <button role="menuitem" data-action="resize">Livery resizer…</button>
             <button role="menuitem" data-action="kneeboard">Kneeboard builder…</button>
@@ -530,6 +538,216 @@
           <button class="btn primary" id="btn-kneeboard-build">Build the PDF</button>
         </div>
         <div id="kneeboard-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= rename files ================= -->
+  <div class="modal hidden" id="rename-modal">
+    <div class="modal-card wide-card">
+      <div class="modal-head">
+        <h2>Rename files</h2>
+        <button class="btn ghost" id="btn-rename-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint">Rename a folder or a list of files with a pattern. Nothing moves until you press Apply, and Apply never overwrites a file.</p>
+        <div class="modal-actions left">
+          <button class="btn" id="btn-rename-folder">Choose a folder…</button>
+          <button class="btn ghost" id="btn-rename-files">Choose files…</button>
+          <label class="check"><input type="checkbox" id="rename-subfolders" /> Include subfolders</label>
+        </div>
+        <p class="hint" id="rename-source">No files chosen.</p>
+        <div class="tool-grid">
+          <div class="settings-row"><label for="rename-pattern">Pattern</label><input class="input" id="rename-pattern" type="text" value="{name}" spellcheck="false" /></div>
+          <div class="settings-row"><label for="rename-prefix">Prefix</label><input class="input" id="rename-prefix" type="text" spellcheck="false" /></div>
+          <div class="settings-row"><label for="rename-suffix">Suffix</label><input class="input" id="rename-suffix" type="text" spellcheck="false" /></div>
+          <div class="settings-row"><label for="rename-find">Find</label><input class="input" id="rename-find" type="text" spellcheck="false" /></div>
+          <div class="settings-row"><label for="rename-replace">Replace with</label><input class="input" id="rename-replace" type="text" spellcheck="false" /></div>
+          <div class="settings-row"><label for="rename-case">Letter case</label><select class="select" id="rename-case"><option value="">Leave as it is</option><option value="lower">lowercase</option><option value="upper">UPPERCASE</option><option value="title">Title Case</option></select></div>
+          <div class="settings-row"><label for="rename-padding">Number padding</label><input class="input" id="rename-padding" type="number" min="0" max="8" value="2" /></div>
+          <div class="settings-row"><label for="rename-start">Start at</label><input class="input" id="rename-start" type="number" min="0" value="1" /></div>
+        </div>
+        <p class="hint">{name} {n} {date} {ext} work in the pattern. The extension is kept unless you turn that off.</p>
+        <label class="check"><input type="checkbox" id="rename-keep-ext" checked /> Keep the extension</label>
+        <div class="modal-actions">
+          <span class="hint" id="rename-hint"></span>
+          <button class="btn" id="btn-rename-preview">Preview</button>
+          <button class="btn primary" id="btn-rename-apply">Apply</button>
+          <button class="btn ghost" id="btn-rename-undo">Undo last rename</button>
+        </div>
+        <div class="tool-progress hidden" id="rename-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="rename-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= duplicate finder ================= -->
+  <div class="modal hidden" id="dup-modal">
+    <div class="modal-card wide-card">
+      <div class="modal-head">
+        <h2>Find duplicates</h2>
+        <button class="btn ghost" id="btn-dup-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint">Files are compared by their contents, not their names. Nothing is deleted without a confirmation that lists every file.</p>
+        <div class="modal-actions left">
+          <button class="btn" id="btn-dup-scan">Choose a folder and scan…</button>
+          <button class="btn ghost hidden" id="btn-dup-cancel">Stop</button>
+          <label class="check"><input type="checkbox" id="dup-subfolders" checked /> Include subfolders</label>
+        </div>
+        <p class="hint" id="dup-path">No folder scanned yet.</p>
+        <div class="tool-progress hidden" id="dup-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="dup-result"></div>
+        <div id="dup-confirm" class="tool-confirm hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= PDF toolkit ================= -->
+  <div class="modal hidden" id="pdf-modal">
+    <div class="modal-card wide-card">
+      <div class="modal-head">
+        <h2>PDF toolkit</h2>
+        <button class="btn ghost" id="btn-pdf-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint">Merge, split, extract, rotate or shrink a PDF. Everything is written to a new file; the original is never changed.</p>
+        <div class="settings-row">
+          <label for="pdf-mode">What to do</label>
+          <select class="select" id="pdf-mode">
+            <option value="merge" selected>Merge several into one</option>
+            <option value="split">Split into pages</option>
+            <option value="extract">Extract a page range</option>
+            <option value="rotate">Rotate pages</option>
+            <option value="compress">Shrink the file</option>
+          </select>
+        </div>
+        <div class="settings-row"><label>Pages</label><div class="kneeboard-items" id="pdf-items"></div></div>
+        <div class="modal-actions left">
+          <button class="btn" id="btn-pdf-add">Add PDFs…</button>
+          <button class="btn ghost" id="btn-pdf-clear">Clear the list</button>
+        </div>
+        <p class="hint" id="pdf-info">No PDF chosen.</p>
+        <div class="tool-grid" id="pdf-extra">
+          <div class="settings-row" id="pdf-range-row"><label for="pdf-range">Page range</label><input class="input" id="pdf-range" type="text" placeholder="1-3,5" spellcheck="false" /></div>
+          <div class="settings-row" id="pdf-degrees-row"><label for="pdf-degrees">Turn by</label><select class="select" id="pdf-degrees"><option value="90" selected>90°</option><option value="180">180°</option><option value="270">270°</option></select></div>
+        </div>
+        <div class="modal-actions">
+          <span class="hint" id="pdf-hint"></span>
+          <button class="btn primary" id="btn-pdf-run">Run</button>
+        </div>
+        <div id="pdf-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= picture toolkit ================= -->
+  <div class="modal hidden" id="images-modal">
+    <div class="modal-card wide-card">
+      <div class="modal-head">
+        <h2>Picture toolkit</h2>
+        <button class="btn ghost" id="btn-images-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint">Resize, compress to a quality or a size, remove camera data, add a text watermark and change the format. New files are written beside the originals.</p>
+        <div class="modal-actions left">
+          <button class="btn" id="btn-images-queue">Use the pictures in the queue</button>
+          <button class="btn ghost" id="btn-images-choose">Choose pictures…</button>
+          <button class="btn ghost hidden" id="btn-images-cancel">Stop</button>
+        </div>
+        <p class="hint" id="images-source">No pictures chosen.</p>
+        <div class="tool-grid">
+          <div class="settings-row"><label for="images-resize">Resize</label><select class="select" id="images-resize"><option value="none" selected>Do not resize</option><option value="px">By pixels</option><option value="percent">By percent</option></select></div>
+          <div class="settings-row"><label for="images-width">Width</label><input class="input" id="images-width" type="number" min="1" placeholder="1920" /></div>
+          <div class="settings-row"><label for="images-height">Height</label><input class="input" id="images-height" type="number" min="1" placeholder="keep the shape" /></div>
+          <div class="settings-row"><label for="images-percent">Percent</label><input class="input" id="images-percent" type="number" min="1" max="400" value="50" /></div>
+          <div class="settings-row"><label for="images-quality">Quality</label><input class="input" id="images-quality" type="number" min="10" max="100" value="82" /></div>
+          <div class="settings-row"><label for="images-target">Target size (KB)</label><input class="input" id="images-target" type="number" min="0" placeholder="0 = no limit" /></div>
+          <div class="settings-row"><label for="images-format">Save as</label><select class="select" id="images-format"><option value="" selected>Keep the format</option><option value="jpg">JPEG</option><option value="png">PNG</option><option value="webp">WebP</option><option value="avif">AVIF</option><option value="tiff">TIFF</option><option value="heic">HEIC</option></select></div>
+          <div class="settings-row"><label for="images-watermark">Watermark text</label><input class="input" id="images-watermark" type="text" placeholder="leave empty for none" /></div>
+          <div class="settings-row"><label for="images-corner">Corner</label><select class="select" id="images-corner"><option value="bottom-right" selected>Bottom right</option><option value="bottom-left">Bottom left</option><option value="top-right">Top right</option><option value="top-left">Top left</option></select></div>
+        </div>
+        <label class="check"><input type="checkbox" id="images-strip" checked /> Remove camera data (EXIF, GPS)</label>
+        <div class="modal-actions">
+          <span class="hint" id="images-hint"></span>
+          <button class="btn primary" id="btn-images-run">Run</button>
+        </div>
+        <div class="tool-progress hidden" id="images-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="images-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= archive tool ================= -->
+  <div class="modal hidden" id="archive-modal">
+    <div class="modal-card wide-card">
+      <div class="modal-head">
+        <h2>Archive tool</h2>
+        <button class="btn ghost" id="btn-archive-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <h4>Make an archive</h4>
+        <div class="modal-actions left">
+          <button class="btn" id="btn-archive-add-files">Add files…</button>
+          <button class="btn ghost" id="btn-archive-add-folder">Add a folder…</button>
+          <button class="btn ghost" id="btn-archive-clear">Clear</button>
+        </div>
+        <p class="hint" id="archive-source">Nothing to pack yet.</p>
+        <div class="settings-row"><label for="archive-password">Password</label><input class="input" id="archive-password" type="password" placeholder="optional" /></div>
+        <div class="modal-actions">
+          <span class="hint" id="archive-hint"></span>
+          <button class="btn primary" id="btn-archive-create">Create a zip…</button>
+        </div>
+        <div class="tool-progress hidden" id="archive-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="archive-result"></div>
+
+        <h4>Open an archive</h4>
+        <div class="modal-actions left">
+          <button class="btn" id="btn-archive-pick">Choose a zip, tar, tar.gz or 7z…</button>
+          <button class="btn ghost hidden" id="btn-archive-stop">Stop</button>
+        </div>
+        <p class="hint" id="archive-open-info">No archive chosen.</p>
+        <label class="check"><input type="checkbox" id="archive-overwrite" /> Replace files that are already there</label>
+        <div class="modal-actions">
+          <span class="hint" id="archive-open-hint"></span>
+          <button class="btn" id="btn-archive-extract">Extract to a folder…</button>
+        </div>
+        <div id="archive-open-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= checksum checker ================= -->
+  <div class="modal hidden" id="checksum-modal">
+    <div class="modal-card wide-card">
+      <div class="modal-head">
+        <h2>Checksum checker</h2>
+        <button class="btn ghost" id="btn-checksum-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint">Check that a download is intact. Paste the hash the download page gave you and compare.</p>
+        <div class="modal-actions left">
+          <button class="btn" id="btn-checksum-add">Add a file…</button>
+          <button class="btn ghost hidden" id="btn-checksum-stop">Stop</button>
+          <button class="btn ghost" id="btn-checksum-clear">Clear</button>
+        </div>
+        <div class="modal-actions left">
+          <label class="check"><input type="checkbox" id="checksum-md5" /> MD5</label>
+          <label class="check"><input type="checkbox" id="checksum-sha1" /> SHA-1</label>
+          <label class="check"><input type="checkbox" id="checksum-sha256" checked /> SHA-256</label>
+        </div>
+        <p class="hint" id="checksum-source">No file chosen.</p>
+        <div class="modal-actions">
+          <span class="hint" id="checksum-hint"></span>
+          <button class="btn primary" id="btn-checksum-run">Compute</button>
+        </div>
+        <div class="tool-progress hidden" id="checksum-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="checksum-result"></div>
+        <div class="settings-row"><label for="checksum-expected">Expected hash</label><input class="input" id="checksum-expected" type="text" placeholder="paste a hash to compare" spellcheck="false" /></div>
+        <div class="modal-actions">
+          <span class="hint" id="checksum-compare-result"></span>
+          <button class="btn" id="btn-checksum-compare">Compare</button>
+        </div>
       </div>
     </div>
   </div>

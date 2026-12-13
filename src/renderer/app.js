@@ -352,6 +352,24 @@ function menuAction(action) {
     case 'kneeboard':
       openKneeboard();
       break;
+    case 'rename':
+      openRename();
+      break;
+    case 'duplicates':
+      openDuplicates();
+      break;
+    case 'pdf':
+      openPdf();
+      break;
+    case 'images':
+      openImages();
+      break;
+    case 'archive':
+      openArchive();
+      break;
+    case 'checksum':
+      openChecksums();
+      break;
     case 'quit':
       window.omnicast.quit?.();
       break;
@@ -2471,6 +2489,791 @@ function wireTools() {
   $('btn-kneeboard-build').addEventListener('click', buildKneeboardPdf);
 
   wireAbout();
+  wireEveryday();
+}
+
+// ---------------------------------------------------------------------------
+// everyday tools: rename, duplicates, PDFs, pictures, archives, checksums
+// ---------------------------------------------------------------------------
+
+const ED = {
+  rename: { items: [], dir: '', rows: [] },
+  dup: null,
+  pdf: [],
+  images: [],
+  archive: { items: [], open: null },
+  checksum: { files: [], rows: [] },
+};
+
+let activeTool = null;
+
+function toolRunId() {
+  return `tool-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function showToolProgress(kind, text) {
+  const bar = document.getElementById(`${kind}-progress`);
+  if (!bar) return;
+  bar.classList.remove('hidden');
+  bar.querySelector('span').textContent = text || 'Working…';
+}
+
+function setToolFraction(kind, fraction, text) {
+  const bar = document.getElementById(`${kind}-progress`);
+  if (!bar) return;
+  bar.classList.remove('hidden');
+  const fill = bar.querySelector('i');
+  if (fill) fill.style.width = `${Math.round(Math.max(0, Math.min(1, Number(fraction) || 0)) * 100)}%`;
+  const label = bar.querySelector('span');
+  if (label) label.textContent = text || 'Working…';
+}
+
+function hideToolProgress(kind) {
+  document.getElementById(`${kind}-progress`)?.classList.add('hidden');
+}
+
+function setBusyButton(button, busy, busyText, idleText) {
+  if (!button) return;
+  button.disabled = busy;
+  button.textContent = busy ? busyText : idleText;
+}
+
+/** Start a long tool run: returns the run id the main process knows. */
+function beginTool(kind, cancelButton) {
+  const id = toolRunId();
+  activeTool = { id, kind };
+  showToolProgress(kind, 'Starting…');
+  cancelButton?.classList.remove('hidden');
+  return id;
+}
+
+function endTool(kind, cancelButton) {
+  activeTool = null;
+  hideToolProgress(kind);
+  cancelButton?.classList.add('hidden');
+}
+
+function failureBlock(message) {
+  return `<div class="inspect-warn">${esc(message)}</div>`;
+}
+
+function wireEveryday() {
+  window.omnicast.onToolProgress?.((p) => {
+    if (!activeTool || !p) return;
+    setToolFraction(activeTool.kind, p.fraction, p.text);
+  });
+
+  for (const [id, action] of [
+    ['btn-rename-close', 'rename-modal'],
+    ['btn-dup-close', 'dup-modal'],
+    ['btn-pdf-close', 'pdf-modal'],
+    ['btn-images-close', 'images-modal'],
+    ['btn-archive-close', 'archive-modal'],
+    ['btn-checksum-close', 'checksum-modal'],
+  ]) {
+    $(id).addEventListener('click', () => $(action).classList.add('hidden'));
+    $(action).addEventListener('click', (e) => {
+      if (e.target.id === action) $(action).classList.add('hidden');
+    });
+  }
+
+  // --- rename ------------------------------------------------------------
+  $('btn-rename-folder').addEventListener('click', async () => {
+    const dir = await window.omnicast.pickInputFolder().catch(() => null);
+    if (!dir) return;
+    ED.rename.dir = dir;
+    ED.rename.items = [];
+    ED.rename.rows = [];
+    $('rename-source').textContent = dir;
+    $('rename-result').innerHTML = '';
+    $('rename-hint').textContent = 'Press Preview to see the new names.';
+  });
+  $('btn-rename-files').addEventListener('click', async () => {
+    const picked = await window.omnicast.pickFiles().catch(() => []);
+    const paths = (picked || []).map((p) => p.path).filter(Boolean);
+    if (!paths.length) return;
+    ED.rename.dir = '';
+    ED.rename.items = paths;
+    ED.rename.rows = [];
+    $('rename-source').textContent = `${paths.length} file${paths.length === 1 ? '' : 's'} chosen`;
+    $('rename-result').innerHTML = '';
+    $('rename-hint').textContent = 'Press Preview to see the new names.';
+  });
+  $('btn-rename-preview').addEventListener('click', previewRename);
+  $('btn-rename-apply').addEventListener('click', applyRename);
+  $('btn-rename-undo').addEventListener('click', undoRename);
+
+  // --- duplicates --------------------------------------------------------
+  $('btn-dup-scan').addEventListener('click', scanDuplicates);
+  $('btn-dup-cancel').addEventListener('click', () => {
+    if (activeTool) window.omnicast.cancelTool(activeTool.id);
+  });
+
+  // --- PDFs ---------------------------------------------------------------
+  $('btn-pdf-add').addEventListener('click', addPdfFiles);
+  $('btn-pdf-clear').addEventListener('click', () => {
+    ED.pdf = [];
+    renderPdfItems();
+  });
+  $('pdf-mode').addEventListener('change', renderPdfMode);
+  $('btn-pdf-run').addEventListener('click', runPdf);
+
+  // --- pictures -----------------------------------------------------------
+  $('btn-images-queue').addEventListener('click', () => {
+    ED.images = resizeCandidates();
+    $('images-source').textContent = ED.images.length
+      ? `${ED.images.length} picture${ED.images.length === 1 ? '' : 's'} from the queue`
+      : 'The queue holds no pictures — choose files instead.';
+  });
+  $('btn-images-choose').addEventListener('click', async () => {
+    const picked = await window.omnicast.pickFiles().catch(() => []);
+    ED.images = (picked || []).map((p) => p.path).filter(Boolean);
+    $('images-source').textContent = ED.images.length ? `${ED.images.length} picture${ED.images.length === 1 ? '' : 's'} chosen` : 'No pictures chosen.';
+  });
+  $('btn-images-run').addEventListener('click', runImageBatch);
+  $('btn-images-cancel').addEventListener('click', () => activeTool && window.omnicast.cancelTool(activeTool.id));
+
+  // --- archives -----------------------------------------------------------
+  $('btn-archive-add-files').addEventListener('click', async () => {
+    const picked = await window.omnicast.pickFiles().catch(() => []);
+    for (const p of picked || []) if (p.path && !ED.archive.items.includes(p.path)) ED.archive.items.push(p.path);
+    refreshArchiveSource();
+  });
+  $('btn-archive-add-folder').addEventListener('click', async () => {
+    const dir = await window.omnicast.pickInputFolder().catch(() => null);
+    if (dir && !ED.archive.items.includes(dir)) ED.archive.items.push(dir);
+    refreshArchiveSource();
+  });
+  $('btn-archive-clear').addEventListener('click', () => {
+    ED.archive.items = [];
+    refreshArchiveSource();
+  });
+  $('btn-archive-create').addEventListener('click', createArchive);
+  $('btn-archive-pick').addEventListener('click', pickArchive);
+  $('btn-archive-extract').addEventListener('click', extractArchive);
+  $('btn-archive-stop').addEventListener('click', () => activeTool && window.omnicast.cancelTool(activeTool.id));
+
+  // --- checksums ----------------------------------------------------------
+  $('btn-checksum-add').addEventListener('click', async () => {
+    const picked = await window.omnicast.pickFiles().catch(() => []);
+    for (const p of picked || []) if (p.path && !ED.checksum.files.includes(p.path)) ED.checksum.files.push(p.path);
+    $('checksum-source').textContent = ED.checksum.files.length
+      ? `${ED.checksum.files.length} file${ED.checksum.files.length === 1 ? '' : 's'} chosen`
+      : 'No file chosen.';
+  });
+  $('btn-checksum-clear').addEventListener('click', () => {
+    ED.checksum = { files: [], rows: [] };
+    $('checksum-source').textContent = 'No file chosen.';
+    $('checksum-result').innerHTML = '';
+    $('checksum-compare-result').textContent = '';
+  });
+  $('btn-checksum-run').addEventListener('click', computeChecksums);
+  $('btn-checksum-stop').addEventListener('click', () => activeTool && window.omnicast.cancelTool(activeTool.id));
+  $('btn-checksum-compare').addEventListener('click', compareChecksum);
+}
+
+// --- rename -----------------------------------------------------------------
+
+function openRename() {
+  $('rename-modal').classList.remove('hidden');
+  renderRenameRows();
+}
+
+function renameRules() {
+  return {
+    pattern: $('rename-pattern').value.trim() || '{name}',
+    prefix: $('rename-prefix').value,
+    suffix: $('rename-suffix').value,
+    find: $('rename-find').value,
+    replace: $('rename-replace').value,
+    caseMode: $('rename-case').value,
+    padding: Number($('rename-padding').value) || 0,
+    start: Number($('rename-start').value) || 1,
+    keepExtension: $('rename-keep-ext').checked,
+  };
+}
+
+async function previewRename() {
+  if (!ED.rename.dir && !ED.rename.items.length) {
+    toast('Nothing to rename', 'Choose a folder or some files first.', 'bad');
+    return;
+  }
+  const button = $('btn-rename-preview');
+  setBusyButton(button, true, 'Reading…', 'Preview');
+  const res = await window.omnicast
+    .renamePreview({
+      dir: ED.rename.dir || undefined,
+      subfolders: $('rename-subfolders').checked,
+      paths: ED.rename.items,
+      rules: renameRules(),
+    })
+    .catch(() => null);
+  setBusyButton(button, false, 'Reading…', 'Preview');
+
+  if (!res || res.ok === false) {
+    ED.rename.rows = [];
+    $('rename-result').innerHTML = failureBlock(res?.error || 'The files could not be read.');
+    $('rename-hint').textContent = '';
+    return;
+  }
+  ED.rename.rows = res.rows;
+  $('rename-hint').textContent = `${res.changed} will be renamed${res.blocked ? `, ${res.blocked} skipped` : ''}.`;
+  renderRenameRows();
+}
+
+function renderRenameRows() {
+  const rows = ED.rename.rows;
+  if (!rows.length) {
+    $('rename-result').innerHTML = '<div class="opt-empty">Nothing to show yet. Choose files and press Preview.</div>';
+    return;
+  }
+  const shown = rows.slice(0, 300);
+  $('rename-result').innerHTML = `
+    <table class="info-table tool-table"><thead><tr><th>Now</th><th>After</th><th>State</th></tr></thead><tbody>${shown
+      .map(
+        (r) => `<tr class="${r.ok ? '' : 'row-skip'}"><td>${esc(basename(r.from))}</td><td>${esc(r.ok ? r.name : basename(r.from))}</td><td>${r.ok ? 'Rename' : esc(r.reason || 'Skipped')}</td></tr>`
+      )
+      .join('')}</tbody></table>
+    ${rows.length > shown.length ? `<p class="hint">Showing the first ${shown.length} of ${rows.length}.</p>` : ''}`;
+}
+
+async function applyRename() {
+  const rows = ED.rename.rows.filter((r) => r.ok);
+  if (!rows.length) {
+    toast('Nothing to rename', 'Preview the new names first, or the rules change nothing.', 'bad');
+    return;
+  }
+  const button = $('btn-rename-apply');
+  setBusyButton(button, true, 'Renaming…', 'Apply');
+  const res = await window.omnicast.renameApply({ rows }).catch(() => null);
+  setBusyButton(button, false, 'Renaming…', 'Apply');
+
+  if (!res || res.ok === false) {
+    $('rename-result').innerHTML = failureBlock(res?.error || 'The files could not be renamed.');
+    return;
+  }
+  ED.rename.rows = [];
+  $('rename-hint').textContent = `${res.renamed} renamed${res.skipped.length ? `, ${res.skipped.length} skipped` : ''}.`;
+  $('rename-result').innerHTML = `
+    <p class="hint">${res.renamed} file${res.renamed === 1 ? '' : 's'} renamed. Undo puts them back.</p>
+    ${res.skipped.length ? `<div class="inspect-warn">${res.skipped.map((s) => esc(`${basename(s.path)}: ${s.reason}`)).join('<br>')}</div>` : ''}`;
+  log('ok', `${res.renamed} file${res.renamed === 1 ? '' : 's'} renamed.`);
+  toast('Renamed', `${res.renamed} file${res.renamed === 1 ? '' : 's'}`, 'ok');
+}
+
+async function undoRename() {
+  const res = await window.omnicast.renameUndo({}).catch(() => null);
+  if (!res || res.ok === false) {
+    $('rename-result').innerHTML = failureBlock(res?.error || 'There is no rename to undo.');
+    return;
+  }
+  ED.rename.rows = [];
+  $('rename-hint').textContent = `${res.reverted} put back.`;
+  $('rename-result').innerHTML = `<p class="hint">${res.reverted} file${res.reverted === 1 ? '' : 's'} put back to the old names.</p>${
+    res.skipped.length ? `<div class="inspect-warn">${res.skipped.map((s) => esc(`${basename(s.path)}: ${s.reason}`)).join('<br>')}</div>` : ''
+  }`;
+  toast('Names put back', `${res.reverted} file${res.reverted === 1 ? '' : 's'}`, 'ok');
+}
+
+// --- duplicates -------------------------------------------------------------
+
+function openDuplicates() {
+  $('dup-modal').classList.remove('hidden');
+  if (!ED.dup) $('dup-result').innerHTML = '<div class="opt-empty">Choose a folder and scan. Files are compared by their contents.</div>';
+}
+
+async function scanDuplicates() {
+  const dir = await window.omnicast.pickInputFolder().catch(() => null);
+  if (!dir) return;
+  $('dup-path').textContent = dir;
+  $('dup-result').innerHTML = '';
+  $('dup-confirm').classList.add('hidden');
+
+  const id = beginTool('dup', $('btn-dup-cancel'));
+  setBusyButton($('btn-dup-scan'), true, 'Scanning…', 'Choose a folder and scan…');
+  const res = await window.omnicast
+    .findDuplicates({ runId: id, dir, subfolders: $('dup-subfolders').checked })
+    .catch(() => null);
+  setBusyButton($('btn-dup-scan'), false, 'Scanning…', 'Choose a folder and scan…');
+  endTool('dup', $('btn-dup-cancel'));
+
+  if (!res || res.ok === false) {
+    ED.dup = null;
+    $('dup-result').innerHTML = failureBlock(res?.error || 'That folder could not be scanned.');
+    return;
+  }
+  ED.dup = res;
+  renderDuplicates();
+}
+
+function renderDuplicates() {
+  const res = ED.dup;
+  if (!res) return;
+  if (!res.groups.length) {
+    $('dup-result').innerHTML = `<p class="hint">No duplicates. ${res.scanned} files were compared.</p>`;
+    return;
+  }
+
+  const groups = res.groups
+    .map((group, gi) => {
+      const files = group.files
+        .map(
+          (file, fi) => `<tr>
+            <td><label class="check"><input type="radio" name="dup-keep-${gi}" value="${esc(file.path)}" data-group="${gi}" ${fi === 0 ? 'checked' : ''} /> Keep</label></td>
+            <td>${esc(file.rel)}</td>
+            <td>${humanSize(group.size)}</td>
+          </tr>`
+        )
+        .join('');
+      return `<div class="dup-group" data-group="${gi}">
+        <div class="dup-head"><b>${esc(group.files[0].name)}</b><span class="hint">${group.count} copies · ${humanSize(group.wasted)} wasted · ${esc(group.hash.slice(0, 12))}…</span></div>
+        <table class="info-table tool-table"><tbody>${files}</tbody></table>
+      </div>`;
+    })
+    .join('');
+
+  $('dup-result').innerHTML = `
+    <p class="hint">${res.groupCount} group${res.groupCount === 1 ? '' : 's'} · ${res.duplicateCount} spare cop${res.duplicateCount === 1 ? 'y' : 'ies'} · ${humanSize(res.wasted)} can be freed · ${res.scanned} files read.</p>
+    ${groups}
+    <div class="modal-actions"><span class="hint">Pick the copy to keep in each group.</span><button class="btn" id="btn-dup-delete">Delete the copies…</button></div>`;
+  $('btn-dup-delete').addEventListener('click', confirmDuplicates);
+}
+
+function duplicatesToDelete() {
+  const res = ED.dup;
+  if (!res) return [];
+  const plan = [];
+  for (let gi = 0; gi < res.groups.length; gi += 1) {
+    const group = res.groups[gi];
+    const chosen = document.querySelector(`input[name="dup-keep-${gi}"]:checked`);
+    const keep = chosen ? chosen.value : group.keep;
+    const remove = group.files.map((f) => f.path).filter((p) => p !== keep);
+    if (remove.length) plan.push({ keep, remove, size: group.size, wasted: group.wasted, name: group.files[0].name });
+  }
+  return plan;
+}
+
+function confirmDuplicates() {
+  const plan = duplicatesToDelete();
+  if (!plan.length) {
+    toast('Nothing to delete', 'Pick one copy to delete in a group first.', 'bad');
+    return;
+  }
+  const total = plan.reduce((sum, g) => sum + g.size * g.remove.length, 0);
+  const list = plan
+    .slice(0, 40)
+    .map((g) => `<li><b>Keep</b> ${esc(g.keep)}<br>${g.remove.map((r) => `delete ${esc(r)}`).join('<br>')}</li>`)
+    .join('');
+
+  const box = $('dup-confirm');
+  box.classList.remove('hidden');
+  box.innerHTML = `
+    <h4>These files will be deleted</h4>
+    <ul class="sim-list">${list}</ul>
+    ${plan.length > 40 ? `<p class="hint">…and ${plan.length - 40} more groups.</p>` : ''}
+    <p class="hint">${plan.reduce((n, g) => n + g.remove.length, 0)} files · ${humanSize(total)} · this cannot be undone.</p>
+    <div class="modal-actions">
+      <button class="btn ghost" id="btn-dup-abort">Keep everything</button>
+      <button class="btn primary danger" id="btn-dup-confirm">Delete ${plan.reduce((n, g) => n + g.remove.length, 0)} files</button>
+    </div>`;
+  $('btn-dup-abort').addEventListener('click', () => box.classList.add('hidden'));
+  $('btn-dup-confirm').addEventListener('click', async () => {
+    const gone = plan.map((g) => ({ keep: g.keep, remove: g.remove }));
+    const res = await window.omnicast.deleteDuplicates({ groups: gone }).catch(() => null);
+    box.classList.add('hidden');
+    if (!res || res.ok === false) {
+      $('dup-result').innerHTML = failureBlock(res?.error || 'The files could not be deleted.');
+      return;
+    }
+    log('ok', `${res.deleted.length} duplicate files deleted, ${humanSize(res.freed)} freed.`);
+    toast('Duplicates removed', `${res.deleted.length} files · ${humanSize(res.freed)} freed`, 'ok');
+    $('dup-result').innerHTML = `<p class="hint">${res.deleted.length} deleted · ${humanSize(res.freed)} freed. Scan again to check.</p>${
+      res.failed.length ? `<div class="inspect-warn">${res.failed.map((f) => esc(`${basename(f.path)}: ${f.error}`)).join('<br>')}</div>` : ''
+    }`;
+    ED.dup = null;
+  });
+}
+
+// --- PDFs -------------------------------------------------------------------
+
+function openPdf() {
+  $('pdf-modal').classList.remove('hidden');
+  renderPdfItems();
+  renderPdfMode();
+}
+
+async function addPdfFiles() {
+  const picked = await window.omnicast.pickFiles().catch(() => []);
+  const paths = (picked || []).map((p) => p.path).filter((p) => p && /\.pdf$/i.test(p));
+  if (!paths.length) {
+    $('pdf-info').textContent = 'No PDF was picked. This tool takes .pdf files.';
+    return;
+  }
+  ED.pdf = [...new Set([...ED.pdf, ...paths])];
+  renderPdfItems();
+  if (ED.pdf.length === 1) {
+    const info = await window.omnicast.pdfInfo({ path: ED.pdf[0] }).catch(() => null);
+    if (info && info.ok) {
+      $('pdf-info').textContent = `${basename(ED.pdf[0])} · ${info.pages} page${info.pages === 1 ? '' : 's'} · ${humanSize(info.size)}${info.encrypted ? ' · encrypted' : ''}`;
+    } else {
+      $('pdf-info').textContent = info?.error || 'That PDF could not be read.';
+    }
+  } else {
+    $('pdf-info').textContent = `${ED.pdf.length} PDFs chosen.`;
+  }
+  renderPdfMode();
+}
+
+function renderPdfItems() {
+  const list = $('pdf-items');
+  if (!list) return;
+  if (!ED.pdf.length) {
+    list.innerHTML = '<span class="hint">No PDFs yet. Add them in the order you want.</span>';
+    return;
+  }
+  list.innerHTML = ED.pdf
+    .map(
+      (p, i) => `<span class="kb-item">${esc(basename(p))}
+        <button class="kb-remove" data-move="up" data-index="${i}" title="Move up">↑</button>
+        <button class="kb-remove" data-move="down" data-index="${i}" title="Move down">↓</button>
+        <button class="kb-remove" data-move="remove" data-index="${i}" title="Remove">✕</button></span>`
+    )
+    .join('');
+  for (const button of list.querySelectorAll('[data-move]')) {
+    button.addEventListener('click', () => {
+      const i = Number(button.dataset.index);
+      const move = button.dataset.move;
+      if (move === 'remove') ED.pdf.splice(i, 1);
+      if (move === 'up' && i > 0) [ED.pdf[i - 1], ED.pdf[i]] = [ED.pdf[i], ED.pdf[i - 1]];
+      if (move === 'down' && i < ED.pdf.length - 1) [ED.pdf[i + 1], ED.pdf[i]] = [ED.pdf[i], ED.pdf[i + 1]];
+      renderPdfItems();
+    });
+  }
+}
+
+function renderPdfMode() {
+  const mode = $('pdf-mode').value;
+  $('pdf-range-row').classList.toggle('hidden', !(mode === 'extract' || mode === 'rotate'));
+  $('pdf-degrees-row').classList.toggle('hidden', mode !== 'rotate');
+  const hints = {
+    merge: 'Several PDFs become one, in the order shown.',
+    split: 'Each page becomes its own PDF. Put ranges like 1-3,4 to make one file per range.',
+    extract: 'One range is copied into a new PDF.',
+    rotate: 'Pages are turned. Leave the range empty to turn every page.',
+    compress: 'The file is rebuilt to drop what it does not need.',
+  };
+  $('pdf-hint').textContent = hints[mode] || '';
+}
+
+async function runPdf() {
+  const mode = $('pdf-mode').value;
+  const button = $('btn-pdf-run');
+  setBusyButton(button, true, 'Working…', 'Run');
+  $('pdf-result').innerHTML = '';
+  const first = ED.pdf[0];
+  const finish = (res, okText) => {
+    setBusyButton(button, false, 'Working…', 'Run');
+    if (!res || res.ok === false) {
+      $('pdf-result').innerHTML = failureBlock(res?.error || 'That did not work.');
+      return;
+    }
+    log('ok', okText(res));
+    toast('PDF toolkit', okText(res), 'ok');
+    $('pdf-result').innerHTML = `<p class="hint">${esc(okText(res))}</p>
+      <div class="modal-actions"><button class="btn" id="btn-pdf-open">Show it</button></div>`;
+    const target = res.output || (res.written && res.written[0] && res.written[0].path);
+    if (target) $('btn-pdf-open').addEventListener('click', () => window.omnicast.reveal(target));
+  };
+
+  if (mode === 'merge') {
+    if (ED.pdf.length < 2) {
+      setBusyButton(button, false, 'Working…', 'Run');
+      $('pdf-result').innerHTML = failureBlock('Add at least two PDFs to merge.');
+      return;
+    }
+    const output = await window.omnicast.pickSave({ title: 'Save the merged PDF', defaultPath: `${state.outputDir || state.info.documentsDir}/merged.pdf` }).catch(() => null);
+    if (!output) return setBusyButton(button, false, 'Working…', 'Run');
+    const res = await window.omnicast.pdfMerge({ paths: ED.pdf, output }).catch(() => null);
+    finish(res, (r) => `Merged ${r.inputs} PDFs into ${r.pages} pages: ${basename(r.output)}`);
+    return;
+  }
+
+  if (!first) {
+    setBusyButton(button, false, 'Working…', 'Run');
+    $('pdf-result').innerHTML = failureBlock('Add a PDF first.');
+    return;
+  }
+
+  if (mode === 'split') {
+    const dir = await window.omnicast.pickFolder(state.outputDir || undefined).catch(() => null);
+    if (!dir) return setBusyButton(button, false, 'Working…', 'Run');
+    const res = await window.omnicast.pdfSplit({ path: first, outputDir: dir, ranges: $('pdf-range').value.trim() }).catch(() => null);
+    finish(res, (r) => `Split ${r.pages} pages into ${r.written.length} files in ${basename(dir)}`);
+    return;
+  }
+
+  const output = await window.omnicast
+    .pickSave({
+      title: mode === 'compress' ? 'Save the smaller PDF' : mode === 'rotate' ? 'Save the rotated PDF' : 'Save the extracted pages',
+      defaultPath: `${state.outputDir || state.info.documentsDir}/${basename(first).replace(/\.pdf$/i, '')}-${mode}.pdf`,
+    })
+    .catch(() => null);
+  if (!output) return setBusyButton(button, false, 'Working…', 'Run');
+
+  if (mode === 'extract') {
+    const res = await window.omnicast.pdfExtract({ path: first, output, range: $('pdf-range').value.trim() }).catch(() => null);
+    finish(res, (r) => `${r.pages} pages copied to ${basename(r.output)}`);
+    return;
+  }
+  if (mode === 'rotate') {
+    const res = await window.omnicast.pdfRotate({ path: first, output, degrees: Number($('pdf-degrees').value), pages: $('pdf-range').value.trim() }).catch(() => null);
+    finish(res, (r) => `${r.pages} pages turned ${r.degrees}° → ${basename(r.output)}`);
+    return;
+  }
+  const res = await window.omnicast.pdfCompress({ path: first, output }).catch(() => null);
+  finish(res, (r) => `Shrunk from ${humanSize(r.before)} to ${humanSize(r.after)} (${r.percent}% smaller)`);
+}
+
+// --- pictures ---------------------------------------------------------------
+
+function openImages() {
+  $('images-modal').classList.remove('hidden');
+  $('images-result').innerHTML = '';
+  if (!ED.images.length) {
+    ED.images = resizeCandidates();
+    $('images-source').textContent = ED.images.length
+      ? `${ED.images.length} picture${ED.images.length === 1 ? '' : 's'} from the queue`
+      : 'The queue holds no pictures — choose files instead.';
+  }
+}
+
+async function runImageBatch() {
+  if (!ED.images.length) {
+    toast('No pictures', 'Use the queue or choose pictures first.', 'bad');
+    return;
+  }
+  const button = $('btn-images-run');
+  const id = beginTool('images', $('btn-images-cancel'));
+  setBusyButton(button, true, 'Working…', 'Run');
+  $('images-result').innerHTML = '';
+
+  const res = await window.omnicast
+    .imageBatch({
+      runId: id,
+      paths: ED.images,
+      outputDir: state.outputDir || '',
+      resizeMode: $('images-resize').value,
+      width: Number($('images-width').value) || 0,
+      height: Number($('images-height').value) || 0,
+      percent: Number($('images-percent').value) || 100,
+      quality: Number($('images-quality').value) || 82,
+      targetKB: Number($('images-target').value) || 0,
+      format: $('images-format').value || '',
+      stripMeta: $('images-strip').checked,
+      watermark: { text: $('images-watermark').value, corner: $('images-corner').value },
+    })
+    .catch(() => null);
+
+  setBusyButton(button, false, 'Working…', 'Run');
+  endTool('images', $('btn-images-cancel'));
+
+  if (!res) {
+    $('images-result').innerHTML = failureBlock('The pictures could not be processed.');
+    return;
+  }
+  if (res.ok === false && !res.done?.length) {
+    $('images-result').innerHTML = failureBlock(res.error || 'No picture could be written.');
+    return;
+  }
+  const done = res.done || [];
+  const failed = res.failed || [];
+  $('images-result').innerHTML = `
+    <p class="hint">${done.length} written${failed.length ? `, ${failed.length} failed` : ''} · ${humanSize(res.before || 0)} → ${humanSize(res.after || 0)}</p>
+    <table class="info-table tool-table"><thead><tr><th>New file</th><th>Before</th><th>After</th></tr></thead><tbody>${done
+      .slice(0, 40)
+      .map((d) => `<tr><td>${esc(basename(d.output))}</td><td>${humanSize(d.before)}</td><td>${humanSize(d.after)}</td></tr>`)
+      .join('')}</tbody></table>
+    ${failed.length ? `<div class="inspect-warn">${failed.map((f) => esc(`${basename(f.path)}: ${f.error}`)).join('<br>')}</div>` : ''}`;
+  for (const d of done) log('ok', `${basename(d.input)} → ${basename(d.output)} (${humanSize(d.before)} → ${humanSize(d.after)})`);
+  for (const f of failed) log('bad', `${basename(f.path)}: ${f.error}`);
+  toast('Picture toolkit', `${done.length} picture${done.length === 1 ? '' : 's'} written`, done.length ? 'ok' : 'bad');
+}
+
+// --- archives ---------------------------------------------------------------
+
+function openArchive() {
+  $('archive-modal').classList.remove('hidden');
+  refreshArchiveSource();
+}
+
+async function refreshArchiveSource() {
+  if (!ED.archive.items.length) {
+    $('archive-source').textContent = 'Nothing to pack yet.';
+    $('archive-hint').textContent = '';
+    return;
+  }
+  const info = await window.omnicast.archiveInspect({ paths: ED.archive.items }).catch(() => null);
+  if (!info || info.ok === false) {
+    $('archive-source').textContent = ED.archive.items.map((p) => basename(p)).join(', ');
+    $('archive-hint').textContent = info?.error || '';
+    return;
+  }
+  $('archive-source').textContent = `${ED.archive.items.length} entr${ED.archive.items.length === 1 ? 'y' : 'ies'} · ${info.files} files · ${humanSize(info.bytes)}`;
+  $('archive-hint').textContent = info.sevenZip ? 'A password works on this computer (7-Zip found).' : 'A password needs 7-Zip, which this computer does not have.';
+}
+
+async function createArchive() {
+  if (!ED.archive.items.length) {
+    toast('Nothing to pack', 'Add files or a folder first.', 'bad');
+    return;
+  }
+  const output = await window.omnicast
+    .pickSave({ title: 'Save the archive', defaultPath: `${state.outputDir || state.info.documentsDir}/archive.zip`, filters: [{ name: 'Zip archive', extensions: ['zip'] }] })
+    .catch(() => null);
+  if (!output) return;
+
+  const button = $('btn-archive-create');
+  const id = beginTool('archive', $('btn-archive-stop'));
+  setBusyButton(button, true, 'Packing…', 'Create a zip…');
+  const res = await window.omnicast
+    .archiveCreate({ runId: id, paths: ED.archive.items, output, password: $('archive-password').value })
+    .catch(() => null);
+  setBusyButton(button, false, 'Packing…', 'Create a zip…');
+  endTool('archive', $('btn-archive-stop'));
+
+  if (!res || res.ok === false) {
+    $('archive-result').innerHTML = failureBlock(res?.error || 'The archive could not be made.');
+    return;
+  }
+  $('archive-result').innerHTML = `<p class="hint">${basename(res.output)} · ${humanSize(res.size)}${res.encrypted ? ' · password protected' : ''}</p>
+    <div class="modal-actions"><button class="btn" id="btn-archive-reveal">Show it</button></div>`;
+  $('btn-archive-reveal').addEventListener('click', () => window.omnicast.reveal(res.output));
+  log('ok', `Archive written: ${basename(res.output)} (${humanSize(res.size)}).`);
+  toast('Archive made', `${basename(res.output)} · ${humanSize(res.size)}`, 'ok');
+}
+
+async function pickArchive() {
+  const picked = await window.omnicast.pickFiles().catch(() => []);
+  const file = (picked || []).map((p) => p.path).filter(Boolean)[0];
+  if (!file) return;
+  ED.archive.open = file;
+  $('archive-open-info').textContent = 'Reading the archive…';
+  $('archive-open-result').innerHTML = '';
+  const res = await window.omnicast.archiveList({ path: file }).catch(() => null);
+  if (!res || res.ok === false) {
+    $('archive-open-info').textContent = res?.error || 'That archive could not be read.';
+    return;
+  }
+  $('archive-open-info').textContent = `${basename(file)} · ${res.kind} · ${res.count ?? '?'} files · ${humanSize(res.size)}${res.note ? ` · ${res.note}` : ''}`;
+  if (res.entries?.length) {
+    $('archive-open-result').innerHTML = `<ul class="sim-list">${res.entries.slice(0, 12).map((e) => `<li>${esc(e.name)}</li>`).join('')}</ul>`;
+  }
+}
+
+async function extractArchive() {
+  if (!ED.archive.open) {
+    toast('No archive', 'Choose an archive first.', 'bad');
+    return;
+  }
+  const dir = await window.omnicast.pickFolder(state.outputDir || undefined).catch(() => null);
+  if (!dir) return;
+  const button = $('btn-archive-extract');
+  const id = beginTool('archive', $('btn-archive-stop'));
+  setBusyButton(button, true, 'Unpacking…', 'Extract to a folder…');
+  const res = await window.omnicast
+    .archiveExtract({ runId: id, path: ED.archive.open, outputDir: dir, overwrite: $('archive-overwrite').checked })
+    .catch(() => null);
+  setBusyButton(button, false, 'Unpacking…', 'Extract to a folder…');
+  endTool('archive', $('btn-archive-stop'));
+
+  if (!res || res.ok === false) {
+    $('archive-open-result').innerHTML = failureBlock(res?.error || 'That archive could not be unpacked.');
+    return;
+  }
+  $('archive-open-result').innerHTML = `<p class="hint">${res.written} file${res.written === 1 ? '' : 's'} written to ${esc(dir)}${
+    res.skipped ? ` · ${res.skipped} left alone because the name was taken` : ''
+  }</p>${res.skippedSample?.length ? `<p class="hint">Left alone: ${res.skippedSample.map((s) => esc(s)).join(', ')}</p>` : ''}`;
+  log('ok', `Unpacked ${res.written} files into ${dir}${res.skipped ? `, ${res.skipped} skipped` : ''}.`);
+  toast('Archive unpacked', `${res.written} files written`, 'ok');
+}
+
+// --- checksums --------------------------------------------------------------
+
+function openChecksums() {
+  $('checksum-modal').classList.remove('hidden');
+}
+
+function chosenAlgorithms() {
+  const list = [];
+  if ($('checksum-md5').checked) list.push('md5');
+  if ($('checksum-sha1').checked) list.push('sha1');
+  if ($('checksum-sha256').checked) list.push('sha256');
+  return list;
+}
+
+async function computeChecksums() {
+  if (!ED.checksum.files.length) {
+    toast('No file', 'Add a file first.', 'bad');
+    return;
+  }
+  const algorithms = chosenAlgorithms();
+  if (!algorithms.length) {
+    toast('No hash chosen', 'Tick at least one of MD5, SHA-1 or SHA-256.', 'bad');
+    return;
+  }
+
+  const button = $('btn-checksum-run');
+  const id = beginTool('checksum', $('btn-checksum-stop'));
+  setBusyButton(button, true, 'Reading…', 'Compute');
+  const res = await window.omnicast.checksums({ runId: id, paths: ED.checksum.files, algorithms }).catch(() => null);
+  setBusyButton(button, false, 'Reading…', 'Compute');
+  endTool('checksum', $('btn-checksum-stop'));
+
+  if (!res || res.ok === false) {
+    $('checksum-result').innerHTML = failureBlock(res?.error || 'The file could not be read.');
+    return;
+  }
+  ED.checksum.rows = res.files.filter((f) => !f.error);
+  $('checksum-result').innerHTML = `
+    <table class="info-table tool-table"><thead><tr><th>File</th><th>Hash</th><th></th></tr></thead><tbody>${res.files
+      .map((f) => {
+        if (f.error) return `<tr class="row-skip"><td>${esc(f.name)}</td><td colspan="2">${esc(f.error)}</td></tr>`;
+        const lines = res.algorithms.map((a) => `<div><b>${a.toUpperCase()}</b> <code>${esc(f[a] || '')}</code></div>`).join('');
+        return `<tr><td>${esc(f.name)}<br><span class="hint">${humanSize(f.size)}</span></td><td>${lines}</td><td><button class="btn ghost small" data-copy="${esc(f.path)}">Copy</button></td></tr>`;
+      })
+      .join('')}</tbody></table>`;
+  for (const button of document.querySelectorAll('#checksum-result [data-copy]')) {
+    button.addEventListener('click', async () => {
+      const file = res.files.find((f) => f.path === button.dataset.copy);
+      if (!file) return;
+      const text = res.algorithms.map((a) => file[a]).filter(Boolean).join('\n');
+      await navigator.clipboard.writeText(text).catch(() => {});
+      toast('Copied', 'The hash is on the clipboard.', 'ok');
+    });
+  }
+  $('checksum-compare-result').textContent = '';
+  log('ok', `Hashes computed for ${ED.checksum.rows.length} file${ED.checksum.rows.length === 1 ? '' : 's'}.`);
+}
+
+function compareChecksum() {
+  const expected = $('checksum-expected').value.trim().toLowerCase();
+  if (!expected) {
+    $('checksum-compare-result').textContent = 'Paste the expected hash first.';
+    return;
+  }
+  const rows = ED.checksum.rows;
+  if (!rows.length) {
+    $('checksum-compare-result').textContent = 'Compute a hash first.';
+    return;
+  }
+  const hit = rows.find((row) => Object.values(row).some((v) => typeof v === 'string' && v.toLowerCase() === expected));
+  if (hit) {
+    $('checksum-compare-result').textContent = `Matches: ${hit.name}`;
+    toast('Matches', `${hit.name} matches the hash.`, 'ok');
+  } else {
+    $('checksum-compare-result').textContent = 'Does not match. The file is different from the one this hash belongs to.';
+    toast('Does not match', 'The hash is not the same.', 'bad');
+  }
 }
 
 async function inspectViaDialog() {

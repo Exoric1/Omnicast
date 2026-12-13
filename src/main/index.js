@@ -16,6 +16,7 @@ const presets = require('../core/presets');
 const settingsStore = require('../core/settings');
 const folder = require('../core/folder');
 const tools = require('./tools');
+const everyday = require('./everyday');
 const { renderHtmlToPdf } = require('./printer');
 const { runDoctor, formatReport } = require('./doctor');
 const cli = require('./cli');
@@ -511,6 +512,49 @@ function registerIpc() {
       return { ok: false, error: err.message };
     }
   });
+
+  // --- everyday tools ------------------------------------------------------
+  // Long work gets a run id from the window, so it can report progress and be
+  // stopped without waiting for the answer to come back.
+  const long = (fn) => async (event, payload) => {
+    const run = everyday.beginRun(payload && payload.runId, (p) => {
+      if (!event.sender.isDestroyed()) event.sender.send('tools:progress', p);
+    });
+    try {
+      return await fn(payload || {}, run);
+    } catch (err) {
+      return { ok: false, error: err.message };
+    } finally {
+      run.end();
+    }
+  };
+
+  const quick = (fn) => async (_e, payload) => {
+    try {
+      return await fn(payload || {});
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  };
+
+  ipcMain.handle('tools:renamePreview', quick((payload) => everyday.renamePreview(payload)));
+  ipcMain.handle('tools:renameApply', quick((payload) => everyday.renameApply(payload)));
+  ipcMain.handle('tools:renameUndo', quick((payload) => everyday.renameUndo(payload)));
+  ipcMain.handle('tools:duplicates', long((payload, run) => everyday.findDuplicates(payload, run)));
+  ipcMain.handle('tools:duplicatesDelete', quick((payload) => everyday.deleteDuplicates(payload)));
+  ipcMain.handle('tools:pdfInfo', quick((payload) => everyday.pdfInfo(payload)));
+  ipcMain.handle('tools:pdfMerge', quick((payload) => everyday.pdfMerge(payload)));
+  ipcMain.handle('tools:pdfExtract', quick((payload) => everyday.pdfExtract(payload)));
+  ipcMain.handle('tools:pdfSplit', quick((payload) => everyday.pdfSplit(payload)));
+  ipcMain.handle('tools:pdfRotate', quick((payload) => everyday.pdfRotate(payload)));
+  ipcMain.handle('tools:pdfCompress', quick((payload) => everyday.pdfCompress(payload)));
+  ipcMain.handle('tools:images', long((payload, run) => everyday.imageBatch(payload, run)));
+  ipcMain.handle('tools:archiveInspect', quick((payload) => everyday.archiveInspect(payload)));
+  ipcMain.handle('tools:archiveCreate', long((payload, run) => everyday.archiveCreate(payload, run)));
+  ipcMain.handle('tools:archiveList', quick((payload) => everyday.archiveList(payload)));
+  ipcMain.handle('tools:archiveExtract', long((payload, run) => everyday.archiveExtract(payload, run)));
+  ipcMain.handle('tools:checksums', long((payload, run) => everyday.checksums(payload, run)));
+  ipcMain.handle('tools:cancel', (_e, id) => everyday.cancelRun(id));
 
   ipcMain.handle('tools:pickSave', async (_e, options) => {
     const res = await dialog.showSaveDialog(mainWindow, {

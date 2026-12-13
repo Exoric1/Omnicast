@@ -420,8 +420,18 @@ async function main() {
   // with app.exit() instead.
   autoUpdater.autoInstallOnAppQuit = false;
 
-  const installing = await win.webContents.executeJavaScript('window.omnicast.updateState()');
-  check('the UI says it is installing', installing.status === 'installing', installing.status);
+  // The install starts on a tick of its own, so wait for the state instead of
+  // reading it once: on a loaded machine the previous state can still be the one
+  // on screen for a moment.
+  const installing = await until(
+    () =>
+      win.webContents
+        .executeJavaScript('window.omnicast.updateState()')
+        .then((s) => (s && s.status === 'installing' ? s : null)),
+    6000,
+    'the window to say it is installing'
+  ).catch(() => null);
+  check('the UI says it is installing', Boolean(installing), installing ? installing.status : 'never became installing');
 
   const installScreen = await win.webContents.executeJavaScript(`(() => ({
     title: document.getElementById('update-title').textContent,

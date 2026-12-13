@@ -648,6 +648,106 @@ async function main() {
   );
   check('the app has its own menu instead of the system one', Boolean(layout.nav) && layout.nav.w > 100, `${layout.nav && layout.nav.w}px wide`);
 
+  // --- the six everyday tools ---------------------------------------------
+  const toolModals = [
+    ['rename', 'rename-modal'],
+    ['duplicates', 'dup-modal'],
+    ['pdf', 'pdf-modal'],
+    ['images', 'images-modal'],
+    ['archive', 'archive-modal'],
+    ['checksum', 'checksum-modal'],
+  ];
+
+  const opened = [];
+  for (const [action, modal] of toolModals) {
+    win.webContents.send('menu:action', action);
+    const visible = await until(
+      `!document.getElementById('${modal}').classList.contains('hidden')`,
+      6000,
+      `the ${modal} to open`
+    ).then(() => true).catch(() => false);
+    opened.push({ action, visible });
+    await js(`document.getElementById('${modal}').classList.add('hidden')`);
+  }
+  check(
+    'every everyday tool opens its own panel from the Tools menu',
+    opened.every((o) => o.visible),
+    opened.filter((o) => !o.visible).map((o) => o.action).join(', ') || 'all six'
+  );
+
+  const pdfRows = await js(`(async () => {
+    document.getElementById('pdf-modal').classList.remove('hidden');
+    const pick = document.getElementById('pdf-mode');
+    const seen = {};
+    for (const mode of ['merge', 'split', 'extract', 'rotate', 'compress']) {
+      pick.value = mode;
+      pick.dispatchEvent(new Event('change'));
+      await new Promise((r) => setTimeout(r, 60));
+      seen[mode] = {
+        range: !document.getElementById('pdf-range-row').classList.contains('hidden'),
+        degrees: !document.getElementById('pdf-degrees-row').classList.contains('hidden'),
+      };
+    }
+    document.getElementById('pdf-modal').classList.add('hidden');
+    return seen;
+  })()`);
+  check(
+    'the PDF panel shows only the controls the chosen job needs',
+    pdfRows.extract.range === true &&
+      pdfRows.rotate.range === true &&
+      pdfRows.rotate.degrees === true &&
+      pdfRows.merge.range === false &&
+      pdfRows.compress.degrees === false &&
+      pdfRows.split.range === false,
+    JSON.stringify(pdfRows)
+  );
+
+  const refusals = await js(`(async () => {
+    const before = document.querySelectorAll('.toast').length;
+    document.getElementById('images-modal').classList.remove('hidden');
+    document.getElementById('btn-images-run').click();
+    document.getElementById('btn-checksum-run').click();
+    await new Promise((r) => setTimeout(r, 250));
+    const texts = [...document.querySelectorAll('.toast .t-title')].map((t) => t.textContent);
+    document.getElementById('images-modal').classList.add('hidden');
+    document.getElementById('checksum-modal').classList.add('hidden');
+    return { before, texts };
+  })()`);
+  check(
+    'a tool with nothing chosen says what is missing instead of doing nothing',
+    refusals.texts.some((t) => /No pictures/i.test(t)) && refusals.texts.some((t) => /No file/i.test(t)),
+    refusals.texts.slice(-3).join(' | ')
+  );
+
+  // The hash the tool reports has to be the hash of the file, through the real
+  // bridge: a wrong one is worse than no tool at all.
+  const hashCheck = await js(`(async () => {
+    const res = await window.omnicast.checksums({ paths: [${JSON.stringify(path.join(FIX, 'notes.txt'))}], algorithms: ['sha256'] });
+    return res;
+  })()`);
+  const expectedHash = require('crypto')
+    .createHash('sha256')
+    .update(await fsp.readFile(path.join(FIX, 'notes.txt')))
+    .digest('hex');
+  check(
+    'the checksum tool returns the real SHA-256 through the app bridge',
+    hashCheck.ok === true && hashCheck.files[0].sha256 === expectedHash,
+    hashCheck.files && hashCheck.files[0] && hashCheck.files[0].sha256
+  );
+
+  const noSimWording = await js(`(() => {
+    const text = [
+      document.getElementById('rename-modal').textContent,
+      document.getElementById('dup-modal').textContent,
+      document.getElementById('pdf-modal').textContent,
+      document.getElementById('images-modal').textContent,
+      document.getElementById('archive-modal').textContent,
+      document.getElementById('checksum-modal').textContent,
+    ].join(' ');
+    return /flight|sim|aircraft|livery|kneeboard|msfs/i.test(text) ? text.match(/flight|sim|aircraft|livery|kneeboard|msfs/i)[0] : '';
+  })()`);
+  check('the six everyday tools never mention flight simulation', noSimWording === '', noSimWording || 'clean');
+
   const shot = await win.webContents.capturePage();
   await fsp.writeFile(path.join(SHOTS, 'features.png'), shot.toPNG());
 

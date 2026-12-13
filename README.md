@@ -395,6 +395,44 @@ that only looks ready.
 5. **Recent files bar** (above). The fastest way back to the last thing you were
    working on, with the format you used for it.
 
+### Everyday tools
+
+Six tools for the ordinary jobs around converting. Each one has its own panel in
+**Tools**, and none of them needs anything else installed.
+
+* **Rename files** (*Tools → Rename files…*). Pick a folder or a list of files and
+  rename with a pattern — `{name}`, `{n}`, `{date}`, `{ext}` — plus a prefix, a
+  suffix, find-and-replace, a case change and number padding. **Preview** shows a
+  table of the name now and the name after; **Apply** does it; **Undo last rename**
+  puts every name back. A name that already exists is skipped and said so, so a
+  file is never overwritten.
+* **Find duplicates** (*Tools → Find duplicates…*). Pick a folder, include subfolders
+  or not, and scan. Files are grouped by their contents, not their names, and each
+  group shows its wasted space. Choose the copy to keep, press delete, and read the
+  confirmation list before anything goes. Nothing is deleted before that.
+* **PDF toolkit** (*Tools → PDF toolkit…*). Merge in a chosen order, split into one
+  file per page or per range, extract a range, turn pages by 90, 180 or 270 degrees,
+  or shrink a file by rebuilding it. Page count and file size are shown before you
+  run, and every result is a new file.
+* **Picture toolkit** (*Tools → Picture toolkit…*). Resize by pixels or percent,
+  compress to a quality or to a target file size, remove camera data (EXIF and GPS),
+  add a text watermark in a chosen corner, and change the format (including HEIC
+  and AVIF where the build has the codec). Run it over a whole batch; the table
+  shows the size before and after each file.
+* **Archive tool** (*Tools → Archive tool…*). Make a zip from files or folders, with
+  a password when 7-Zip is on the computer, and unpack zip, tar, tar.gz and 7z.
+  The file count and total size are shown before packing. Unpacking leaves an
+  existing file alone unless you tick **Replace**, and says how many it left.
+  A `.7z` file or a password needs 7-Zip; without it the panel says so instead of
+  failing quietly.
+* **Checksum checker** (*Tools → Checksum checker…*). MD5, SHA-1 and SHA-256 for one
+  file or many, copied with one click. Paste the hash a download page gave you and
+  **Compare** says **matches** or **does not match**.
+
+Long jobs (scanning for duplicates, a picture batch, packing or unpacking, hashing
+many files) report progress in the panel and have a **Stop** button that cancels
+the work at once, so the window never freezes.
+
 ### Text files: encoding and line endings
 
 Any conversion that writes characters — txt, md, html, csv, tsv, json, xml, yaml,
@@ -643,6 +681,7 @@ npx electron scripts/layout.js   # the same, with PDFs through Chromium
 npm run check:electron # native modules + Chromium printing under Electron
 npm run check:ui       # drives the real window end to end
 npm run check:features # batches, presets, sim files, the tools, cancel, 200 files
+npm run check:tools    # rename, duplicates, PDFs, pictures, archives, checksums
 npm run check:update   # the in-app updater, against a local feed
 npm run check:scale    # the window at 100%, 125% and 150% display scaling
 npm run check          # smoke, electron, ui, features and update
