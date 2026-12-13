@@ -307,7 +307,7 @@ function flightText(model) {
           entries: [
             ['Title', model.title || 'Flight'],
             ['Sim', 'FlightSim.0'],
-            ['AppVersion', '1.3.3'],
+            ['AppVersion', '1.3.4'],
           ],
         },
       ];
