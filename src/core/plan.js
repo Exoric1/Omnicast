@@ -22,6 +22,9 @@ const IMAGE_SHARP_READ = ['png', 'jpg', 'webp', 'avif', 'gif', 'tiff', 'bmp', 's
 // of asking libvips for a codec it does not have.
 const PDF_PAGE_IMAGE = ['png', 'jpg', 'webp', 'avif', 'gif', 'tiff'];
 const DATA_PLAIN = ['json', 'csv', 'tsv', 'yaml', 'xml', 'toml', 'ini', 'properties', 'jsonl'];
+// Flight-sim text files and the formats they convert between.
+const SIM_TEXT = ['pln', 'flt', 'fxml', 'cfg', 'kneeboard', 'locpak'];
+const SIM_OUT = ['json', 'xml', 'csv', 'tsv', 'md', 'html', 'txt', 'yaml', 'ini', 'cfg', 'flt', 'fxml', 'pln', 'locpak'];
 // Ordered richest-first. The planner takes the first route it finds, so a book
 // or document heading for a Word file goes through its HTML (headings, lists,
 // paragraphs, tables all survive) instead of being flattened to plain text.
@@ -40,7 +43,9 @@ const SHEET = ['xlsx'];
 const CONTAINERS = ['mappack'];
 const MANIFEST_TARGETS = ['json', 'csv', 'md', 'html', 'txt'];
 // Everything the packer is willing to wrap.
-const PACKABLE = Object.keys(F.FORMATS).filter((k) => k !== 'mappack');
+// Compiled sim binaries (.bgl, .spb, .aig) have nothing to pack: they are
+// recognised so the app can say why, not so they can be bundled.
+const PACKABLE = Object.keys(F.FORMATS).filter((k) => k !== 'mappack' && !F.FORMATS[k].unsupported);
 
 const EDGES = [
   // --- media (ffmpeg) ------------------------------------------------------
@@ -106,9 +111,24 @@ const EDGES = [
 
   // --- structured data -----------------------------------------------------
   { engine: 'data', from: DATA_PLAIN, to: DATA_PLAIN },
+  // Records and documents the other way: a JSON dump or an INI file is also
+  // something to read as text or a table.
+  { engine: 'data', from: DATA_PLAIN, to: ['txt', 'md', 'html'] },
   { engine: 'sheetread', from: SHEET, to: ['csv', 'tsv', 'json', 'html', 'md'] },
   { engine: 'sheetwrite', from: ['csv', 'tsv', 'json'], to: SHEET },
   { engine: 'data', from: ['csv', 'tsv'], to: ['md'] },
+
+  // --- flight simulator files ---------------------------------------------
+  // Flight plans, saved flights, aircraft.cfg, kneeboard indexes and
+  // localisation packs all go through one model, so any of them reaches any of
+  // the formats below. A route table, a checklist or a valid .pln again.
+  { engine: 'sim', from: SIM_TEXT, to: SIM_OUT },
+  { engine: 'sim', from: ['json', 'xml', 'md', 'ini', 'csv'], to: ['pln', 'flt', 'fxml', 'cfg', 'locpak'] },
+
+  // --- simulator textures (own DXT decoder) --------------------------------
+  // libvips and the bundled ffmpeg both refuse DDS, so this is a reader of our
+  // own. Everything else follows from a PNG.
+  { engine: 'ddsread', from: ['dds'], to: ['png', 'jpg', 'webp', 'tiff'] },
 
   // --- markup + subtitles --------------------------------------------------
   { engine: 'text', from: MARKUP, to: MARKUP },
@@ -244,8 +264,14 @@ function transformEngine(fmt) {
   // A format this build can only read (.dsf has no encoder here) cannot be
   // rewritten as itself, so it must not be offered that way either.
   if (meta.readOnly) return null;
+  if (meta.unsupported) return null;
   if (meta.cat === 'image') return meta.ext === 'svg' ? null : 'sharp';
   if (meta.cat === 'audio' || meta.cat === 'video') return 'ffmpeg';
+  // Re-writing a text file as itself is how an encoding or line-ending change
+  // is made: same format, different bytes.
+  if (meta.cat === 'flight') return 'sim';
+  if (meta.cat === 'data') return 'data';
+  if (meta.cat === 'text') return 'text';
   return null;
 }
 
@@ -315,6 +341,8 @@ module.exports = {
   IMAGE_SHARP_READ,
   PDF_PAGE_IMAGE,
   DATA_PLAIN,
+  SIM_TEXT,
+  SIM_OUT,
   MARKUP,
   SUBTITLE,
   SUB_EXTRACT,

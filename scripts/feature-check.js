@@ -1,8 +1,9 @@
 'use strict';
 
 /**
- * Feature check for 1.3.0: batches, presets, the watch folder, the quality
- * controls, cancel, retry, reordering and a 200-file queue.
+ * Feature check: batches, presets, the quality controls, cancel, retry,
+ * reordering and a 200-file queue, plus the flight-sim formats (a .pln, an
+ * aircraft.cfg and a DDS livery) and the four tools that use them.
  *
  * It drives the real window — same main process, same preload, same renderer —
  * and touches the disk, so a feature that only looks right fails here.
@@ -62,6 +63,26 @@ async function waitForWindow(timeoutMs = 20000) {
     await sleep(120);
   }
   throw new Error('the window never appeared');
+}
+
+/** A tiny DXT1 DDS: every 4x4 block one solid red colour. */
+function ddsFixture(width, height) {
+  const bx = Math.ceil(width / 4);
+  const by = Math.ceil(height / 4);
+  const blocks = Buffer.alloc(bx * by * 8);
+  for (let i = 0; i < bx * by; i += 1) blocks.writeUInt16LE(0xf800, i * 8);
+  const head = Buffer.alloc(128);
+  head.write('DDS ', 0, 'latin1');
+  head.writeUInt32LE(124, 4);
+  head.writeUInt32LE(0x1007, 8);
+  head.writeUInt32LE(height, 12);
+  head.writeUInt32LE(width, 16);
+  head.writeUInt32LE(1, 28);
+  head.writeUInt32LE(32, 76);
+  head.writeUInt32LE(0x4, 80);
+  head.write('DXT1', 84, 'latin1');
+  head.writeUInt32LE(0x1000, 108);
+  return Buffer.concat([head, blocks]);
 }
 
 /** Copy fixtures into a fresh folder tree for the folder tests. */
@@ -431,42 +452,170 @@ async function main() {
   const retried = await js(`(() => ({ status: state.items[0].status, error: state.items[0].error }))()`);
   check('the retry runs the file again by itself and reports again', retried.status === 'error', String(retried.error).slice(0, 60));
 
-  // --- watch folder ------------------------------------------------------
-  const watchDir = path.join(OUT, 'watched');
-  await fsp.rm(watchDir, { recursive: true, force: true });
-  await fsp.mkdir(watchDir, { recursive: true });
+  // --- flight simulator files ---------------------------------------------
+  const simDir = path.join(OUT, 'sim');
+  await fsp.rm(simDir, { recursive: true, force: true });
+  await fsp.mkdir(simDir, { recursive: true });
 
-  const watchOn = await js(`(async () => {
-    state.watch.dir = ${JSON.stringify(watchDir)};
-    state.watch.presetId = 'web-image';
-    document.getElementById('watch-preset').value = 'web-image';
-    document.getElementById('watch-toggle').checked = true;
-    await toggleWatch();
-    return { enabled: state.watch.enabled, watching: state.watch.watching, text: document.getElementById('watch-count').textContent };
+  const planPath = path.join(simDir, 'KSEA-KPDX.pln');
+  const cfgPath = path.join(simDir, 'aircraft.cfg');
+  const ddsPath = path.join(simDir, 'livery.dds');
+  const bglPath = path.join(simDir, 'scenery.bgl');
+
+  await fsp.writeFile(
+    planPath,
+    `<?xml version="1.0" encoding="UTF-8"?>\n<SimBase.Document Type="AceXML" version="1,0">\n  <FlightPlan.FlightPlan>\n    <Title>KSEA to KPDX</Title>\n    <FPType>IFR</FPType>\n    <CruisingAlt>9000</CruisingAlt>\n    <ATCWaypoint id="KSEA"><ATCWaypointType>Airport</ATCWaypointType><WorldPosition>N47° 26' 56.00",W122° 18' 30.00",+000433.00</WorldPosition></ATCWaypoint>\n    <ATCWaypoint id="SUMMA"><ATCWaypointType>Intersection</ATCWaypointType><WorldPosition>N47° 10' 0.00",W122° 20' 0.00",+009000.00</WorldPosition></ATCWaypoint>\n    <ATCWaypoint id="KPDX"><ATCWaypointType>Airport</ATCWaypointType><WorldPosition>N45° 35' 19.00",W122° 35' 51.00",+000031.00</WorldPosition></ATCWaypoint>\n  </FlightPlan.FlightPlan>\n</SimBase.Document>\n`
+  );
+  await fsp.writeFile(cfgPath, '[fltsim.0]\ntitle=Omnicast Test Livery\ntexture=texture.test\natc_id=N320OM\n[General]\natc_type=AIRBUS\n');
+  await fsp.writeFile(ddsPath, ddsFixture(8, 8));
+  await fsp.writeFile(bglPath, Buffer.from([0x01, 0x02, 0x03, 0x00, 0x04]));
+
+  const simQueue = await js(`(async () => {
+    state.items = [];
+    const items = await window.omnicast.addPaths(${JSON.stringify([planPath, cfgPath, ddsPath, bglPath])});
+    await ingest(items);
+    return state.items.map((i) => ({
+      name: i.name, format: i.format, by: i.detectedBy, targets: i.targets.length, unsupported: i.unsupported,
+    }));
   })()`);
-  check('the watch folder switches on', watchOn.enabled === true && watchOn.watching === true, watchOn.text);
 
-  await fsp.copyFile(path.join(FIX, 'sample.jpg'), path.join(watchDir, 'dropped.jpg'));
-  const handled = await until('state.watch.handled >= 1', 40000, 'the watcher to convert the new file').catch(() => false);
-  const watchResult = await js(`(() => ({
-    handled: state.watch.handled,
-    text: document.getElementById('watch-count').textContent,
-    last: state.watch.last,
+  const plan = simQueue.find((i) => i.name === 'KSEA-KPDX.pln') || {};
+  const cfg = simQueue.find((i) => i.name === 'aircraft.cfg') || {};
+  const dds = simQueue.find((i) => i.name === 'livery.dds') || {};
+  const bgl = simQueue.find((i) => i.name === 'scenery.bgl') || {};
+
+  check('a .pln is recognised by its contents, not just its name', plan.format === 'pln' && plan.by === 'magic' && plan.targets > 5, `${plan.format}/${plan.by}, ${plan.targets} targets`);
+  check('an aircraft.cfg is read as a sim config', cfg.format === 'cfg' && cfg.targets > 5, `${cfg.format}, ${cfg.targets} targets`);
+  check('a DDS livery is recognised as a picture', dds.format === 'dds' && dds.targets > 2, `${dds.format}, ${dds.targets} targets`);
+  check(
+    'a .bgl is named and refused in words',
+    bgl.format === 'bgl' && bgl.targets === 0 && /compiled scenery/i.test(String(bgl.unsupported)),
+    String(bgl.unsupported).slice(0, 60)
+  );
+
+  const planRun = await js(`(async () => {
+    const item = state.items.find((i) => i.format === 'pln');
+    item.target = 'csv';
+    setOutputDir(${JSON.stringify(simDir)});
+    await runItems([item], { single: true });
+    return { status: item.status, error: item.error, outputs: item.outputs };
+  })()`);
+  const planCsv = await fsp.readFile(path.join(simDir, 'KSEA-KPDX.csv'), 'utf8').catch(() => '');
+  check(
+    'a flight plan becomes a waypoint table',
+    planRun.status === 'done' && /KSEA/.test(planCsv) && /SUMMA/.test(planCsv) && /47\.4/.test(planCsv),
+    planRun.error || planCsv.split('\n')[0]
+  );
+
+  const ddsRun = await js(`(async () => {
+    const item = state.items.find((i) => i.format === 'dds');
+    item.target = 'png';
+    setOutputDir(${JSON.stringify(simDir)});
+    await runItems([item], { single: true });
+    return { status: item.status, error: item.error };
+  })()`);
+  const ddsPng = await fsp.stat(path.join(simDir, 'livery.png')).catch(() => null);
+  check('a DDS livery is decoded into a real PNG', ddsRun.status === 'done' && Boolean(ddsPng && ddsPng.size > 50), ddsRun.error || `${ddsPng && ddsPng.size} bytes`);
+
+  // --- the tools ----------------------------------------------------------
+  const inspected = await js(`window.omnicast.inspectFile(${JSON.stringify(planPath)})`);
+  check(
+    'the inspector says what a file is and what it can become',
+    inspected.ok && inspected.info.format === 'pln' && inspected.info.targets.length > 5 && inspected.info.plan && inspected.info.plan.waypoints === 3,
+    `${inspected.info && inspected.info.format}, ${inspected.info && inspected.info.targets.length} targets, ${inspected.info && inspected.info.plan && inspected.info.plan.waypoints} waypoints`
+  );
+
+  const scan = await js(`window.omnicast.scanSim(${JSON.stringify(simDir)})`);
+  check(
+    'the sim toolkit counts what a package folder holds',
+    scan.ok && scan.total >= 4 && scan.aircraft.length === 1 && scan.plans.length === 1 && scan.textures.length === 1,
+    `${scan.total} files, ${scan.aircraft.length} aircraft, ${scan.plans.length} plans, ${scan.textures.length} textures`
+  );
+  check('the sim toolkit reads the livery title out of aircraft.cfg', /Omnicast Test Livery/.test(JSON.stringify(scan.aircraft)), JSON.stringify(scan.aircraft[0] && scan.aircraft[0].entries));
+
+  const resized = await js(`window.omnicast.resizeImages({ paths: [${JSON.stringify(ddsPath)}], size: 64, format: 'png', outputDir: ${JSON.stringify(simDir)} })`);
+  const resizedStat = await fsp.stat(path.join(simDir, 'livery_64.png')).catch(() => null);
+  const originalKept = await fsp.stat(ddsPath).catch(() => null);
+  check(
+    'the livery resizer writes a new picture and keeps the original',
+    resized.done && resized.done.length === 1 && /livery_64\.png$/.test(resized.done[0].output) && Boolean(resizedStat) && Boolean(originalKept),
+    resized.error || JSON.stringify(resized.failed)
+  );
+
+  const kneeboardPath = path.join(simDir, 'kneeboard.pdf');
+  const kneeboard = await js(`window.omnicast.buildKneeboard({ paths: ${JSON.stringify([
+    planPath,
+    path.join(FIX, 'sample.png'),
+  ])}, output: ${JSON.stringify(kneeboardPath)}, title: 'KSEA kneeboard', pageSize: 'a4' })`);
+  const kneeboardStat = await fsp.stat(kneeboardPath).catch(() => null);
+  check(
+    'the kneeboard builder puts a plan and a picture into one PDF',
+    kneeboard.ok && kneeboard.pages >= 3 && Boolean(kneeboardStat && kneeboardStat.size > 1000),
+    kneeboard.error || `${kneeboard.pages} pages, ${kneeboardStat && kneeboardStat.size} bytes`
+  );
+
+  // --- text output: encoding and line endings ------------------------------
+  const textOut = path.join(OUT, 'text');
+  const encoded = await js(`(async () => {
+    state.items = [];
+    const items = await window.omnicast.addPaths([${JSON.stringify(path.join(FIX, 'notes.txt'))}]);
+    await ingest(items);
+    const item = state.items[0];
+    item.target = 'txt';
+    renderOptions();
+    const control = Boolean(document.querySelector('#options [data-opt="encoding"]'));
+    state.options.encoding = 'utf16le';
+    state.options.lineEnding = 'crlf';
+    setOutputDir(${JSON.stringify(textOut)});
+    await runItems([item], { single: true });
+    return { status: item.status, error: item.error, outputs: item.outputs, control };
+  })()`);
+  const encodedBytes = encoded.outputs && encoded.outputs[0] ? await fsp.readFile(encoded.outputs[0]).catch(() => Buffer.alloc(0)) : Buffer.alloc(0);
+  check('a text target offers an encoding and line-ending choice', encoded.control === true);
+  check(
+    'the chosen encoding and line endings are really written',
+    encoded.status === 'done' &&
+      encodedBytes[0] === 0xff &&
+      encodedBytes[1] === 0xfe &&
+      encodedBytes.includes(Buffer.from([0x0d, 0x00, 0x0a, 0x00])),
+    encoded.error || `${encodedBytes.length} bytes, starts ${encodedBytes.slice(0, 2).toString('hex')}`
+  );
+
+  // --- settings, about and the recent bar ---------------------------------
+  const settingsView = await js(`(() => {
+    openSettings();
+    const deps = [...document.querySelectorAll('#dep-list .dep')].map((d) => d.textContent.replace(/\\s+/g, ' ').trim());
+    return { open: !document.getElementById('settings-modal').classList.contains('hidden'), deps };
+  })()`);
+  check(
+    'Settings explains each part in words and says whether it works',
+    settingsView.open && settingsView.deps.length >= 4 && settingsView.deps.every((d) => /Working/.test(d)) && /Audio and video/.test(settingsView.deps.join(' ')),
+    `${settingsView.deps.length} entries`
+  );
+  check('no unexplained status dots are left on the main screen', await js('document.querySelectorAll(".pill, #engine-pills").length === 0'));
+  check('the watch folder is gone from the window', await js('!document.getElementById("watch-toggle") && !document.getElementById("panel-watch")'));
+
+  await js('document.getElementById("btn-settings-close").click()');
+  await js('document.getElementById("btn-about").click()');
+  const about = await js(`(() => ({
+    open: !document.getElementById('about-modal').classList.contains('hidden'),
+    text: document.getElementById('about-modal').textContent,
+    version: (state.info && state.info.version) || '',
   }))()`);
-  check('a file dropped in is converted with the preset', handled && watchResult.handled >= 1, JSON.stringify(watchResult.last));
-  const watchedOutput = path.join(watchDir, 'dropped.webp');
-  const watchedStat = await fsp.stat(watchedOutput).catch(() => null);
-  check('the watched file really lands on disk', Boolean(watchedStat && watchedStat.size > 0), watchedOutput);
-  check('the panel counts what it has handled', /1 file/.test(watchResult.text), watchResult.text);
+  check(
+    'About names the version and never the update source',
+    about.open && Boolean(about.version) && about.text.includes(about.version) && !/https?:\/\//.test(about.text) && !/github/i.test(about.text),
+    about.text.includes(about.version) ? `version ${about.version} shown` : 'no version'
+  );
+  await js('document.getElementById("btn-about-close").click()');
 
-  const watchOff = await js(`(async () => {
-    document.getElementById('watch-toggle').checked = false;
-    await toggleWatch();
-    return { enabled: state.watch.enabled, text: document.getElementById('watch-count').textContent };
+  const recent = await js(`(async () => {
+    await refreshRecent();
+    return { count: state.recent.length, chips: document.querySelectorAll('.recent-chip').length, hidden: document.getElementById('recent-bar').classList.contains('hidden') };
   })()`);
-  check('the watch folder switches off and keeps the count', watchOff.enabled === false && /1 file/.test(watchOff.text), watchOff.text);
+  check('the recent bar offers the files just used', recent.count >= 2 && recent.chips >= 2 && recent.hidden === false, `${recent.count} entries`);
 
-  // --- layout with the new panels ---------------------------------------
+  // --- layout -------------------------------------------------------------
   const layout = await js(`(() => {
     const r = (sel) => {
       const el = document.querySelector(sel);
@@ -481,18 +630,19 @@ async function main() {
         return t.scrollWidth - t.clientWidth;
       })(),
       queueTools: r('.queue-tools'),
-      watchPanel: r('#panel-watch'),
       side: r('.side-pane'),
       content: r('.content'),
+      nav: r('.appnav'),
     };
   })()`);
   check('the window still has no horizontal overflow', layout.bodyOverflow <= 1, `${layout.bodyOverflow}px`);
   check('the toolbar still fits', layout.toolbarOverflow <= 1, `${layout.toolbarOverflow}px`);
   check(
-    'the new panels sit inside the layout',
-    Boolean(layout.queueTools) && Boolean(layout.watchPanel) && layout.watchPanel.x >= layout.content.x + layout.content.w - layout.side.w - 2,
-    `watch panel at x=${layout.watchPanel.x}, queue tools ${layout.queueTools.w}px`
+    'the side panel sits inside the layout',
+    Boolean(layout.queueTools) && Boolean(layout.side) && layout.side.x >= layout.content.x + layout.content.w - layout.side.w - 2,
+    `side panel at x=${layout.side.x}, queue tools ${layout.queueTools.w}px`
   );
+  check('the app has its own menu instead of the system one', Boolean(layout.nav) && layout.nav.w > 100, `${layout.nav && layout.nav.w}px wide`);
 
   const shot = await win.webContents.capturePage();
   await fsp.writeFile(path.join(SHOTS, 'features.png'), shot.toPNG());

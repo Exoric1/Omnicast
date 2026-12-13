@@ -2,7 +2,7 @@
 
 /**
  * Everything that has to survive a restart: presets, how many files may run at
- * once, and the watch folder.
+ * once, the recent files, and the text defaults.
  *
  * Kept deliberately dumb — one JSON file in the user's app-data folder, written
  * atomically. A corrupt or hand-edited file falls back to the defaults instead
@@ -21,7 +21,10 @@ function defaults() {
     presets: [],
     concurrency: 2,
     lastOutputDir: '',
-    watch: { dir: '', presetId: '', enabled: false, handled: 0 },
+    // Newest first; the header shows these as one-click shortcuts.
+    recent: [],
+    textEncoding: 'utf8',
+    lineEnding: 'lf',
   };
 }
 
@@ -37,15 +40,23 @@ function sanitise(raw) {
   if (Number.isFinite(n)) base.concurrency = Math.min(8, Math.max(1, Math.round(n)));
   if (typeof raw.lastOutputDir === 'string') base.lastOutputDir = raw.lastOutputDir;
 
-  const w = raw.watch;
-  if (w && typeof w === 'object') {
-    base.watch = {
-      dir: typeof w.dir === 'string' ? w.dir : '',
-      presetId: typeof w.presetId === 'string' ? w.presetId : '',
-      enabled: Boolean(w.enabled) && Boolean(w.dir),
-      handled: Number.isFinite(Number(w.handled)) ? Math.max(0, Math.round(Number(w.handled))) : 0,
-    };
+  if (Array.isArray(raw.recent)) {
+    base.recent = raw.recent
+      .filter((r) => r && typeof r.path === 'string' && r.path)
+      .slice(0, 8)
+      .map((r) => ({
+        path: r.path,
+        name: typeof r.name === 'string' ? r.name : r.path.split(/[\\/]/).pop(),
+        format: typeof r.format === 'string' ? r.format : null,
+        target: typeof r.target === 'string' ? r.target : '',
+        at: Number.isFinite(Number(r.at)) ? Number(r.at) : 0,
+      }));
   }
+
+  const encodings = ['utf8', 'utf8bom', 'utf16le', 'utf16be', 'cp1252', 'latin1'];
+  if (encodings.includes(raw.textEncoding)) base.textEncoding = raw.textEncoding;
+  if (['lf', 'crlf', 'cr'].includes(raw.lineEnding)) base.lineEnding = raw.lineEnding;
+
   return base;
 }
 

@@ -72,6 +72,9 @@ function inspect(filePath) {
     detectedBy: info.source,
     extension: info.ext,
     targets,
+    // A file this build can name but not convert says why, instead of showing
+    // up as "ready" with nothing to choose or as an unknown file type.
+    unsupported: info.format && !targets.length ? unsupportedReason(info.format, info.ext) : null,
     error: info.format ? null : unrecognisedMessage(info),
   };
 }
@@ -115,6 +118,17 @@ function friendlyError(err) {
 }
 
 /**
+ * Why a recognised format has no conversions: its own note when it has one
+ * (.bgl, .spb), else a plain sentence.
+ */
+function unsupportedReason(format, ext) {
+  const meta = F.meta(format);
+  if (meta && meta.unsupported) return meta.unsupported;
+  const label = (meta && meta.label) || `.${ext || format}`;
+  return `${label} is recognised, but no engine in Omnicast can convert it.`;
+}
+
+/**
  * A disc image has no format ffmpeg can open, so say what to do about it
  * instead of the generic "not recognised".
  */
@@ -137,6 +151,7 @@ function unrecognisedMessage(info) {
     rar: 'RAR archives cannot be read here: unrar is not bundled.',
   };
   if (NOPE[info.ext]) return NOPE[info.ext];
+  if (info.ext === 'spb' || info.ext === 'bgl' || info.ext === 'aig') return unsupportedReason(info.ext, info.ext);
   return 'This file type was not recognised.';
 }
 
@@ -337,4 +352,5 @@ module.exports = {
   plainOutputPath,
   friendlyError,
   unrecognisedMessage,
+  unsupportedReason,
 };

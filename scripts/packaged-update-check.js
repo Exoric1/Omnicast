@@ -1,15 +1,15 @@
 'use strict';
 
 /**
- * Does the *packaged* build update from a source set inside the app?
+ * Does the *packaged* build update from the source compiled into it?
  *
  * The main update check runs unpackaged with a development config, so it cannot
  * answer that on its own. This drives the real shipped binary instead, twice:
  *
- *   A. with no source set — the build's own address is a release folder on the
+ *   A. with nothing set — the build's own address is a release folder on the
  *      web, so this local test server must see nothing at all.
- *   B. with a source set the way the app sets it — the feed server must see the
- *      manifest request, which can only have come from that saved setting.
+ *   B. with the test-only source variable set — the feed server must see the
+ *      manifest request, which proves the same code reads a release folder.
  *
  * The app is given its own profile (`--user-data-dir`), so this never touches a
  * real installation's settings and never hands off to a running instance: the
@@ -75,17 +75,16 @@ function profile(name, url) {
   const dir = path.join(SCRATCH, name);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
-  if (url) fs.writeFileSync(path.join(dir, 'update-feed.json'), `${JSON.stringify({ url }, null, 2)}\n`, 'utf8');
   return dir;
 }
 
-async function launch(label, dir, waitMs) {
+async function launch(label, dir, waitMs, extraEnv = {}) {
   const from = requests.length;
-  const env = { ...process.env };
-  // The escape hatch would answer this question by itself; the whole point is
-  // that the setting does the work.
-  delete env.OMNICAST_UPDATE_FEED;
+  const env = { ...process.env, ...extraEnv };
   delete env.OMNICAST_UPDATE_DEV_CONFIG;
+  // Only the second run points the build at this server; the first must be left
+  // to its own compiled-in source.
+  if (!extraEnv.OMNICAST_UPDATE_FEED) delete env.OMNICAST_UPDATE_FEED;
 
   const child = spawn(EXE, [`--user-data-dir=${dir}`], { stdio: 'ignore', env });
   const started = child.pid;
@@ -109,15 +108,15 @@ async function main() {
 
   const failures = [];
 
-  const bare = await launch('A. no source set    ', profile('bare', null), 26000);
-  if (bare.length) failures.push(`a packaged app with no saved source contacted ${bare.join(', ')}`);
-  else console.log('   only a source saved in the app is read — the test server saw nothing');
+  const bare = await launch('A. compiled-in source', profile('bare', null), 26000);
+  if (bare.length) failures.push(`a packaged app asked this server with no source pointing at it (${bare.join(', ')})`);
+  else console.log('   the build used its own source: this test server saw nothing');
 
-  const pointed = await launch('B. source set in app', profile('pointed', FEED), 26000);
+  const pointed = await launch('B. pointed at it    ', profile('pointed', FEED), 26000, { OMNICAST_UPDATE_FEED: FEED });
   if (!pointed.includes('/latest.yml')) {
-    failures.push(`a packaged app pointed at a saved source never asked it (saw ${pointed.join(', ') || 'nothing'})`);
+    failures.push(`a packaged app pointed at a source never asked it (saw ${pointed.join(', ') || 'nothing'})`);
   } else {
-    console.log('   the packaged app read the manifest from the source set in the app');
+    console.log('   the packaged app read the manifest from the folder it was pointed at');
   }
   if (pointed.some((u) => u === `/${INSTALLER}`)) {
     failures.push('the installer was downloaded without the user asking');
@@ -131,7 +130,7 @@ async function main() {
     for (const f of failures) console.log(`  - ${f}`);
     process.exitCode = 1;
   } else {
-    console.log('\nthe packaged build updates from a source set inside the app');
+    console.log('\nthe packaged build updates from its own source, and reads any folder it is pointed at');
   }
 }
 

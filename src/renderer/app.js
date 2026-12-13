@@ -15,6 +15,7 @@ const CATEGORY_LABELS = {
   audio: 'Audio',
   video: 'Video',
   doc: 'Documents',
+  flight: 'Flight simulator',
   data: 'Data & spreadsheets',
   archive: 'Map packs & bundles',
   text: 'Text & markup',
@@ -73,13 +74,18 @@ const state = {
     unpack: false,
     allFrames: false,
     frameRate: 25,
+    // Text output defaults, shared with Settings.
+    encoding: 'utf8',
+    lineEnding: 'lf',
   },
   presets: [],
   activePreset: '',
   concurrency: 2,
   keepTree: true,
   skipExisting: false,
-  watch: { dir: '', presetId: '', enabled: false, handled: 0, watching: false, failed: 0 },
+  deps: [],
+  recent: [],
+  kneeboardItems: [],
   summary: null,
   busy: false,
   log: [],
@@ -92,13 +98,19 @@ const state = {
 
 let unsubscribeProgress = null;
 let unsubscribeItem = null;
-let unsubscribeWatch = null;
 
 // ---------------------------------------------------------------------------
 // boot
 // ---------------------------------------------------------------------------
 
 async function init() {
+  // Controls first: the window is already on screen, so nothing waits for the
+  // catalogue, the settings file or a probe. That is what makes a restart feel
+  // instant instead of showing a dead frame.
+  wireEvents();
+  wireUpdates();
+  updateStatus();
+
   state.info = await window.omnicast.info();
 
   $('version').textContent = `v${state.info.version}`;
@@ -108,25 +120,28 @@ async function init() {
     document.documentElement.getAttribute('data-theme') === 'light'
       ? 'Switch to the dark interface'
       : 'Switch to the light interface';
-  renderEnginePills();
   renderGlobalTargets();
   renderOptions();
   renderQueue();
   renderFormatsModal();
-  wireEvents();
-  wireUpdates();
-  await loadSettings();
+  renderEncodingChoices();
+  $('about-version').textContent = `Version ${state.info.version} · ${state.info.platform === 'darwin' ? 'macOS' : state.info.platform === 'win32' ? 'Windows' : state.info.platform}`;
 
   log('info', 'Omnicast ready.');
-  if (!state.info.ffmpeg) {
-    log('bad', `Audio/video engine unavailable: ${state.info.ffmpegError || 'ffmpeg not found'}`);
-  } else {
-    log('info', 'FFmpeg, libvips, Potrace and the document engines are loaded.');
-  }
+
+  // Everything below lands whenever it lands, and updates its own part of the
+  // window when it does.
+  refreshDependencies();
+  refreshRecent();
+  loadSettings();
 }
 
 function wireEvents() {
   $('btn-add').addEventListener('click', addViaDialog);
+  wireNav();
+  wireSettings();
+  wireTools();
+  wireRecent();
 
   $('btn-theme').addEventListener('click', () => {
     const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
@@ -170,8 +185,7 @@ function wireEvents() {
   $('btn-combine').addEventListener('click', combineImages);
   $('btn-formats-close').addEventListener('click', () => $('formats-modal').classList.add('hidden'));
 
-  // --- folders, presets, watch, shortcuts ---------------------------------
-  $('btn-add-folder').addEventListener('click', addFolderViaDialog);
+  // --- folders, presets, shortcuts -----------------------------------------
   $('btn-shortcuts').addEventListener('click', openShortcuts);
   $('btn-shortcuts-close').addEventListener('click', closeShortcuts);
   $('shortcuts-modal').addEventListener('click', (e) => {
@@ -202,13 +216,6 @@ function wireEvents() {
   });
   $('preset-modal').addEventListener('click', (e) => {
     if (e.target.id === 'preset-modal') closePresetSave();
-  });
-
-  $('btn-watch-choose').addEventListener('click', chooseWatchDir);
-  $('watch-toggle').addEventListener('change', toggleWatch);
-  $('watch-preset').addEventListener('change', (e) => {
-    state.watch.presetId = e.target.value;
-    if (state.watch.enabled) toggleWatch();
   });
 
   $('target').addEventListener('change', (e) => {
@@ -262,16 +269,145 @@ function wireEvents() {
     }
   });
 
-  window.omnicast.onMenu((action) => {
-    if (action === 'add-files') addViaDialog();
-    if (action === 'add-folder') addFolderViaDialog();
-    if (action === 'choose-output') chooseOutputDir();
-    if (action === 'start') startConversion();
-    if (action === 'cancel') cancelConversion();
-    if (action === 'formats') $('formats-modal').classList.remove('hidden');
-    if (action === 'shortcuts') openShortcuts();
-    if (action === 'update-source') openUpdateSourceEditor();
+  $('btn-settings').addEventListener('click', openSettings);
+  $('btn-about').addEventListener('click', openAbout);
+  document.querySelectorAll('[data-action]').forEach((el) => {
+    el.addEventListener('click', () => menuAction(el.dataset.action));
   });
+
+  // The system menu is gone on Windows; these are the shortcuts it used to
+  // carry, handled here so they keep working.
+  document.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod) return;
+    if (e.key === 'o' || e.key === 'O') {
+      e.preventDefault();
+      addViaDialog();
+    } else if (e.key === 'i' || e.key === 'I') {
+      e.preventDefault();
+      const focused = document.activeElement?.closest?.('.queue-item');
+      if (focused) inspectItem(Number(focused.dataset.id));
+      else inspectViaDialog();
+    } else if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      window.omnicast.zoom?.('in');
+    } else if (e.key === '-') {
+      e.preventDefault();
+      window.omnicast.zoom?.('out');
+    } else if (e.key === '0') {
+      e.preventDefault();
+      window.omnicast.zoom?.('reset');
+    }
+  });
+
+  window.omnicast.onMenu((action) => menuAction(action));
+}
+
+/**
+ * One dispatcher for both navigation paths: the macOS menu bar and the app's
+ * own header. Two menus, one behaviour.
+ */
+function menuAction(action) {
+  closeMenus();
+  switch (action) {
+    case 'add-files':
+      addViaDialog();
+      break;
+    case 'add-folder':
+      addFolderViaDialog();
+      break;
+    case 'choose-output':
+      chooseOutputDir();
+      break;
+    case 'start':
+      startConversion();
+      break;
+    case 'cancel':
+      cancelConversion();
+      break;
+    case 'clear':
+      clearQueue();
+      break;
+    case 'formats':
+      $('formats-modal').classList.remove('hidden');
+      break;
+    case 'shortcuts':
+      openShortcuts();
+      break;
+    case 'settings':
+      openSettings();
+      break;
+    case 'about':
+      openAbout();
+      break;
+    case 'inspect':
+      inspectViaDialog();
+      break;
+    case 'sim':
+      openSim();
+      break;
+    case 'resize':
+      openResize();
+      break;
+    case 'kneeboard':
+      openKneeboard();
+      break;
+    case 'quit':
+      window.omnicast.quit?.();
+      break;
+    case 'zoom-in':
+      window.omnicast.zoom?.('in');
+      break;
+    case 'zoom-out':
+      window.omnicast.zoom?.('out');
+      break;
+    case 'zoom-reset':
+      window.omnicast.zoom?.('reset');
+      break;
+    case 'fullscreen':
+      window.omnicast.zoom?.('fullscreen');
+      break;
+    default:
+      break;
+  }
+}
+
+// --- header menus ---------------------------------------------------------
+
+const NAV_BUTTONS = { file: 'nav-file', tools: 'nav-tools', view: 'nav-view' };
+
+function wireNav() {
+  for (const [name, buttonId] of Object.entries(NAV_BUTTONS)) {
+    const button = $(buttonId);
+    if (!button) continue;
+    button.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const menu = $(`${buttonId}-menu`);
+      const open = !menu.classList.contains('hidden');
+      closeMenus();
+      if (!open) {
+        menu.classList.remove('hidden');
+        button.setAttribute('aria-expanded', 'true');
+      }
+    });
+  }
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.nav-item')) closeMenus();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeMenus();
+  });
+  void NAV_BUTTONS;
+}
+
+function closeMenus() {
+  for (const [name, buttonId] of Object.entries(NAV_BUTTONS)) {
+    const menu = $(`${buttonId}-menu`);
+    if (menu) menu.classList.add('hidden');
+    const button = $(buttonId);
+    if (button) button.setAttribute('aria-expanded', 'false');
+    void name;
+  }
 }
 
 function wireDragAndDrop() {
@@ -367,6 +503,9 @@ function itemFrom(raw) {
     category: raw.category || 'unknown',
     detectedBy: raw.detectedBy || 'unknown',
     targets: raw.targets || [],
+    // Why a recognised file has no conversions (.bgl, .spb), so the row can say
+    // it instead of showing a bare "Unsupported".
+    unsupported: raw.unsupported || null,
     target: state.globalTarget || '',
     status: raw.error ? 'error' : 'ready',
     progress: 0,
@@ -617,7 +756,7 @@ function clearQueue() {
 }
 
 // ---------------------------------------------------------------------------
-// settings, presets and the watch folder
+// settings, presets and the recent files
 // ---------------------------------------------------------------------------
 
 /** Options a preset may carry; anything else belongs to the queue alone. */
@@ -633,12 +772,11 @@ function presetOptions() {
   return out;
 }
 
-/** Read what was saved last time: presets, how many files at once, the watch. */
+/** Read what was saved last time: presets, how many files at once, text defaults. */
 async function loadSettings() {
   const bridge = window.omnicast;
   if (typeof bridge.settings !== 'function') {
     renderPresets();
-    renderWatch();
     return;
   }
   try {
@@ -646,21 +784,25 @@ async function loadSettings() {
     state.presets = data.presets || [];
     state.concurrency = Math.min(8, Math.max(1, Number(data.concurrency) || 2));
     $('concurrency').value = String(state.concurrency);
-    if (data.watch) state.watch = { ...state.watch, ...data.watch };
+    if (data.textEncoding) state.options.encoding = data.textEncoding;
+    if (data.lineEnding) state.options.lineEnding = data.lineEnding;
     if (data.lastOutputDir && !state.outputDir) setOutputDir(data.lastOutputDir);
   } catch {
     /* defaults are fine */
   }
   renderPresets();
-  renderWatch();
+  applyTextDefaults();
 
   bridge.onSettings?.((next) => {
     if (next?.presets) {
       state.presets = next.presets;
       renderPresets();
     }
+    if (Array.isArray(next?.recent)) {
+      state.recent = next.recent;
+      renderRecent();
+    }
   });
-  unsubscribeWatch = bridge.onWatch?.((event) => handleWatchEvent(event)) || null;
   bridge.onSettingsProblem?.((message) => log('bad', message));
 }
 
@@ -795,111 +937,6 @@ async function deletePreset() {
   log('info', `Preset "${preset.name}" deleted.`);
 }
 
-// --- watch folder ---------------------------------------------------------
-
-function renderWatch() {
-  const select = $('watch-preset');
-  if (state.presets.length) {
-    select.innerHTML = state.presets.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('');
-    if (!state.watch.presetId || !state.presets.some((p) => p.id === state.watch.presetId)) {
-      state.watch.presetId = state.presets[0].id;
-    }
-    select.value = state.watch.presetId;
-  } else {
-    select.innerHTML = '<option value="">No presets</option>';
-  }
-
-  $('watch-toggle').checked = Boolean(state.watch.enabled);
-  $('watch-dir').textContent = state.watch.dir || 'No folder chosen.';
-  $('watch-dir').title = state.watch.dir || '';
-  $('watch-dir').classList.toggle('empty', !state.watch.dir);
-
-  const preset = state.presets.find((p) => p.id === state.watch.presetId);
-  const handled = Number(state.watch.handled) || 0;
-  if (!state.watch.enabled) {
-    $('watch-count').textContent = handled ? `Off. ${handled} file${handled === 1 ? '' : 's'} handled so far.` : 'Off. Nothing is being watched.';
-  } else if (!state.watch.watching) {
-    $('watch-count').textContent = 'Starting…';
-  } else {
-    $('watch-count').textContent = `Watching. ${handled} file${handled === 1 ? '' : 's'} handled${preset ? ` as ${preset.target.toUpperCase()}` : ''}.`;
-  }
-}
-
-async function chooseWatchDir() {
-  const dir = await window.omnicast.pickInputFolder().catch(() => null);
-  if (!dir) return;
-  state.watch.dir = dir;
-  renderWatch();
-  // Switching the folder implies switching the watch on: the user asked for
-  // this folder, not for a folder to sit idle.
-  if (!state.watch.enabled) {
-    $('watch-toggle').checked = true;
-    await toggleWatch();
-  } else {
-    await toggleWatch();
-  }
-}
-
-async function toggleWatch() {
-  const on = $('watch-toggle').checked;
-  if (!on) {
-    const res = await window.omnicast.watchStop().catch(() => null);
-    state.watch = { ...state.watch, ...(res?.status || {}), enabled: false, watching: false };
-    renderWatch();
-    log('info', `Watch folder off${handledText()} .`.replace(' .', '.'));
-    return;
-  }
-
-  if (!state.watch.dir) {
-    $('watch-toggle').checked = false;
-    toast('Choose a folder first', 'Watching needs a folder to watch.', 'bad');
-    return;
-  }
-
-  const res = await window.omnicast.watchStart({ dir: state.watch.dir, presetId: state.watch.presetId }).catch(() => null);
-  if (!res || !res.ok) {
-    $('watch-toggle').checked = false;
-    state.watch.enabled = false;
-    renderWatch();
-    toast('The watch folder did not start', res?.error || 'The folder could not be watched.', 'bad');
-    return;
-  }
-  state.watch = { ...state.watch, ...res.status, enabled: true };
-  renderWatch();
-  const preset = state.presets.find((p) => p.id === state.watch.presetId);
-  log('ok', `Watching ${state.watch.dir}${preset ? ` — new files become ${preset.target.toUpperCase()} (${preset.name})` : ''}.`);
-}
-
-function handledText() {
-  const n = Number(state.watch.handled) || 0;
-  return n ? ` — ${n} file${n === 1 ? '' : 's'} handled` : '';
-}
-
-function handleWatchEvent(event) {
-  if (!event) return;
-  if (event.status) {
-    state.watch = { ...state.watch, ...event.status };
-    renderWatch();
-  }
-  if (event.type === 'watch-start') log('info', `Watch folder: converting ${event.name}…`);
-  if (event.type === 'watch-done') {
-    log('ok', `Watch folder: ${event.name} → ${basename(event.output || '')}`);
-    toast('Watch folder', `${event.name} converted.`, 'ok');
-  }
-  if (event.type === 'watch-failed') {
-    log('bad', `Watch folder: ${event.name}: ${event.error}`);
-    toast('Watch folder', `${event.name} failed: ${short(event.error, 90)}`, 'bad');
-  }
-  if (event.type === 'watch-skipped') log('info', `Watch folder: ${event.name} left alone — ${event.error}`);
-  if (event.type === 'watch-error') {
-    log('bad', `Watch folder stopped: ${event.error}`);
-    state.watch.enabled = false;
-    state.watch.watching = false;
-    $('watch-toggle').checked = false;
-    renderWatch();
-  }
-}
-
 // --- shortcuts sheet ------------------------------------------------------
 
 function openShortcuts() {
@@ -1032,7 +1069,7 @@ function optionsHtmlFor(item) {
 }
 
 function byCategoryOrder(a, b) {
-  const order = ['image', 'audio', 'video', 'doc', 'data', 'archive', 'text'];
+  const order = ['image', 'audio', 'video', 'doc', 'flight', 'data', 'archive', 'text'];
   const rank = (x) => {
     const i = order.indexOf(x[0]);
     return i === -1 ? order.length : i;
@@ -1211,7 +1248,14 @@ function statusHtml(item) {
     return `<span class="pct">${pct}%</span><div class="mini-bar"><i style="width:${pct}%"></i></div>` +
       `<div class="hint speed">${esc(speedText(item))}</div>`;
   }
-  if (!item.targets.length) return '<span class="bad">Unsupported</span>';
+  if (!item.targets.length) {
+    // A recognised file that no engine can touch says why, in the row's own
+    // words: "Unsupported" alone is what made .bgl look like an unknown file.
+    const reason = item.unsupported || null;
+    return `<span class="bad">Cannot convert</span>${
+      reason ? `<div class="hint result" title="${esc(reason)}">${esc(short(reason, 46))}</div>` : ''
+    }`;
+  }
   if (!item.target) return '<span>—</span>';
   const t = item.targets.find((x) => x.ext === item.target);
   return `<span>${t && t.steps > 1 ? `${t.steps} steps` : 'Ready'}</span>`;
@@ -1230,6 +1274,9 @@ function iconButton(glyph, title, onClick) {
 function buildActions(item) {
   const actions = document.createElement('div');
   actions.className = 'item-actions';
+  if (item.kind !== 'sequence' && item.path) {
+    actions.appendChild(iconButton('i', 'Inspect this file — what it is and what it can become', () => showInspect(item.path)));
+  }
   actions.appendChild(
     iconButton('✕', 'Remove from queue', () => {
       state.items = state.items.filter((i) => i.id !== item.id);
@@ -1335,6 +1382,13 @@ function renderOptions() {
   // Reading a map pack can either index it or unpack it; the choice is the
   // user's, because unpacking writes a folder full of files next to the index.
   const wantUnpack = chosen.some((i) => i.format === 'mappack');
+  // Text output is one decision for everything that ends up as characters: the
+  // encoding and the line endings. A .cfg for the simulator is the same question.
+  const TEXT_TARGETS = new Set([
+    'txt', 'md', 'html', 'csv', 'tsv', 'json', 'jsonl', 'xml', 'yaml', 'toml', 'ini', 'properties',
+    'pln', 'flt', 'fxml', 'cfg', 'locpak', 'kneeboard', 'srt', 'vtt', 'ass', 'sbv', 'lrc', 'smi',
+  ]);
+  const wantText = [...targets].some((t) => TEXT_TARGETS.has(t));
 
   const rows = [];
 
@@ -1434,6 +1488,17 @@ function renderOptions() {
   if (wantUnpack) {
     rows.push(checkRow('unpack', 'Also extract the files inside each pack'));
     rows.push(`<div class="hint">The index is always written. Extracting adds the packed files beside it, in a folder named after the pack.</div>`);
+  }
+  if (wantText) {
+    rows.push(selectRow('encoding', 'Save text as', encodingChoices()));
+    rows.push(
+      selectRow('lineEnding', 'Line endings', [
+        ['lf', 'Unix — LF'],
+        ['crlf', 'Windows — CRLF'],
+        ['cr', 'Classic Mac — CR'],
+      ])
+    );
+    rows.push('<div class="hint">For text, config and data files. UTF-16 and Windows-1252 are read whatever they are saved as.</div>');
   }
 
   if (!rows.length) {
@@ -1550,6 +1615,8 @@ function optionsForJob() {
     allFrames: Boolean(state.options.allFrames),
     frameRate: Number(state.options.frameRate) || 25,
     maxFrames: 6000,
+    encoding: state.options.encoding,
+    lineEnding: state.options.lineEnding,
   };
 }
 
@@ -1725,6 +1792,13 @@ function applyResult(item, res) {
     item.note = '';
     item.speed = null;
     item.etaMs = null;
+    // Remember what this file became, so the recent bar can repeat it.
+    window.omnicast.recentRemember?.({
+      path: item.path,
+      name: item.name,
+      format: item.format,
+      target: item.target,
+    })?.then?.(() => refreshRecent());
     log(
       'ok',
       `${item.name} → ${item.outputs.map((o) => basename(o)).join(', ')}  [${
@@ -2016,7 +2090,7 @@ function filterPicker(query) {
  * launch, which is what was asked for) and stays closed if the user says "not
  * now" — until a *different* version turns up, which is a new question.
  */
-const updateState = { data: null, dismissed: false, seenVersion: null, engaged: false, editing: false };
+const updateState = { data: null, dismissed: false, seenVersion: null, engaged: false, installingSaid: false };
 
 function wireUpdates() {
   // The update bridge is optional: the design harness and any older shell load
@@ -2027,18 +2101,17 @@ function wireUpdates() {
 
   $('btn-update-close').addEventListener('click', dismissUpdate);
   $('btn-update-later').addEventListener('click', dismissUpdate);
-  if (typeof window.omnicast.setUpdateFeed === 'function') {
-    $('btn-update-feed-save').addEventListener('click', saveUpdateFeed);
-  }
   $('btn-update-download').addEventListener('click', () => {
     // A download the user asked for must report its own failure, so remember
     // that the prompt was answered rather than merely shown.
     updateState.engaged = true;
     window.omnicast.downloadUpdate().catch(() => {});
   });
+  // Only macOS reaches this: its update is a disk image the user must drag into
+  // Applications. Windows installs by itself the moment the download finishes.
   $('btn-update-install').addEventListener('click', async () => {
     const res = await window.omnicast.installUpdate().catch(() => null);
-    if (res && res.ok === false) toast('Cannot restart yet', res.error, 'bad');
+    if (res && res.ok === false) toast('Cannot open the installer', res.error, 'bad');
   });
   $('btn-update-pill').addEventListener('click', () => {
     updateState.dismissed = false;
@@ -2064,88 +2137,44 @@ function wireUpdates() {
 
 function dismissUpdate() {
   updateState.dismissed = true;
-  updateState.editing = false;
   $('update-modal').classList.add('hidden');
-}
-
-/**
- * Open the prompt purely to change where updates come from.
- *
- * This is a question the user asked, not one the app asked, so it opens the
- * prompt rather than waiting for a release to be offered first.
- */
-function openUpdateSourceEditor() {
-  if (typeof window.omnicast.setUpdateFeed !== 'function') return;
-  updateState.dismissed = false;
-  updateState.editing = true;
-  renderUpdate();
-}
-
-/** Save the address typed into the source editor, then check it straight away. */
-async function saveUpdateFeed() {
-  const button = $('btn-update-feed-save');
-  const value = $('update-feed-input').value.trim();
-
-  button.disabled = true;
-  button.textContent = 'Saving…';
-  const res = await window.omnicast.setUpdateFeed(value).catch(() => null);
-  button.disabled = false;
-  button.textContent = 'Save';
-
-  if (!res) {
-    updateState.data = { ...(updateState.data || {}), status: 'error', error: 'The update source could not be saved.' };
-    renderUpdate();
-    return;
-  }
-  if (res.ok === false) {
-    updateState.data = { ...(updateState.data || {}), status: 'error', error: res.error };
-    renderUpdate();
-    return;
-  }
-
-  // Clearing the source is a legitimate action, but it leaves nothing to check,
-  // so keep the editor up rather than closing on a dead end.
-  updateState.editing = Boolean(res.state && res.state.status === 'unconfigured');
-  updateState.data = res.state || updateState.data;
-  renderUpdate();
-
-  const checked = await window.omnicast.checkForUpdate().catch(() => null);
-  if (checked) {
-    updateState.data = checked;
-    if (checked.status === 'unconfigured') updateState.editing = true;
-    renderUpdate();
-  }
 }
 
 function renderUpdate() {
   const s = updateState.data;
   if (!s) return;
 
-  const installable = s.status === 'ready';
+  const installable = s.status === 'ready' || s.status === 'installing';
   const offered = s.status === 'available';
 
   const pill = $('btn-update-pill');
-  pill.classList.toggle('hidden', !(installable || offered));
+  pill.classList.toggle('hidden', !(installable || offered || s.status === 'downloading'));
   pill.classList.toggle('available', offered);
   $('update-pill-text').textContent = installable
-    ? `Update ${s.latestVersion || ''} ready`
-    : `Update ${s.latestVersion || ''} available`;
+    ? `Update ${s.latestVersion || ''} installing`
+    : s.status === 'downloading'
+      ? `Downloading update${s.latestVersion ? ` ${s.latestVersion}` : ''}`
+      : `Update ${s.latestVersion || ''} available`;
 
-  if ((offered || installable) && updateState.seenVersion !== s.latestVersion) {
+  if (offered && updateState.seenVersion !== s.latestVersion) {
     updateState.seenVersion = s.latestVersion;
     updateState.dismissed = false;
     updateState.engaged = false;
   }
 
-  // A failure the user asked for is reported; a failed *background* check stays
-  // quiet, because nobody asked and Help → Check for Updates will say so.
-  const failedOnRequest = s.status === 'error' && updateState.engaged;
+  // A downloaded update installs by itself, so there is nothing to ask. Say so
+  // once, in a toast, and let the modal close.
+  if (s.status === 'installing' && !updateState.installingSaid) {
+    updateState.installingSaid = true;
+    $('update-modal').classList.add('hidden');
+    toast('Installing update', 'Omnicast will close and come back on the new version by itself.', 'ok');
+    return;
+  }
 
-  const wanted =
-    updateState.editing ||
-    s.status === 'installing' ||
-    failedOnRequest ||
-    ((offered || installable || s.status === 'downloading') && !updateState.dismissed);
+  // A failure the user asked for is reported; a failed *background* check stays
+  // quiet, because nobody asked and Check for updates in Settings says so.
+  const failedOnRequest = s.status === 'error' && updateState.engaged;
+  const wanted = failedOnRequest || ((offered || s.status === 'downloading') && !updateState.dismissed);
 
   if (!wanted) {
     $('update-modal').classList.add('hidden');
@@ -2184,22 +2213,8 @@ function paintUpdate(s) {
   btnLater.textContent = 'Not now';
   hint.classList.remove('hidden');
   btnDownload.textContent = 'Download update';
-  btnInstall.textContent = s.manualInstall ? 'Open the installer' : 'Restart and install';
-
-  // An offer, a download or a ready update is the main event, and the source
-  // editor stays out of the way. Anything else means the editor *is* the point.
-  const busy = ['available', 'downloading', 'ready', 'installing'].includes(s.status);
-  const sourceMode = s.status === 'unconfigured' || (updateState.editing && !busy);
-
-  const sourceWrap = $('update-source-wrap');
-  sourceWrap.classList.toggle('hidden', !sourceMode);
-  $('update-meta').classList.toggle('hidden', sourceMode);
-  if (sourceMode) {
-    const input = $('update-feed-input');
-    input.placeholder = 'https://github.com/Exoric1/Omnicast/releases/latest/download/';
-    // State arrives on every change, so never overwrite what is being typed.
-    if (document.activeElement !== input) input.value = s.feed || '';
-  }
+  btnInstall.textContent = s.manualInstall ? 'Open the installer' : 'Install now';
+  $('update-meta').classList.remove('hidden');
 
   if (s.status === 'available') {
     $('update-title').textContent = 'Update available';
@@ -2220,15 +2235,15 @@ function paintUpdate(s) {
     hint.classList.add('hidden');
   } else if (s.status === 'ready') {
     icon.className = 'update-icon ready';
-    $('update-title').textContent = `Omnicast ${s.latestVersion} is ready to install`;
+    $('update-title').textContent = `Omnicast ${s.latestVersion} is ready`;
     $('update-subtitle').textContent = s.manualInstall
       ? 'The disk image is downloaded and waiting.'
-      : 'Restart now to finish the update.';
-    btnInstall.classList.remove('hidden');
+      : 'Installing now.';
+    if (s.manualInstall) btnInstall.classList.remove('hidden');
     btnLater.textContent = 'Later';
     hint.textContent = s.manualInstall
       ? 'The disk image is in your Downloads folder. Drag Omnicast into Applications and choose Replace to finish.'
-      : 'Omnicast will close and reopen on the new version by itself. Anything still in the queue is lost, so finish conversions first.';
+      : 'Omnicast finishes any running batch, then closes and comes back on the new version by itself.';
   } else if (s.status === 'installing') {
     icon.className = 'update-icon ready';
     $('update-title').textContent = 'Installing update…';
@@ -2243,20 +2258,6 @@ function paintUpdate(s) {
     err.textContent = s.error || 'Unknown error.';
     btnDownload.classList.remove('hidden');
     btnDownload.textContent = 'Try again';
-  } else if (s.status === 'unconfigured') {
-    // The honest version of "could not check": there is nothing to check, and
-    // saying which address is wrong is more useful than a generic failure.
-    $('update-title').textContent = 'No update source is set';
-    $('update-subtitle').textContent = 'Omnicast has no address to look for new versions at.';
-    btnLater.textContent = 'Close';
-    hint.classList.add('hidden');
-  } else if (sourceMode) {
-    $('update-title').textContent = 'Update source';
-    $('update-subtitle').textContent = s.feedConfigured
-      ? 'Change where Omnicast looks for new releases.'
-      : 'Point Omnicast at the folder holding your release files.';
-    btnLater.textContent = 'Close';
-    hint.classList.add('hidden');
   }
 }
 
@@ -2266,6 +2267,526 @@ function progressLabel(s) {
   if (s.total) parts.push(`${humanSize(s.transferred)} of ${humanSize(s.total)}`);
   if (s.bytesPerSecond) parts.push(`${humanSize(s.bytesPerSecond)}/s`);
   return `Downloading — ${parts.join(' · ')}`;
+}
+
+// ---------------------------------------------------------------------------
+// settings, about, dependencies
+// ---------------------------------------------------------------------------
+
+function encodingChoices() {
+  const list = state.info?.encodings || [{ id: 'utf8', label: 'UTF-8' }];
+  return list.map((e) => [e.id, e.label]);
+}
+
+/** Fill the Settings selects, and the ones the options panel builds. */
+function renderEncodingChoices() {
+  const select = $('set-encoding');
+  if (select) select.innerHTML = encodingChoices().map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+  applyTextDefaults();
+}
+
+function applyTextDefaults() {
+  if ($('set-encoding')) $('set-encoding').value = state.options.encoding;
+  if ($('set-eol')) $('set-eol').value = state.options.lineEnding;
+}
+
+function wireSettings() {
+  $('settings-modal').addEventListener('click', (e) => {
+    if (e.target.id === 'settings-modal') closeSettings();
+  });
+  $('btn-settings-close').addEventListener('click', closeSettings);
+  $('btn-settings-update').addEventListener('click', () => {
+    window.omnicast.checkForUpdate?.().catch(() => {});
+  });
+  $('btn-settings-diagnostics').addEventListener('click', () => {
+    window.omnicast.diagnostics?.().catch(() => {});
+  });
+  $('set-encoding').addEventListener('change', (e) => {
+    state.options.encoding = e.target.value;
+    window.omnicast.setSettings?.({ textEncoding: e.target.value }).catch?.(() => {});
+    renderOptions();
+  });
+  $('set-eol').addEventListener('change', (e) => {
+    state.options.lineEnding = e.target.value;
+    window.omnicast.setSettings?.({ lineEnding: e.target.value }).catch?.(() => {});
+    renderOptions();
+  });
+}
+
+function openSettings() {
+  $('settings-modal').classList.remove('hidden');
+  applyTextDefaults();
+  renderDeps();
+  if (!state.deps.length) refreshDependencies();
+}
+
+function closeSettings() {
+  $('settings-modal').classList.add('hidden');
+}
+
+function openAbout() {
+  if (state.info) {
+    $('about-platform').textContent =
+      state.info.platform === 'darwin'
+        ? 'macOS build. It is not signed, so the first launch needs a right-click and Open.'
+        : `Windows build · Electron ${state.info.electron}`;
+  }
+  $('about-modal').classList.remove('hidden');
+}
+
+function wireAbout() {
+  $('btn-about-close').addEventListener('click', () => $('about-modal').classList.add('hidden'));
+  $('about-modal').addEventListener('click', (e) => {
+    if (e.target.id === 'about-modal') $('about-modal').classList.add('hidden');
+  });
+}
+
+/** Ask the main process what each part is for, then say it in words. */
+async function refreshDependencies() {
+  if (typeof window.omnicast.deps !== 'function') return;
+  const deps = await window.omnicast.deps().catch(() => null);
+  if (!Array.isArray(deps)) return;
+  state.deps = deps;
+  renderDeps();
+
+  const missing = deps.filter((d) => !d.ok);
+  const warn = $('dep-warning');
+  if (!missing.length) {
+    warn.classList.add('hidden');
+    return;
+  }
+  // One warning, only when something is really missing. No unexplained dots.
+  warn.innerHTML = `<b>${missing.map((m) => esc(m.label)).join(', ')}</b> ${
+    missing.length === 1 ? 'is' : 'are'
+  } not working, so some conversions will be refused.`;
+  warn.classList.remove('hidden');
+  for (const d of missing) log('bad', `${d.label}: ${d.detail || 'not available'}`);
+}
+
+function renderDeps() {
+  const list = $('dep-list');
+  if (!list) return;
+  list.innerHTML = state.deps
+    .map(
+      (d) => `<li class="dep ${d.ok ? 'ok' : 'bad'}">
+        <div class="dep-head"><span class="dep-name">${esc(d.label)}</span><span class="dep-state">${d.ok ? 'Working' : 'Not working'}</span></div>
+        <p class="dep-purpose">${esc(d.purpose)}</p>
+        ${d.ok ? '' : `<p class="dep-detail">${esc(d.detail || '')}</p>`}
+      </li>`
+    )
+    .join('');
+}
+
+// ---------------------------------------------------------------------------
+// recent files
+// ---------------------------------------------------------------------------
+
+function wireRecent() {
+  $('btn-recent-clear').addEventListener('click', async () => {
+    state.recent = [];
+    renderRecent();
+    await window.omnicast.recentClear?.().catch(() => {});
+  });
+}
+
+async function refreshRecent() {
+  if (typeof window.omnicast.recent !== 'function') return;
+  const list = await window.omnicast.recent().catch(() => []);
+  state.recent = Array.isArray(list) ? list : [];
+  renderRecent();
+}
+
+function renderRecent() {
+  const bar = $('recent-bar');
+  const list = $('recent-list');
+  if (!bar || !list) return;
+  const items = (state.recent || []).filter((r) => r && r.path);
+  bar.classList.toggle('hidden', items.length === 0);
+  if (!items.length) {
+    list.innerHTML = '';
+    return;
+  }
+
+  list.innerHTML = items
+    .map(
+      (r, index) => `<button class="recent-chip${r.missing ? ' missing' : ''}" data-index="${index}" title="${esc(
+        `${r.path}${r.missing ? ' — this file is no longer there' : ''}`
+      )}">
+        <span class="rc-name">${esc(r.name || basename(r.path))}</span>
+        <span class="rc-meta">${esc((r.target || r.format || '').toUpperCase())}</span>
+      </button>`
+    )
+    .join('');
+
+  for (const chip of list.querySelectorAll('.recent-chip')) {
+    chip.addEventListener('click', () => useRecent(items[Number(chip.dataset.index)]));
+  }
+}
+
+/** Re-add a recent file, with the format it was last converted to. */
+async function useRecent(entry) {
+  if (!entry) return;
+  if (entry.missing) {
+    toast('That file has moved', entry.path, 'bad');
+    return;
+  }
+  const before = state.items.length;
+  await addPaths([entry.path]);
+  if (state.items.length === before) return;
+  if (entry.target) {
+    state.globalTarget = entry.target;
+    renderGlobalTargets();
+    applyGlobalTarget();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// inspect a file
+// ---------------------------------------------------------------------------
+
+function wireTools() {
+  $('btn-inspect-close').addEventListener('click', () => $('inspect-modal').classList.add('hidden'));
+  $('inspect-modal').addEventListener('click', (e) => {
+    if (e.target.id === 'inspect-modal') $('inspect-modal').classList.add('hidden');
+  });
+
+  $('btn-sim-close').addEventListener('click', () => $('sim-modal').classList.add('hidden'));
+  $('sim-modal').addEventListener('click', (e) => {
+    if (e.target.id === 'sim-modal') $('sim-modal').classList.add('hidden');
+  });
+  $('btn-sim-choose').addEventListener('click', () => scanSimFolder());
+
+  $('btn-resize-close').addEventListener('click', () => $('resize-modal').classList.add('hidden'));
+  $('resize-modal').addEventListener('click', (e) => {
+    if (e.target.id === 'resize-modal') $('resize-modal').classList.add('hidden');
+  });
+  $('btn-resize-run').addEventListener('click', runResize);
+
+  $('btn-kneeboard-close').addEventListener('click', () => $('kneeboard-modal').classList.add('hidden'));
+  $('kneeboard-modal').addEventListener('click', (e) => {
+    if (e.target.id === 'kneeboard-modal') $('kneeboard-modal').classList.add('hidden');
+  });
+  $('btn-kneeboard-add').addEventListener('click', addKneeboardFiles);
+  $('btn-kneeboard-queue').addEventListener('click', useQueueForKneeboard);
+  $('btn-kneeboard-build').addEventListener('click', buildKneeboardPdf);
+
+  wireAbout();
+}
+
+async function inspectViaDialog() {
+  const items = await window.omnicast.pickFiles().catch(() => []);
+  if (items && items[0] && items[0].path) await showInspect(items[0].path);
+  if (items && items.length) refreshRecent();
+}
+
+function inspectItem(id) {
+  const item = state.items.find((i) => i.id === id);
+  if (!item) return;
+  if (item.kind === 'sequence') {
+    toast('That is a frame sequence', 'Inspect one of its pictures instead.', 'bad');
+    return;
+  }
+  showInspect(item.path);
+}
+
+async function showInspect(path) {
+  if (!path) return;
+  $('inspect-modal').classList.remove('hidden');
+  $('inspect-title').textContent = basename(path);
+  $('inspect-body').innerHTML = '<div class="opt-empty">Reading the file…</div>';
+  const res = await window.omnicast.inspectFile(path).catch(() => ({ ok: false, error: 'The file could not be read.' }));
+  renderInspect(res, path);
+}
+
+function renderInspect(res, path) {
+  const body = $('inspect-body');
+  if (!res || res.ok === false) {
+    body.innerHTML = `<div class="opt-empty">${esc(res?.error || 'The file could not be read.')}</div>`;
+    return;
+  }
+  const i = res.info;
+
+  const rows = [
+    ['What it is', i.format ? `${i.formatLabel}` : 'Not recognised'],
+    ['Found by', i.detection === 'magic' ? 'its contents' : i.detection === 'extension' ? 'its file name' : 'nothing certain'],
+    ['Size', humanSize(i.size)],
+    ['Modified', i.mtime ? new Date(i.mtime).toLocaleString() : '—'],
+  ];
+  if (i.dimensions && i.dimensions.width) {
+    rows.push([
+      'Pixels',
+      `${i.dimensions.width} × ${i.dimensions.height}${i.dimensions.mipmaps ? ` · ${i.dimensions.mipmaps} mip level${i.dimensions.mipmaps === 1 ? '' : 's'}` : ''}${i.dimensions.compressed ? ' · compressed' : ''}`,
+    ]);
+  }
+  if (i.plan) {
+    rows.push(['Route', `${i.plan.waypoints} waypoint${i.plan.waypoints === 1 ? '' : 's'}${i.plan.title ? ` · ${i.plan.title}` : ''}`]);
+  }
+  if (i.head) rows.push(['First bytes', i.head]);
+
+  const groups = new Map();
+  for (const t of i.targets || []) {
+    if (!groups.has(t.cat)) groups.set(t.cat, []);
+    groups.get(t.cat).push(t);
+  }
+  const targetHtml = [...groups.entries()]
+    .sort(byCategoryOrder)
+    .map(
+      ([cat, list]) => `<div class="inspect-group"><h5>${esc(CATEGORY_LABELS[cat] || cat)}</h5><div class="inspect-chips">${list
+        .sort((a, b) => a.label.localeCompare(b.label))
+        .map((t) => `<span class="chip" title="${esc(t.engines.join(' → '))}${t.steps > 1 ? ` (${t.steps} steps)` : ''}"><b>.${esc(t.ext)}</b> <small>${esc(t.label)}</small></span>`)
+        .join('')}</div></div>`
+    )
+    .join('');
+
+  body.innerHTML = `
+    <table class="info-table">${rows
+      .map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`)
+      .join('')}</table>
+    ${i.unsupported ? `<div class="inspect-warn">${esc(i.unsupported)}</div>` : ''}
+    ${i.preview ? `<h4>What is inside</h4><pre class="preview">${esc(i.preview)}${i.truncatedPreview ? '\n…' : ''}</pre>` : ''}
+    <h4>What it can become</h4>
+    ${targetHtml || '<p class="hint">Nothing: no engine here can convert this type.</p>'}
+    <div class="modal-actions">
+      <span class="hint">${esc(path)}</span>
+      <button class="btn primary" id="btn-inspect-add">Add to the queue</button>
+    </div>`;
+
+  const add = $('btn-inspect-add');
+  if (add) {
+    add.addEventListener('click', async () => {
+      $('inspect-modal').classList.add('hidden');
+      await addPaths([path]);
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// sim toolkit
+// ---------------------------------------------------------------------------
+
+function openSim() {
+  $('sim-modal').classList.remove('hidden');
+  if (!state.sim) $('sim-body').innerHTML = '<div class="opt-empty">Choose a folder to scan.</div>';
+}
+
+async function scanSimFolder(dir) {
+  const folderPath = dir || (await window.omnicast.pickInputFolder().catch(() => null));
+  if (!folderPath) return;
+  $('sim-path').textContent = folderPath;
+  $('sim-body').innerHTML = '<div class="opt-empty">Reading the folder…</div>';
+
+  const res = await window.omnicast.scanSim(folderPath).catch(() => null);
+  if (!res || res.ok === false) {
+    $('sim-body').innerHTML = `<div class="opt-empty">${esc(res?.error || 'That folder could not be read.')}</div>`;
+    return;
+  }
+  state.sim = { ...res, path: folderPath };
+  renderSim();
+}
+
+function renderSim() {
+  const sim = state.sim;
+  if (!sim) return;
+  const groups = (sim.groups || [])
+    .filter((g) => g.count)
+    .map((g) => `<tr><td>${esc(g.label)}</td><td>.${esc(g.format)}</td><td>${g.count}</td><td>${humanSize(g.bytes)}</td></tr>`)
+    .join('');
+
+  const aircraft = (sim.aircraft || [])
+    .slice(0, 12)
+    .map(
+      (a) => `<li><b>${esc(a.entries[0]?.title || basename(a.dir))}</b><span class="hint">${a.entries.length} livery${a.entries.length === 1 ? '' : 'ies'} · ${esc(basename(a.dir))}</span></li>`
+    )
+    .join('');
+
+  $('sim-body').innerHTML = `
+    <div class="sim-stats">
+      <span><b>${sim.total}</b> files</span>
+      <span><b>${humanSize(sim.bytes)}</b></span>
+      <span><b>${(sim.aircraft || []).length}</b> aircraft</span>
+      <span><b>${(sim.plans || []).length}</b> flight plans</span>
+      <span><b>${(sim.textures || []).length}</b> textures</span>
+      <span><b>${(sim.savedFlights || []).length}</b> saved flights</span>
+      <span><b>${(sim.kneeboards || []).length}</b> kneeboards</span>
+    </div>
+    ${groups ? `<table class="info-table sim-table"><thead><tr><th>Type</th><th>Ext</th><th>Files</th><th>Size</th></tr></thead><tbody>${groups}</tbody></table>` : '<p class="hint">No files in that folder.</p>'}
+    ${aircraft ? `<h4>Aircraft and liveries</h4><ul class="sim-list">${aircraft}</ul>` : ''}
+    ${sim.unsupportedCount ? `<p class="hint">${sim.unsupportedCount} compiled file${sim.unsupportedCount === 1 ? ' is' : 's are'} recognised but cannot be converted (for example .bgl and .spb).</p>` : ''}
+    <div class="modal-actions left">
+      <button class="btn" id="btn-sim-plans">Add the flight plans</button>
+      <button class="btn" id="btn-sim-textures">Textures → PNG</button>
+      <button class="btn ghost" id="btn-sim-all">Add everything convertible</button>
+    </div>`;
+
+  const plans = (sim.plans || []).map((p) => p.path);
+  const textures = (sim.textures || []).map((p) => p.path);
+  $('btn-sim-plans').addEventListener('click', () => addSimPaths(plans, 'pln'));
+  $('btn-sim-textures').addEventListener('click', () => addSimPaths(textures, 'png'));
+  $('btn-sim-all').addEventListener('click', () =>
+    addSimPaths([...plans, ...(sim.savedFlights || []).map((f) => f.path), ...textures], 'png')
+  );
+}
+
+async function addSimPaths(paths, target) {
+  if (!paths.length) {
+    toast('Nothing to add', 'That folder holds none of those files.', 'bad');
+    return;
+  }
+  $('sim-modal').classList.add('hidden');
+  await addPaths(paths);
+  if (target && state.info.formats.some((f) => f.ext === target)) {
+    state.globalTarget = target;
+    renderGlobalTargets();
+    applyGlobalTarget();
+  }
+  toast('Added from the simulator folder', `${paths.length} file${paths.length === 1 ? '' : 's'} in the queue.`, 'ok');
+}
+
+// ---------------------------------------------------------------------------
+// livery resizer
+// ---------------------------------------------------------------------------
+
+function openResize() {
+  $('resize-modal').classList.remove('hidden');
+  $('resize-result').innerHTML = '';
+  const queued = resizeCandidates().length;
+  $('resize-hint').textContent = queued
+    ? `${queued} picture${queued === 1 ? '' : 's'} in the queue`
+    : 'The queue holds no pictures — choose files instead.';
+  if (!queued) $('resize-scope').value = 'choose';
+}
+
+function resizeCandidates() {
+  return state.items
+    .filter((i) => i.kind !== 'sequence' && i.format && (i.category === 'image' || i.format === 'dds'))
+    .map((i) => i.path);
+}
+
+async function runResize() {
+  const scope = $('resize-scope').value;
+  let paths = scope === 'queue' ? resizeCandidates() : [];
+  if (scope === 'choose') {
+    const picked = await window.omnicast.pickFiles().catch(() => []);
+    paths = (picked || []).map((p) => p.path).filter(Boolean);
+  }
+  if (!paths.length) {
+    toast('No pictures', 'Add pictures to the queue, or choose files first.', 'bad');
+    return;
+  }
+
+  const button = $('btn-resize-run');
+  button.disabled = true;
+  button.textContent = 'Resizing…';
+  $('resize-result').innerHTML = '';
+
+  const res = await window.omnicast
+    .resizeImages({
+      paths,
+      size: Number($('resize-size').value) || 2048,
+      format: $('resize-format').value,
+      outputDir: state.outputDir || '',
+    })
+    .catch(() => null);
+
+  button.disabled = false;
+  button.textContent = 'Resize';
+
+  if (!res) {
+    $('resize-result').innerHTML = '<div class="inspect-warn">The pictures could not be resized.</div>';
+    return;
+  }
+  const done = res.done || [];
+  const failed = res.failed || [];
+  $('resize-result').innerHTML = `
+    <p class="hint">${done.length} resized${failed.length ? `, ${failed.length} left alone` : ''}.</p>
+    <ul class="sim-list">${done
+      .slice(0, 8)
+      .map((d) => `<li><b>${esc(basename(d.output))}</b><span class="hint">${esc(basename(d.input))}</span></li>`)
+      .join('')}</ul>
+    ${failed.length ? `<div class="inspect-warn">${failed.map((f) => esc(`${basename(f.path)}: ${f.error}`)).join('<br>')}</div>` : ''}
+    ${done[0] ? `<div class="modal-actions"><button class="btn" id="btn-resize-reveal">Show the folder</button></div>` : ''}`;
+  if (done[0]) $('btn-resize-reveal').addEventListener('click', () => window.omnicast.reveal(done[0].output));
+
+  for (const d of done) log('ok', `Resized ${basename(d.input)} → ${basename(d.output)}`);
+  for (const f of failed) log('bad', `Resize ${basename(f.path)}: ${f.error}`);
+  toast('Livery resizer', `${done.length} picture${done.length === 1 ? '' : 's'} written.`, done.length ? 'ok' : 'bad');
+}
+
+// ---------------------------------------------------------------------------
+// kneeboard builder
+// ---------------------------------------------------------------------------
+
+function openKneeboard() {
+  $('kneeboard-modal').classList.remove('hidden');
+  $('kneeboard-result').innerHTML = '';
+  if (!state.kneeboardItems.length) useQueueForKneeboard();
+  else renderKneeboardItems();
+}
+
+function useQueueForKneeboard() {
+  state.kneeboardItems = state.items.filter((i) => i.kind !== 'sequence' && i.path).map((i) => i.path);
+  renderKneeboardItems();
+}
+
+async function addKneeboardFiles() {
+  const picked = await window.omnicast.pickFiles().catch(() => []);
+  for (const p of picked || []) {
+    if (p.path && !state.kneeboardItems.includes(p.path)) state.kneeboardItems.push(p.path);
+  }
+  renderKneeboardItems();
+}
+
+function renderKneeboardItems() {
+  const list = $('kneeboard-items');
+  if (!state.kneeboardItems.length) {
+    list.innerHTML = '<span class="hint">No pages yet. Add files, or use the queue.</span>';
+    return;
+  }
+  list.innerHTML = state.kneeboardItems
+    .map((p, i) => `<span class="kb-item">${esc(basename(p))}<button class="kb-remove" data-index="${i}" title="Remove this page">✕</button></span>`)
+    .join('');
+  for (const button of list.querySelectorAll('.kb-remove')) {
+    button.addEventListener('click', () => {
+      state.kneeboardItems.splice(Number(button.dataset.index), 1);
+      renderKneeboardItems();
+    });
+  }
+  $('kneeboard-hint').textContent = `${state.kneeboardItems.length} page${state.kneeboardItems.length === 1 ? '' : 's'}`;
+}
+
+async function buildKneeboardPdf() {
+  if (!state.kneeboardItems.length) {
+    toast('No pages', 'Add files to the kneeboard first.', 'bad');
+    return;
+  }
+  const title = $('kneeboard-title').value.trim() || 'Flight kneeboard';
+  const safeTitle = title.replace(/[<>:"/\\|?*]/g, '_').slice(0, 60);
+  const output = await window.omnicast
+    .pickSave({
+      title: 'Save the kneeboard',
+      defaultPath: `${state.outputDir || state.info.documentsDir}/${safeTitle}.pdf`,
+    })
+    .catch(() => null);
+  if (!output) return;
+
+  const button = $('btn-kneeboard-build');
+  button.disabled = true;
+  button.textContent = 'Building…';
+  const res = await window.omnicast
+    .buildKneeboard({ paths: state.kneeboardItems, output, title, pageSize: $('kneeboard-page').value })
+    .catch(() => null);
+  button.disabled = false;
+  button.textContent = 'Build the PDF';
+
+  if (!res || res.ok === false) {
+    $('kneeboard-result').innerHTML = `<div class="inspect-warn">${esc(res?.error || 'The kneeboard could not be built.')}</div>`;
+    return;
+  }
+  $('kneeboard-result').innerHTML = `<p class="hint">${res.pages} page${res.pages === 1 ? '' : 's'} written to ${esc(output)}</p>
+    <div class="modal-actions"><button class="btn" id="btn-kneeboard-open">Open it</button></div>`;
+  $('btn-kneeboard-open').addEventListener('click', () => window.omnicast.openPath(output));
+  log('ok', `Kneeboard built: ${basename(output)} (${res.pages} pages).`);
+  toast('Kneeboard built', `${res.pages} pages`, 'ok');
 }
 
 // ---------------------------------------------------------------------------
@@ -2342,19 +2863,6 @@ function esc(s) {
 
 function cssEsc(s) {
   return String(s).replace(/["\\]/g, '\\$&');
-}
-
-function renderEnginePills() {
-  const info = state.info;
-  const pills = [
-    { label: 'ffmpeg', on: info.ffmpeg },
-    { label: 'libvips', on: true },
-    { label: 'chromium print', on: true },
-    { label: 'office', on: true },
-  ];
-  $('engine-pills').innerHTML = pills
-    .map((p) => `<span class="pill ${p.on ? '' : 'off'}"><span class="dot"></span>${esc(p.label)}</span>`)
-    .join('');
 }
 
 init().catch((err) => {

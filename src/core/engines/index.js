@@ -12,6 +12,8 @@ const kindle = require('./kindle');
 const data = require('./data');
 const text = require('./text');
 const archive = require('./archive');
+const sim = require('./sim');
+const dds = require('./dds');
 
 /**
  * The engine registry.
@@ -51,6 +53,8 @@ const REGISTRY = {
   data: data.run,
   text: text.run,
   subtitle: text.subtitleRun,
+  sim: sim.run,
+  ddsread: dds.run,
 
   mappackread: archive.mappackRead,
   mappackwrite: archive.mappackWrite,
@@ -97,6 +101,8 @@ const ENGINE_INFO = {
   data: { label: 'Structured data', blurb: 'JSON, JSONL, CSV, YAML, XML, TOML, INI' },
   text: { label: 'Markup', blurb: 'Markdown, HTML and plain text' },
   subtitle: { label: 'Subtitles', blurb: 'SubRip, WebVTT, ASS/SSA, SBV, LRC and SAMI' },
+  sim: { label: 'Flight simulator files', blurb: 'Flight plans, saved flights, aircraft.cfg and localisation packs' },
+  ddsread: { label: 'Texture reader', blurb: 'DDS liveries and textures to PNG, JPEG, WebP or TIFF' },
   mappackread: { label: 'Map pack reader', blurb: 'Index a pack, and unpack its contents' },
   mappackwrite: { label: 'Map pack writer', blurb: 'Bundle a file into a .mappack' },
 };

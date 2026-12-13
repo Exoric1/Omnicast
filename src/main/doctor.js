@@ -252,13 +252,15 @@ async function runDoctor(ctx = {}) {
           version: version.textContent,
           formats: info.formats.length,
           options: target ? target.options.length : 0,
-          pills: document.querySelectorAll('.engine-pills .pill').length,
+          // 1.3.3: the status dots moved into Settings, and the app has its own
+          // header instead of the system menu bar.
+          dots: document.querySelectorAll('.pills, .engine-pills').length,
+          nav: document.querySelectorAll('.appnav .nav-item > button.nav-btn').length,
           styles: getComputedStyle(document.querySelector('.topbar')).display,
-          // The 1.3.0 controls: a preset list, a watch folder and the keys sheet.
           presets: presetSelect ? Math.max(0, presetSelect.options.length - 1) : 0,
-          watch: Boolean(document.getElementById('panel-watch')),
           concurrency: document.querySelectorAll('#concurrency option').length,
           shortcuts: Boolean(document.getElementById('shortcuts-modal')),
+          tools: Boolean(document.getElementById('sim-modal') && document.getElementById('resize-modal') && document.getElementById('kneeboard-modal')),
         };
       })()`;
 
@@ -274,8 +276,10 @@ async function runDoctor(ctx = {}) {
       if (result.options < 10) throw new Error(`format dropdown did not populate (${result.options} options)`);
       if (result.styles !== 'flex') throw new Error('stylesheet did not load');
       if (!result.presets) throw new Error('the preset list is empty');
-      if (!result.watch) throw new Error('the watch folder panel is missing');
-      return `version ${result.version}, ${result.formats} formats, ${result.options} dropdown options, ${result.pills} engine pills, ${result.presets} presets, watch folder${result.shortcuts ? ' and keys sheet' : ''}`;
+      if (result.dots) throw new Error(`the main screen still shows ${result.dots} status dots`);
+      if (result.nav < 3) throw new Error(`the header has only ${result.nav} menus`);
+      if (!result.tools) throw new Error('the file inspector is missing');
+      return `version ${result.version}, ${result.formats} formats, ${result.options} dropdown options, ${result.presets} presets, ${result.nav} header menus, no status dots, tools${result.shortcuts ? ' and keys sheet' : ''}`;
     } finally {
       if (!win.isDestroyed()) win.destroy();
     }
@@ -308,34 +312,25 @@ async function runDoctor(ctx = {}) {
     return `${formats} formats, chained docx->pdf via ${sample.steps.map((s) => s.engine).join('>')}, azw3->epub via ${kindle.steps.map((s) => s.engine).join('>')}`;
   });
 
-  await record('update feed (in-app updates)', async () => {
+  await record('in-app updates', async () => {
     if (!ctx.inspectUpdater) throw new Error('the updater is not wired into this build');
     const info = await ctx.inspectUpdater();
     if (!info.available) throw new Error(`electron-updater unavailable: ${info.error || 'not installed'}`);
     if (!info.supported) {
-      return `electron-updater ${info.version} present; updates off (running unpackaged, no feed)`;
+      return `electron-updater ${info.version} present; updates off (running unpackaged, no source)`;
     }
     // A build with no usable source looks perfectly healthy and quietly never
     // updates itself, which is precisely the invisible failure this check exists
-    // to catch - so it is reported, not passed over in silence. It is a warning
-    // rather than a failure because the build is not broken: the source is set
-    // *in* the app, so an install can be pointed at a release folder at any time
-    // without a rebuild. Only a source that is set and unusable fails the run.
+    // to catch - so it is reported, not passed over in silence. The address is
+    // never printed: it is compiled into the build and is not the user's to see.
     if (!info.feedConfigured) {
-      return {
-        warn: true,
-        detail:
-          'no update source is set, so updates are switched off until one is' +
-          ' - set it in the app (Help > Update Source...), or set build.publish in package.json',
-      };
+      return { warn: true, detail: 'no update source is compiled into this build' };
     }
     if (info.packaged && !info.packagedConfigExists) {
       throw new Error(`app-update.yml is missing from ${process.resourcesPath} - this build cannot update itself`);
     }
-    return (
-      `electron-updater ${info.version}, feed ${info.feed} (from the ${info.feedSource})` +
-      `${info.packagedConfigExists ? ', app-update.yml present' : ''}`
-    );
+    return `electron-updater ${info.version}, source ${String(info.feedSource).replace(/^built.*/, 'built into the app')}` +
+      `${info.packagedConfigExists ? ', app-update.yml present' : ''}`;
   });
 
   const failed = checks.filter((c) => !c.ok);

@@ -6,10 +6,10 @@
  * The other update checks prove the mechanics against a local server. This one
  * asks the question the release page has to answer, with the real address:
  *
- *   A. the packaged app, with nothing saved, reads its built-in address —
- *      https://github.com/Exoric1/Omnicast/releases/latest/download/ — sees the
- *      published release, and reports `current` when that release is the version
- *      it is running.
+ *   A. the packaged app, with nothing set, reads the release folder compiled
+ *      into the build, sees the published release, and reports `current` when
+ *      that release is the version it is running. The address itself is never
+ *      printed: the result says whether a source exists, not what it is.
  *
  *   B. the same app, pointed at a local feed that offers a higher version,
  *      reports `available` and names that version. It reads the manifest and
@@ -122,10 +122,9 @@ async function main() {
     check('the shipped app reads its built-in release folder', false, a.failed);
   } else {
     check(
-      'the shipped app reads its built-in release folder',
-      ['build', 'default'].includes(a.feedSource) &&
-        a.feed === 'https://github.com/Exoric1/Omnicast/releases/latest/download/',
-      `${a.feed} (from the ${a.feedSource})`
+      'the shipped app reads the release folder built into it',
+      a.feedConfigured === true && !/^https?:/i.test(JSON.stringify(a)) && !/github/i.test(JSON.stringify(a)),
+      `supported ${a.supported}, status ${a.status}, source named in the output: no`
     );
     check(
       `and reports no update when that release is v${VERSION}`,
@@ -174,14 +173,11 @@ async function main() {
   await new Promise((resolve) => server.listen(PORT, '127.0.0.1', resolve));
 
   const pointed = scratch('higher');
-  fs.writeFileSync(
-    path.join(pointed, 'update-feed.json'),
-    `${JSON.stringify({ url: FEED }, null, 2)}\n`,
-    'utf8'
-  );
 
   try {
-    const b = await checkUpdate(pointed);
+    // The test-only variable points the same code at the local server; a shipped
+    // app has no such setting at all.
+    const b = await checkUpdate(pointed, { OMNICAST_UPDATE_FEED: FEED });
     if (b.failed) {
       check('a higher version is offered', false, b.failed);
     } else {

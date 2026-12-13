@@ -1,8 +1,7 @@
 'use strict';
 
-const fsp = require('fs/promises');
 const path = require('path');
-const { writeText } = require('../util');
+const { readTextFile, writeTextEncoded } = require('../util');
 const text = require('./text');
 
 /**
@@ -14,20 +13,57 @@ const text = require('./text');
  */
 
 async function run(input, inFmt, output, outFmt, opts, ctx) {
-  const raw = await fsp.readFile(input, 'utf8');
+  // Whatever encoding the file was saved in; the output encoding is the user's
+  // choice, and defaults to plain UTF-8.
+  const raw = await readTextFile(input);
+  const writeOpts = opts || {};
 
   if (outFmt === 'md') {
     const rows = inFmt === 'csv' || inFmt === 'tsv'
       ? parseDelimited(raw, inFmt === 'tsv' ? '\t' : ',', false)
       : recordsToRows(toRecords(parse(raw, inFmt)));
-    await writeText(output, require('./office').markdownTable(rows) + '\n');
+    await writeTextEncoded(output, require('./office').markdownTable(rows) + '\n', writeOpts);
     return { outputPath: output };
   }
 
   const value = parse(raw, inFmt);
+
+  if (outFmt === 'txt') {
+    await writeTextEncoded(output, toPlainData(value, inFmt), writeOpts);
+    return { outputPath: output };
+  }
+  if (outFmt === 'html') {
+    await writeTextEncoded(
+      output,
+      text.wrapHtml(`<pre>${text.escapeHtml(toPlainData(value, inFmt))}</pre>`),
+      writeOpts
+    );
+    return { outputPath: output };
+  }
+
   const serialised = serialise(value, outFmt, opts);
-  await writeText(output, serialised);
+  await writeTextEncoded(output, serialised, writeOpts);
   return { outputPath: output };
+}
+
+/**
+ * Any parsed value as readable plain text: a table when it is records, pretty
+ * JSON when it is a tree. A YAML file read as text should look like data, not
+ * like a serialised blob.
+ */
+function toPlainData(value, inFmt) {
+  if (inFmt === 'csv' || inFmt === 'tsv') {
+    const rows = parseDelimited(value, inFmt === 'tsv' ? '\t' : ',', false);
+    return rows.map((r) => r.join('\t')).join('\n') + '\n';
+  }
+  const rows = recordsToRows(toRecords(value));
+  if (rows.length && rows.every((r) => r.length > 1)) {
+    const width = Math.max(...rows.map((r) => r.length));
+    return rows
+      .map((r) => [...r, ...Array(width - r.length).fill('')].map((c) => String(c ?? '')).join('\t'))
+      .join('\n') + '\n';
+  }
+  return JSON.stringify(value, null, 2) + '\n';
 }
 
 // ---------------------------------------------------------------------------
@@ -72,6 +108,10 @@ function parse(raw, fmt) {
     }
     case 'properties':
       return parseProperties(raw);
+    case 'cfg': {
+      const ini = require('ini');
+      return ini.parse(stripBom(raw));
+    }
     default:
       throw new Error(`data engine cannot read .${fmt}`);
   }
@@ -217,6 +257,10 @@ function serialise(value, fmt, opts) {
     }
     case 'properties':
       return stringifyProperties(toFlatObject(value));
+    case 'cfg': {
+      const ini = require('ini');
+      return ini.stringify(toIniSafe(value));
+    }
     default:
       throw new Error(`data engine cannot write .${fmt}`);
   }
@@ -317,4 +361,4 @@ function stringifyProperties(obj) {
   return lines.join('\n') + '\n';
 }
 
-module.exports = { run, parse, serialise, toRecords, recordsToRows };
+module.exports = { run, parse, serialise, toRecords, recordsToRows, toPlainData };

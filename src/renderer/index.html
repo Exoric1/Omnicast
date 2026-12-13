@@ -9,7 +9,7 @@
 <body>
   <div class="app">
 
-    <!-- ================= title bar ================= -->
+    <!-- ================= title bar and the app's own menu ================= -->
     <header class="topbar">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
@@ -25,7 +25,46 @@
         </div>
       </div>
 
-      <div class="engine-pills" id="engine-pills" aria-label="Conversion engines"></div>
+      <!-- The same actions the system menu used to carry, in the app's theme. -->
+      <nav class="appnav" aria-label="Omnicast menu">
+        <div class="nav-item">
+          <button class="nav-btn" id="nav-file" aria-haspopup="true" aria-expanded="false">File <span class="caret" aria-hidden="true">▾</span></button>
+          <div class="nav-pop hidden" id="nav-file-menu" role="menu">
+            <button role="menuitem" data-action="add-files">Add files… <kbd>Ctrl O</kbd></button>
+            <button role="menuitem" data-action="add-folder">Add a folder… <kbd>Ctrl ⇧ F</kbd></button>
+            <button role="menuitem" data-action="choose-output">Choose output folder… <kbd>Ctrl ⇧ O</kbd></button>
+            <div class="nav-sep"></div>
+            <button role="menuitem" data-action="start">Start converting <kbd>Ctrl ↵</kbd></button>
+            <button role="menuitem" data-action="clear">Clear the queue</button>
+            <div class="nav-sep"></div>
+            <button role="menuitem" data-action="quit">Quit Omnicast</button>
+          </div>
+        </div>
+
+        <div class="nav-item">
+          <button class="nav-btn" id="nav-tools" aria-haspopup="true" aria-expanded="false">Tools <span class="caret" aria-hidden="true">▾</span></button>
+          <div class="nav-pop hidden" id="nav-tools-menu" role="menu">
+            <button role="menuitem" data-action="inspect">Inspect a file…</button>
+            <button role="menuitem" data-action="sim">Sim toolkit…</button>
+            <button role="menuitem" data-action="resize">Livery resizer…</button>
+            <button role="menuitem" data-action="kneeboard">Kneeboard builder…</button>
+            <div class="nav-sep"></div>
+            <button role="menuitem" data-action="formats">Supported formats…</button>
+            <button role="menuitem" data-action="shortcuts">Keyboard shortcuts <kbd>F1</kbd></button>
+          </div>
+        </div>
+
+        <div class="nav-item">
+          <button class="nav-btn" id="nav-view" aria-haspopup="true" aria-expanded="false">View <span class="caret" aria-hidden="true">▾</span></button>
+          <div class="nav-pop hidden" id="nav-view-menu" role="menu">
+            <button role="menuitem" data-action="zoom-in">Zoom in <kbd>Ctrl +</kbd></button>
+            <button role="menuitem" data-action="zoom-out">Zoom out <kbd>Ctrl −</kbd></button>
+            <button role="menuitem" data-action="zoom-reset">Actual size <kbd>Ctrl 0</kbd></button>
+            <div class="nav-sep"></div>
+            <button role="menuitem" data-action="fullscreen">Full screen <kbd>F11</kbd></button>
+          </div>
+        </div>
+      </nav>
 
       <div class="topbar-actions">
         <button class="btn update-pill hidden" id="btn-update-pill" title="An update is ready to install">
@@ -41,12 +80,8 @@
           </svg>
         </button>
         <button class="btn ghost" id="btn-formats-top" title="See every format Omnicast understands">Formats</button>
-        <button class="btn ghost" id="btn-add-folder" title="Add a whole folder, with the option to keep its tree (Ctrl+Shift+F)">
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
-            <path d="M3 7h6l2 2h10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
-          </svg>
-          Folder
-        </button>
+        <button class="btn ghost" id="btn-settings" title="Settings, and what each part of Omnicast is for">Settings</button>
+        <button class="btn ghost" id="btn-about" title="Version and credits">About</button>
         <button class="btn primary" id="btn-add" title="Add files (Ctrl+O)">
           <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
             <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
@@ -55,6 +90,16 @@
         </button>
       </div>
     </header>
+
+    <!-- only shown when something is really missing -->
+    <div class="dep-warning hidden" id="dep-warning" role="status"></div>
+
+    <!-- recent files: the fastest way back to what you had open -->
+    <div class="recent-bar hidden" id="recent-bar">
+      <span class="recent-label">Recent</span>
+      <div class="recent-list" id="recent-list"></div>
+      <button class="btn ghost small" id="btn-recent-clear" title="Forget the recent files">Clear</button>
+    </div>
 
     <!-- ================= the conversion pipeline ================= -->
     <div class="toolbar" id="pipeline">
@@ -140,7 +185,7 @@
               </svg>
             </div>
             <h2>Drop files here to convert</h2>
-            <p class="lead">Any mix of images, audio, video, documents, spreadsheets, ebooks, map packs and data files — Blu-ray and DVD clips included.</p>
+            <p class="lead">Any mix of images, audio, video, documents, spreadsheets, ebooks, flight plans, sim configs, map packs and data files — Blu-ray and DVD clips included.</p>
             <p class="drop-hint">…or <b>click anywhere in this panel</b> to browse</p>
 
             <div class="hero-stats">
@@ -216,24 +261,6 @@
       </section>
 
       <aside class="side-pane">
-        <div class="panel" id="panel-watch">
-          <div class="panel-head">
-            <h3>Watch folder</h3>
-            <label class="switch" title="Convert anything dropped into the watched folder">
-              <input type="checkbox" id="watch-toggle" />
-              <span class="track"><span class="knob"></span></span>
-            </label>
-          </div>
-          <div class="watch-body">
-            <div class="watch-row">
-              <button class="btn small" id="btn-watch-choose">Choose folder…</button>
-              <select id="watch-preset" class="select small" title="The preset used for new files"></select>
-            </div>
-            <div class="watch-dir" id="watch-dir">No folder chosen.</div>
-            <div class="hint" id="watch-count">Off. Nothing is being watched.</div>
-          </div>
-        </div>
-
         <div class="panel">
           <div class="panel-head">
             <h3>Options</h3>
@@ -308,22 +335,8 @@
 
         <div class="update-error hidden" id="update-error"></div>
 
-        <div class="update-source hidden" id="update-source-wrap">
-          <div class="update-notes-title">Where updates come from</div>
-          <div class="update-source-row">
-            <input class="input" id="update-feed-input" type="text" spellcheck="false"
-                   placeholder="https://github.com/Exoric1/Omnicast/releases/latest/download/" />
-            <button class="btn primary" id="btn-update-feed-save">Save</button>
-          </div>
-          <p class="update-source-help">
-            The web address of the folder that holds your release files — <b>latest.yml</b> and the
-            installer. Omnicast only ever reads that folder, and the address can be changed again
-            at any time without reinstalling.
-          </p>
-        </div>
-
         <p class="update-hint" id="update-hint">
-          Omnicast will close, install the update, and reopen on the new version. Nothing is lost —
+          Omnicast downloads the update, then closes, installs it and comes back by itself. Nothing is lost —
           your queue and settings live for as long as the app is open.
         </p>
       </div>
@@ -331,7 +344,192 @@
       <div class="update-actions">
         <button class="btn ghost" id="btn-update-later">Not now</button>
         <button class="btn" id="btn-update-download">Download update</button>
-        <button class="btn primary hidden" id="btn-update-install">Restart and install</button>
+        <button class="btn primary hidden" id="btn-update-install">Install now</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= settings ================= -->
+  <div class="modal hidden" id="settings-modal">
+    <div class="modal-card settings-card">
+      <div class="modal-head">
+        <h2>Settings</h2>
+        <button class="btn ghost" id="btn-settings-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <section class="settings-section">
+          <h4>What powers Omnicast</h4>
+          <p class="hint">Each part does one job. Everything runs on this computer.</p>
+          <ul class="dep-list" id="dep-list"></ul>
+        </section>
+
+        <section class="settings-section">
+          <h4>Text files</h4>
+          <p class="hint">Used when a conversion writes a text, config or data file.</p>
+          <div class="settings-row">
+            <label for="set-encoding">Save text as</label>
+            <select class="select" id="set-encoding"></select>
+          </div>
+          <div class="settings-row">
+            <label for="set-eol">Line endings</label>
+            <select class="select" id="set-eol">
+              <option value="lf">Unix (LF)</option>
+              <option value="crlf">Windows (CRLF)</option>
+              <option value="cr">Classic Mac (CR)</option>
+            </select>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <h4>Updates and checks</h4>
+          <p class="hint" id="settings-update-hint">Omnicast updates itself and comes back by itself when an update is installed.</p>
+          <div class="settings-actions">
+            <button class="btn" id="btn-settings-update">Check for updates</button>
+            <button class="btn ghost" id="btn-settings-diagnostics">Run diagnostics</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= about ================= -->
+  <div class="modal hidden" id="about-modal">
+    <div class="modal-card about-card">
+      <div class="modal-head">
+        <h2>About Omnicast</h2>
+        <button class="btn ghost" id="btn-about-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="about-head">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="26" height="26">
+              <path d="M6 5h12l8 8v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+              <path d="M11 19l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M16 14v9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div>
+            <strong>Omnicast</strong>
+            <div class="hint" id="about-version">—</div>
+          </div>
+        </div>
+        <p>Convert files between formats, offline, on this computer. Built for people who keep a simulator, a photo library and an office folder on the same disk.</p>
+        <p class="hint" id="about-platform"></p>
+        <p class="hint">
+          Runs on FFmpeg, libvips, Chromium's print engine and a set of document readers. The DDS texture
+          reader is built in. See Settings for what each part does and whether it is working.
+        </p>
+        <p class="hint" id="about-update">Updates are built in. When an update installs, Omnicast restarts itself.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= file inspector ================= -->
+  <div class="modal hidden" id="inspect-modal">
+    <div class="modal-card inspect-card">
+      <div class="modal-head">
+        <h2 id="inspect-title">Inspect a file</h2>
+        <button class="btn ghost" id="btn-inspect-close">Close</button>
+      </div>
+      <div class="modal-body" id="inspect-body"></div>
+    </div>
+  </div>
+
+  <!-- ================= sim toolkit ================= -->
+  <div class="modal hidden" id="sim-modal">
+    <div class="modal-card wide-card">
+      <div class="modal-head">
+        <h2>Sim toolkit</h2>
+        <button class="btn ghost" id="btn-sim-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint">Point this at an MSFS Community folder, an aircraft package or a flight-plan folder. It counts what is inside, reads aircraft.cfg titles and finds textures, plans and kneeboards.</p>
+        <div class="modal-actions left">
+          <button class="btn" id="btn-sim-choose">Choose a folder…</button>
+          <span class="hint" id="sim-path">No folder chosen.</span>
+        </div>
+        <div id="sim-body"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= livery resizer ================= -->
+  <div class="modal hidden" id="resize-modal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>Livery resizer</h2>
+        <button class="btn ghost" id="btn-resize-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint">Resize textures and livery pictures to a size the simulator likes. DDS files are read directly. Shapes are kept, and nothing is overwritten: a new file is written beside the original.</p>
+        <div class="settings-row">
+          <label for="resize-size">Longest side</label>
+          <select class="select" id="resize-size">
+            <option value="512">512 px</option>
+            <option value="1024">1024 px</option>
+            <option value="2048" selected>2048 px</option>
+            <option value="4096">4096 px</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <label for="resize-format">Save as</label>
+          <select class="select" id="resize-format">
+            <option value="png" selected>PNG</option>
+            <option value="jpg">JPEG</option>
+            <option value="webp">WebP</option>
+            <option value="tiff">TIFF</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <label for="resize-scope">Pictures</label>
+          <select class="select" id="resize-scope">
+            <option value="queue" selected>Everything picture-like in the queue</option>
+            <option value="choose">Choose files…</option>
+          </select>
+        </div>
+        <div class="modal-actions">
+          <span class="hint" id="resize-hint"></span>
+          <button class="btn primary" id="btn-resize-run">Resize</button>
+        </div>
+        <div id="resize-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= kneeboard builder ================= -->
+  <div class="modal hidden" id="kneeboard-modal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>Kneeboard builder</h2>
+        <button class="btn ghost" id="btn-kneeboard-close">Close</button>
+      </div>
+      <div class="modal-body">
+        <p class="hint">Put the flight plan, the plates, the checklists and the pictures into one PDF, in page order. Text files are typeset; PDFs keep their pages.</p>
+        <div class="settings-row">
+          <label for="kneeboard-title">Title</label>
+          <input class="input" id="kneeboard-title" type="text" value="Flight kneeboard" maxlength="120" />
+        </div>
+        <div class="settings-row">
+          <label for="kneeboard-page">Page size</label>
+          <select class="select" id="kneeboard-page">
+            <option value="a4" selected>A4</option>
+            <option value="letter">Letter</option>
+            <option value="a5">A5</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <label>Pages</label>
+          <div class="kneeboard-items" id="kneeboard-items"></div>
+        </div>
+        <div class="modal-actions left">
+          <button class="btn" id="btn-kneeboard-add">Add files…</button>
+          <button class="btn ghost" id="btn-kneeboard-queue">Use the queue</button>
+        </div>
+        <div class="modal-actions">
+          <span class="hint" id="kneeboard-hint"></span>
+          <button class="btn primary" id="btn-kneeboard-build">Build the PDF</button>
+        </div>
+        <div id="kneeboard-result"></div>
       </div>
     </div>
   </div>
@@ -376,6 +574,8 @@
             <tr><td><b>Ctrl</b>+<b>Enter</b></td><td>Start converting</td></tr>
             <tr><td><b>Esc</b></td><td>Cancel a batch, or close the open panel</td></tr>
             <tr><td><b>Ctrl</b>+<b>↑</b> / <b>Ctrl</b>+<b>↓</b></td><td>Move the focused file up or down the queue</td></tr>
+            <tr><td><b>Ctrl</b>+<b>I</b></td><td>Inspect the focused file</td></tr>
+            <tr><td><b>Ctrl</b>+<b>+</b> / <b>Ctrl</b>+<b>−</b> / <b>Ctrl</b>+<b>0</b></td><td>Zoom in, out, or back to actual size</td></tr>
             <tr><td><b>F1</b></td><td>This sheet</td></tr>
           </tbody>
         </table>

@@ -85,15 +85,18 @@ async function main() {
     return s && s !== '—' ? {
       version: s,
       targetOptions: document.getElementById('target').options.length,
-      pills: document.querySelectorAll('.engine-pills .pill').length,
-      ffmpegOn: !document.querySelector('.engine-pills .pill.off'),
+      pills: document.querySelectorAll('.engine-pills .pill, .pill').length,
+      nav: document.querySelectorAll('.appnav .nav-btn').length,
+      watch: Boolean(document.getElementById('watch-toggle')),
       statusText: document.getElementById('status-text').textContent,
     } : null;
   })()`, 20000, 'renderer boot');
 
   check('renderer boots and fills in the version', true, boot.version);
   check('format dropdown is populated', boot.targetOptions > 30, `${boot.targetOptions} options`);
-  check('engine status pills render', boot.pills >= 4, `${boot.pills} pills`);
+  check('no unexplained engine status dots are left', boot.pills === 0, `${boot.pills} pills`);
+  check('the app has its own menu bar', boot.nav >= 3, `${boot.nav} menus`);
+  check('the watch folder is gone', boot.watch === false);
 
   // --- layout sanity ------------------------------------------------------
   const layout = await win.webContents.executeJavaScript(`(() => {

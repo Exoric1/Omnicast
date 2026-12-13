@@ -19,16 +19,17 @@ The macOS build is not signed, so the first launch needs one extra step: right-c
 on a double-click; this is the normal way to open one you trust.
 
 Installed copies keep themselves current: the app checks for a new release when it
-opens, offers it in a popup, downloads it, and restarts into it. See
+opens, offers it in a popup, downloads it, then restarts into it by itself. See
 [Updates](#updates).
 
 ---
 
 ## What it converts
 
-93 formats across seven families. The real trick is that conversions can **chain**:
-a `.docx` reaches `.pdf` by way of HTML, and a `.csv` reaches `.jpg` by way of a
-typeset PDF page.
+103 formats across eight families. The real trick is that conversions can **chain**:
+a `.docx` reaches `.pdf` by way of HTML, a `.csv` reaches `.jpg` by way of a
+typeset PDF page, and a `.pln` flight plan reaches PDF through an HTML table of its
+waypoints.
 
 | Family | Formats |
 | --- | --- |
@@ -38,7 +39,30 @@ typeset PDF page.
 | **Documents** | pdf, docx, odt, ods, epub, rtf, **mobi, azw, azw3**, **cbz** |
 | **Data** | json, jsonl, csv, tsv, yaml, xml, toml, ini, properties, xlsx |
 | **Map packs** | **mappack** |
+| **Flight simulator** | pln, flt, fxml, cfg, kneeboard, locPak, dds, and the compiled bgl / spb / aig (recognised and refused by name) |
 | **Text** | txt, md, html, srt, vtt, **ass, sbv, lrc, smi** |
+
+### Flight simulator files
+
+MSFS, FSX and Prepar3D users get their own family:
+
+* **`.pln` flight plans** are read by their XML, not their name. A plan becomes a
+  waypoint table (CSV, TSV, JSON), a document (MD, HTML, TXT, PDF) or a new `.pln`
+  with the same route. The coordinates are converted between the sim's
+  `N47° 26' 56.00"` form and decimal degrees.
+* **`.flt` and `.fxml` saved flights** are read as section files; a position in one
+  becomes a one-waypoint flight plan.
+* **`.cfg` files**, `aircraft.cfg` included, are read as sections and written as
+  INI, JSON, XML, YAML, CSV or text. Livery titles and `atc_id` are understood by
+  the sim toolkit.
+* **`.locPak` localisation packs** are JSON, and become CSV, JSON, YAML or text.
+  **`.kneeboard`** indexes are read as JSON or as sections.
+* **`.dds` textures** are decoded by a reader built into the app (DXT1, DXT3,
+  DXT5 and uncompressed 32-bit) and written as PNG, JPEG, WebP or TIFF. Nothing
+  else bundled can open a DDS, which is why this one is hand-written.
+* **`.bgl`, `.spb` and `.aig`** are compiled binaries. They are recognised as such
+  and refused in a sentence that says what they are, rather than appearing as an
+  unknown file.
 
 `.mts`, `.m2t`, `.rmvb`, `.ssa` and `.ndjson` are accepted as the same formats as
 `.m2ts`, `.rm`, `.ass` and `.jsonl`.
@@ -299,18 +323,91 @@ A batch ends with a summary above the rows — converted, skipped, failed, how
 long it took — and, when something failed, a button that opens
 `omnicast-failures.txt` beside the results, listing each file with its reason.
 
-### Folders, presets and the watch folder
+### The window's own menu
 
-* **A folder as a job.** *Folder* in the title bar (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>,
-or dropping a folder onto the window) walks it and queues every file inside.
+The system menu bar is gone. **File**, **Tools** and **View** sit in the app's own
+header, in the same theme as everything else, and carry the actions people use:
+add files, add a folder, choose the output folder, start, clear the queue, quit,
+inspect a file, the three simulator and livery tools, supported formats, keyboard
+shortcuts, zoom in and out, actual size and full screen. **Settings** and **About**
+are buttons beside them.
+
+On macOS the platform menu bar stays, because that is where a Mac user looks for
+those. The two menus drive the same functions.
+
+Shortcuts work either way: <kbd>Ctrl</kbd>+<kbd>O</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>,
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>,
+<kbd>Ctrl</kbd>+<kbd>I</kbd> to inspect the focused file, <kbd>Ctrl</kbd>+<kbd>+</kbd> /
+<kbd>Ctrl</kbd>+<kbd>−</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> to zoom, <kbd>F1</kbd> for the sheet.
+
+### Folders and presets
+
+* **A folder as a job.** *File → Add a folder…* (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>,
+  or dropping a folder onto the window) walks it and queues every file inside.
 * **Presets.** Four are built in — *Smallest video*, *Lossless audio*, *Web image*
   and *Podcast MP3* — and **Save** stores the format and options you have now under
   a name of your own. They are kept between launches in
   `%APPDATA%\Omnicast\settings.json`.
-* **Watch folder.** Choose a folder and a preset, switch it on, and anything
-  dropped in is converted — with a count of what has been handled, which survives
-  a restart. A file is only picked up once it has stopped growing, and results are
-  never converted again by the folder that produced them.
+* **Recent files.** The bar under the header lists the last eight files, newest
+  first, each with the format it was last converted to. One click puts it back in
+  the queue with that format already chosen; a file that has since moved is shown
+  struck through, and *Clear* forgets the list.
+
+### Settings, About and the dependency status
+
+The row of green dots that used to sit at the top of the window is gone. What each
+part is for now appears in **Settings**, in words, each with whether it is working:
+video and sound (ffmpeg), pictures (libvips), PDF pages (Chromium printing) and
+Office documents (LibreOffice, which is found on the machine or not at all). A
+short line above them says whether anything is missing.
+
+When something really is missing, one warning appears above the queue naming the
+feature that goes with it — pictures, say, or Office documents — and a link to
+Settings. When everything works, the main screen shows no status marks at all.
+
+**About** carries the version, the format and engine counts, links to this file,
+and the same plain-language summary, plus a **Check for updates** button.
+
+### The five tools
+
+These are for the work around converting, and each one is finished — no button
+that only looks ready.
+
+1. **File inspector** (*Tools → Inspect a file…*, or the `i` on any row). It says
+   what a file really is: the format and whether that was found from its bytes or
+   its name, the size and date, the pixels of a texture (and its mip levels), the
+   route of a flight plan, the first bytes, a preview of the text inside, and every
+   format it can become — with the engine chain that gets there. For a `.bgl` it
+   says why it cannot.
+2. **Sim toolkit** (*Tools → Sim toolkit…*). Point it at a Community folder, an
+   aircraft package or a flight-plan folder. It counts what is inside by type, reads
+   the livery titles out of every `aircraft.cfg`, and lists plans, saved flights,
+   textures and kneeboards. Three buttons then queue the plans, queue the textures
+   to become PNG, or queue everything convertible.
+3. **Livery resizer** (*Tools → Livery resizer…*). Resize the queue's pictures, or
+   files you choose, to 512, 1024, 2048 or 4096 on the long side, keeping the shape.
+   DDS is read directly. A new file is written beside the original (`livery_2048.png`);
+   nothing is overwritten.
+4. **Kneeboard builder** (*Tools → Kneeboard builder…*). Put a flight plan, plates,
+   checklists, pictures and whole PDFs into one PDF in page order. Text is typeset,
+   PDFs keep their pages, pictures are fitted to A4, Letter or A5, and a cover page
+   names the kneeboard.
+5. **Recent files bar** (above). The fastest way back to the last thing you were
+   working on, with the format you used for it.
+
+### Text files: encoding and line endings
+
+Any conversion that writes characters — txt, md, html, csv, tsv, json, xml, yaml,
+ini, cfg, pln, flt, locpak and the subtitle formats — offers two extra choices:
+
+* **Save text as**: UTF-8, UTF-8 with BOM, UTF-16 LE, UTF-16 BE, Windows-1252 or
+  Latin-1. Input is read correctly whatever it was saved as, including UTF-16 with
+  no BOM.
+* **Line endings**: Unix (LF), Windows (CRLF) or Classic Mac (CR).
+
+A file can also be rewritten as itself (`CSV (re-encode)`), which is how an
+encoding-only change is made. The same two defaults are in **Settings → Text
+files**, so they apply to every conversion without touching the panel each time.
 
 ### Quality controls
 
@@ -345,60 +442,49 @@ of 125% and 150%: the queue rows, toolbar and side panels re-flow at narrower
 widths instead of clipping, and a short window hides the drop zone's prose rather
 than its buttons.
 
-Shortcuts: <kbd>Ctrl</kbd>+<kbd>O</kbd> add files, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>
-add a folder, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> choose the output folder,
-<kbd>Ctrl</kbd>+<kbd>Enter</kbd> convert, <kbd>Esc</kbd> cancel, <kbd>F1</kbd> the
-shortcut sheet. The same list is in **Help → Keyboard Shortcuts**.
+The shortcut list is also in **Tools → Keyboard shortcuts** on Windows, and in
+**Help** on macOS.
 
 ---
 
 ## Updates
 
-An installed copy updates itself. When Omnicast opens it asks the update source
+An installed copy updates itself. When Omnicast opens it asks its update source
 whether there is a newer release; if there is, a popup names the version, shows
 the release notes and offers **Download update**. Nothing is downloaded until you
 say so, and nothing is ever uploaded.
 
 ### Where updates come from
 
-The app needs exactly one thing to update itself: the address of a folder of
-files on the web. The release files — `latest.yml` and the installer — are served
-as plain static files from it. Anything that can serve a folder over HTTPS will
-do: a bucket, Pages, or a directory on any web host. No server-side API is
-involved.
+The app needs exactly one thing to update itself: the address of a folder of files
+on the web. The release files — `latest.yml` and the installer — are served as plain
+static files from it. No server-side API is involved.
 
-The address is a **setting, not a build detail**. It comes from `build.publish` in
-`package.json`, is written into the build's `resources/app-update.yml`, and an
-installed copy can be pointed somewhere else from inside the app (Help → **Update
-Source…**). Changing it takes effect immediately and never needs a reinstall.
+The address is **compiled into the build** and is not a setting. There is no field,
+button, saved file or command-line flag for it in the app, and nothing in the window
+— not the About box, not a log line, not an error message — ever names it. It comes
+from `build.publish` in `package.json` and reaches the running app through the
+build's own `resources/app-update.yml`. That file is the one place to change it, and
+a build made from this repository updates itself with nothing to configure.
 
-The address this project ships with is its own release folder:
+The only override is `OMNICAST_UPDATE_FEED`, which exists for the release tests to
+point a build at a local server. It is never set on a user's machine.
 
-```
-https://github.com/Exoric1/Omnicast/releases/latest/download/
-```
+Once the download finishes — and its checksum matches the one the release published
+— **it installs by itself**. There is no restart question: Omnicast closes, runs the
+installer silently, and comes back on the new version. If a batch is running, the
+install waits for it to finish, so the queue is never lost. The top bar carries a
+small pill while an update is offered or downloading, so a dismissed popup can
+always be found again.
 
-GitHub serves the files attached to the newest release there, which is exactly the
-shape the updater wants: on Windows it reads `latest.yml`, on macOS `latest-mac.yml`,
-compares the version, and downloads the file named in it. Nothing else has to be
-hosted, and a build made from this repository updates itself with nothing to
-configure - the address is written into the build, so there is no link to paste.
+A restart is fast because nothing slow happens before the window: the window opens
+first, and the settings file, the dependency check and the update check all arrive
+after the first paint. Only one window ever opens; a second launch focuses the one
+that is already there.
 
-The app always shows the address in force: Help → **Update Source…** lists it, and
-a check reports which source answered. The diagnostics still warn if a source is
-missing or unusable — see [Diagnostics](#diagnostics).
-
-Once the download finishes — and its checksum matches the one the feed published —
-the button becomes **Restart and install**. Clicking it closes Omnicast, runs the
-installer silently, and reopens the app on the new version. *Not now* leaves the
-download in place: it installs on the next normal quit anyway, so the update is
-never lost, just deferred. The top bar carries a small pill while an update is
-offered or waiting, so a dismissed popup can always be found again.
-
-Two things it will not do: it will not restart out from under a running
-conversion (the button says so and refuses), and it will not report a failure you
-never asked for — a background check that fails stays quiet, while a download you
-started that fails says why.
+Two things it will not do: it will not restart out from under a running conversion,
+and it will not report a failure you never asked for — a background check that fails
+stays quiet, while a download you started that fails says why.
 
 ### On macOS
 
@@ -408,8 +494,7 @@ automatic update only to a signed app**, and these builds are not signed. Instea
 pretending a silent install will work, the **Download update** button fetches the new
 `Omnicast-<version>-mac-<arch>.dmg` into your Downloads folder, and **Open the
 installer** opens it. Drag Omnicast into Applications and choose Replace. That is the
-whole update, and the running version is always in **Help → About Omnicast** and
-beside the title.
+whole update, and the running version is always in **About** and beside the title.
 
 Silent, restart-into-it updates on macOS need an Apple Developer ID. Sign the app,
 notarize it, and give the build `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`,
@@ -417,9 +502,9 @@ notarize it, and give the build `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`,
 which is how an unsigned build is asked for; remove that one line when there is a
 certificate. No certificate, key or password belongs in this repository.
 
-Help → **Check for Updates…** runs the same check on demand and reports the
+**Settings → Check for updates** runs the same check on demand and reports the
 answer in a dialog, including when the app is running from source and so has no
-feed at all.
+source at all.
 
 ### Publishing a release
 
@@ -557,7 +642,7 @@ npm run layout         # does the document still look like the document?
 npx electron scripts/layout.js   # the same, with PDFs through Chromium
 npm run check:electron # native modules + Chromium printing under Electron
 npm run check:ui       # drives the real window end to end
-npm run check:features # batches, presets, watch folder, cancel, 200 files
+npm run check:features # batches, presets, sim files, the tools, cancel, 200 files
 npm run check:update   # the in-app updater, against a local feed
 npm run check:scale    # the window at 100%, 125% and 150% display scaling
 npm run check          # smoke, electron, ui, features and update
@@ -609,23 +694,18 @@ performs a real conversion, because the failures worth catching (a native module
 built for the wrong runtime, a binary left inside the asar archive) are invisible
 to a version check.
 
-- **In the app:** Help → **Run Diagnostics…**
+- **In the app:** Settings → **Run diagnostics**
 - **From a shell:** `Omnicast.exe --doctor` prints a report and exits non-zero on failure.
   `--doctor-out=<path>` writes the JSON report somewhere specific.
 
 One of the checks covers the update channel, because a packaged build that shipped
-without its `app-update.yml` — or with no update source at all — looks perfectly
+without its `app-update.yml` — or with no source compiled in — looks perfectly
 healthy while being quietly unable to update itself. That is exactly the kind of
-failure a version check cannot see, so the diagnostics surface it rather than
-reporting a feed that is not one.
+failure a version check cannot see.
 
-Having *no* source is a **warning**, not a failure: nothing is broken, because the
-source is a setting inside the app, so an install can be pointed at a release
-folder at any time without a rebuild. A build with a source reads `PASS` and names
-the address in force along with where it came from — the address built into the
-app, the address set in the app, the environment, or the build. A source that *is*
-set but unusable, or an `app-update.yml` missing from the package, is a hard
-failure.
+Having *no* source is a **warning**, not a failure, and the report never prints the
+address: it says whether a source exists, not what it is. A source that *is* set but
+unusable, or an `app-update.yml` missing from the package, is a hard failure.
 
 ---
 

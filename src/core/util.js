@@ -60,6 +60,132 @@ function writeText(p, s) {
   return fsp.writeFile(p, s, 'utf8');
 }
 
+// ---------------------------------------------------------------------------
+// text encodings and line endings
+// ---------------------------------------------------------------------------
+
+/**
+ * The encodings a text conversion can write.
+ *
+ * Windows-1252 and Latin-1 are single-byte, so they are built by hand: Node's
+ * own 'latin1' is ISO-8859-1, which differs from Windows-1252 in the 0x80-0x9F
+ * range where the quotes, dashes and the euro sign live. Simulator config files
+ * are full of those characters.
+ */
+const ENCODINGS = [
+  { id: 'utf8', label: 'UTF-8' },
+  { id: 'utf8bom', label: 'UTF-8 with BOM' },
+  { id: 'utf16le', label: 'UTF-16 LE' },
+  { id: 'utf16be', label: 'UTF-16 BE' },
+  { id: 'cp1252', label: 'Windows-1252' },
+  { id: 'latin1', label: 'Latin-1 (ISO-8859-1)' },
+];
+
+const CP1252_HIGH = {
+  0x80: '\u20ac', 0x82: '\u201a', 0x83: '\u0192', 0x84: '\u201e', 0x85: '\u2026',
+  0x86: '\u2020', 0x87: '\u2021', 0x88: '\u02c6', 0x89: '\u2030', 0x8a: '\u0160',
+  0x8b: '\u2039', 0x8c: '\u0152', 0x8e: '\u017d', 0x91: '\u2018', 0x92: '\u2019',
+  0x93: '\u201c', 0x94: '\u201d', 0x95: '\u2022', 0x96: '\u2013', 0x97: '\u2014',
+  0x98: '\u02dc', 0x99: '\u2122', 0x9a: '\u0161', 0x9b: '\u203a', 0x9c: '\u0153',
+  0x9e: '\u017e', 0x9f: '\u0178',
+};
+const CP1252_REVERSE = Object.fromEntries(Object.entries(CP1252_HIGH).map(([b, ch]) => [ch, Number(b)]));
+
+/** Read a file of unknown encoding as a string. BOM first, then a null-byte guess. */
+function decodeText(buf) {
+  const b = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
+  if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) {
+    return b.subarray(3).toString('utf8');
+  }
+  if (b.length >= 2 && b[0] === 0xff && b[1] === 0xfe) return b.subarray(2).toString('utf16le');
+  if (b.length >= 2 && b[0] === 0xfe && b[1] === 0xff) return swapBytes(b.subarray(2)).toString('utf16le');
+
+  // UTF-16 without a BOM: ASCII text leaves a zero byte in every other
+  // position, and which position says which endianness it is.
+  const sample = b.subarray(0, Math.min(b.length, 4096));
+  let zerosOdd = 0;
+  let zerosEven = 0;
+  for (let i = 0; i < sample.length; i += 1) {
+    if (sample[i] === 0) {
+      if (i % 2 === 0) zerosEven += 1;
+      else zerosOdd += 1;
+    }
+  }
+  const half = sample.length / 2;
+  if (zerosOdd > half * 0.3 && zerosOdd > zerosEven * 4) return sample.toString('utf16le');
+  if (zerosEven > half * 0.3 && zerosEven > zerosOdd * 4) return swapBytes(sample).toString('utf16le');
+
+  return b.toString('utf8');
+}
+
+function swapBytes(buf) {
+  const out = Buffer.from(buf);
+  for (let i = 0; i + 1 < out.length; i += 2) {
+    const t = out[i];
+    out[i] = out[i + 1];
+    out[i + 1] = t;
+  }
+  return out;
+}
+
+/** Read a text file, whatever encoding it was saved in. */
+async function readTextFile(p) {
+  return decodeText(await fsp.readFile(p));
+}
+
+function decodeCp1252(buf) {
+  let out = '';
+  for (const byte of buf) out += CP1252_HIGH[byte] || String.fromCharCode(byte);
+  return out;
+}
+
+/** Turn a string into bytes in the requested encoding. */
+function encodeText(str, encoding = 'utf8') {
+  const s = String(str ?? '');
+  switch (encoding) {
+    case 'utf8bom':
+      return Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(s, 'utf8')]);
+    case 'utf16le':
+      return Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(s, 'utf16le')]);
+    case 'utf16be':
+      return Buffer.concat([Buffer.from([0xfe, 0xff]), swapBytes(Buffer.from(s, 'utf16le'))]);
+    case 'cp1252': {
+      const bytes = Buffer.alloc(s.length);
+      let i = 0;
+      for (const ch of s) {
+        const code = ch.codePointAt(0);
+        if (code < 0x80 || (code >= 0xa0 && code <= 0xff)) bytes[i] = code;
+        else if (CP1252_REVERSE[ch]) bytes[i] = CP1252_REVERSE[ch];
+        else bytes[i] = 0x3f; // '?' for anything the code page cannot hold
+        i += 1;
+      }
+      return bytes.subarray(0, i);
+    }
+    case 'latin1':
+      return Buffer.from(s.replace(/[\u0100-\uffff]/g, '?'), 'latin1');
+    default:
+      return Buffer.from(s, 'utf8');
+  }
+}
+
+/** One line ending for the whole file. */
+function applyEol(text, eol = 'lf') {
+  const unified = String(text).replace(/\r\n?/g, '\n');
+  if (eol === 'crlf') return unified.replace(/\n/g, '\r\n');
+  if (eol === 'cr') return unified.replace(/\n/g, '\r');
+  return unified;
+}
+
+/**
+ * Write a text file with the encoding and line endings the options ask for.
+ * Everything defaults to UTF-8 / LF, so a caller that ignores this is unchanged.
+ */
+async function writeTextEncoded(p, str, opts = {}) {
+  const body = applyEol(str, opts.lineEnding || 'lf');
+  await fsp.writeFile(p, encodeText(body, opts.encoding || 'utf8'));
+  return p;
+}
+
 async function statOf(p) {
   try {
     const s = await fsp.stat(p);
@@ -162,6 +288,13 @@ module.exports = {
   exists,
   readText,
   writeText,
+  ENCODINGS,
+  decodeText,
+  decodeCp1252,
+  readTextFile,
+  encodeText,
+  applyEol,
+  writeTextEncoded,
   statOf,
   runProcess,
   parseTimestamp,

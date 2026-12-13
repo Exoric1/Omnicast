@@ -10,14 +10,14 @@ const { resolveDiscPath } = require('../core/disc');
 const { allTargets, catalog } = require('../core/formats');
 const { ENGINE_INFO } = require('../core/engines');
 const { resolveBins } = require('../core/bins');
-const { cleanupTemp } = require('../core/util');
+const { cleanupTemp, ENCODINGS } = require('../core/util');
 const { runBatch, writeFailureLog } = require('../core/batch');
 const presets = require('../core/presets');
 const settingsStore = require('../core/settings');
 const folder = require('../core/folder');
+const tools = require('./tools');
 const { renderHtmlToPdf } = require('./printer');
 const { runDoctor, formatReport } = require('./doctor');
-const { Watcher } = require('./watcher');
 const cli = require('./cli');
 const updater = require('./update');
 
@@ -25,10 +25,10 @@ const updater = require('./update');
 let mainWindow = null;
 /** The AbortController of the batch in flight, if any. */
 let activeBatch = null;
-/** Cached settings; the window and the watcher both read them. */
+/** Cached settings; the window reads them and changes them. */
 let settings = settingsStore.defaults();
 let settingsPath = '';
-const watcher = new Watcher();
+let settingsLoaded = false;
 
 // Windows uses this to group taskbar entries and show notifications properly.
 app.setAppUserModelId('com.omnicast.app');
@@ -37,7 +37,23 @@ app.setAppUserModelId('com.omnicast.app');
 // window
 // ---------------------------------------------------------------------------
 
+/**
+ * Open the window.
+ *
+ * Nothing slow happens before this: the settings file, the update check and the
+ * dependency probes all run after the window is up. That is what makes a restart
+ * after an update feel instant instead of showing a blank frame.
+ */
 function createWindow() {
+  // One window, always. A second-instance launch focuses this one, and macOS
+  // "activate" does not build another while one is alive.
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    return mainWindow;
+  }
+
   mainWindow = new BrowserWindow({
     width: 1180,
     height: 780,
@@ -46,7 +62,7 @@ function createWindow() {
     show: false,
     backgroundColor: '#0b0f17',
     title: 'Omnicast',
-    autoHideMenuBar: false,
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -57,11 +73,9 @@ function createWindow() {
   });
 
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
-  mainWindow.once('ready-to-show', () => mainWindow.show());
-
-  // The updater pushes its state at the window; `init` also tells it what
-  // version is running and which feed is actually configured.
-  updater.init(mainWindow).then(() => updater.scheduleAutoCheck()).catch(() => {});
+  mainWindow.once('ready-to-show', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
+  });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
@@ -72,6 +86,23 @@ function createWindow() {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
+  return mainWindow;
+}
+
+/**
+ * Everything after the first paint: saved settings, recent files, the update
+ * check. Each one pushes its result at the window when it arrives.
+ */
+function startBackgroundWork() {
+  loadSettings()
+    .then(() => broadcastSettings())
+    .catch(() => {});
+
+  const win = mainWindow;
+  updater
+    .init(win)
+    .then(() => updater.scheduleAutoCheck())
+    .catch(() => {});
 }
 
 // ---------------------------------------------------------------------------
@@ -85,8 +116,8 @@ async function loadSettings() {
   settingsPath = app.getPath('userData');
   const loaded = await settingsStore.load(settingsPath);
   settings = loaded.data;
+  settingsLoaded = true;
   if (loaded.problem) {
-    // Say it once, in the window that is about to open.
     setTimeout(() => mainWindow?.webContents.send('settings:problem', loaded.problem), 1500);
   }
   return settings;
@@ -97,9 +128,84 @@ async function saveSettings(patch) {
   return settings;
 }
 
-/** Push a setting change to every open window. */
+/** Push a setting change to every open window, with the presets merged. */
 function broadcastSettings() {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('settings:state', settings);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('settings:state', { ...settings, presets: presets.list(settings.presets) });
+  }
+}
+
+/** Remember a file in the "recent" bar, newest first. */
+async function touchRecent(items) {
+  const entries = (items || [])
+    .filter((i) => i && i.path && !i.isFolder)
+    .map((i) => ({ path: i.path, name: i.name, format: i.format || null, target: i.target || '' }));
+  if (!entries.length) return;
+  const merged = tools.mergeRecent(settings.recent, entries);
+  await saveSettings({ recent: merged }).catch(() => {});
+  broadcastSettings();
+}
+
+/**
+ * What each bundled component is for, in words, and whether it works.
+ *
+ * This is the honest replacement for a row of coloured dots: the user can see
+ * what lost the ability to convert what, and only a real failure is a warning.
+ */
+async function dependencyStatus() {
+  const bins = resolveBins();
+
+  const check = (name) => {
+    try {
+      require(name);
+      return { ok: true, detail: null };
+    } catch (err) {
+      return { ok: false, detail: `This build is missing part of it (${err.message}).` };
+    }
+  };
+
+  const images = check('sharp');
+  const office = check('docx');
+  const spreadsheets = check('exceljs');
+  const pdf = check('pdf-lib');
+
+  return [
+    {
+      id: 'ffmpeg',
+      label: 'Audio and video',
+      purpose: 'Converts and trims video and audio, pulls frames out of a clip, and writes MP4, MKV, MP3, WAV and the rest.',
+      ok: Boolean(bins.ffmpeg),
+      detail: bins.ffmpeg ? 'Ready.' : bins.ffmpegError || 'The FFmpeg binary is missing, so audio and video cannot be converted.',
+    },
+    {
+      id: 'images',
+      label: 'Pictures',
+      purpose: 'Resizes and converts PNG, JPEG, WebP, AVIF, TIFF, BMP and TGA.',
+      ok: images.ok,
+      detail: images.ok ? 'Ready.' : images.detail,
+    },
+    {
+      id: 'dds',
+      label: 'Simulator textures',
+      purpose: 'Reads DDS liveries and textures so they can be exported as PNG or JPEG.',
+      ok: true,
+      detail: 'Ready. This reader is built into Omnicast.',
+    },
+    {
+      id: 'pdf',
+      label: 'PDF pages',
+      purpose: 'Assembles images, text and databases into PDF, reads a PDF back as text or pictures, and builds kneeboards.',
+      ok: pdf.ok,
+      detail: pdf.ok ? 'Ready.' : pdf.detail,
+    },
+    {
+      id: 'office',
+      label: 'Office documents and books',
+      purpose: 'Reads Word, Excel, EPUB, RTF and OpenDocument files, and writes Word, EPUB and OpenDocument.',
+      ok: office.ok && spreadsheets.ok,
+      detail: office.ok && spreadsheets.ok ? 'Ready.' : office.detail || spreadsheets.detail,
+    },
+  ];
 }
 
 function registerIpc() {
@@ -112,11 +218,11 @@ function registerIpc() {
       node: process.versions.node,
       platform: process.platform,
       ffmpeg: Boolean(bins.ffmpeg),
-      ffprobe: Boolean(bins.ffprobe),
       ffmpegError: bins.ffmpegError || null,
       formats: allTargets(),
       catalog: catalog(),
       engineInfo: ENGINE_INFO,
+      encodings: ENCODINGS,
       homeDir: app.getPath('desktop'),
       downloadsDir: app.getPath('downloads'),
       picturesDir: app.getPath('pictures'),
@@ -126,7 +232,26 @@ function registerIpc() {
     };
   });
 
-  ipcMain.handle('files:add', (_e, paths) => {
+  ipcMain.handle('app:deps', () => dependencyStatus());
+
+  // --- window chrome the in-app header drives ------------------------------
+  ipcMain.handle('app:zoom', (_e, action) => {
+    const win = BrowserWindow.getFocusedWindow() || mainWindow;
+    if (!win || win.isDestroyed()) return 0;
+    const wc = win.webContents;
+    if (action === 'in') wc.setZoomLevel(Math.min(4, wc.getZoomLevel() + 0.5));
+    else if (action === 'out') wc.setZoomLevel(Math.max(-3, wc.getZoomLevel() - 0.5));
+    else if (action === 'reset') wc.setZoomLevel(0);
+    else if (action === 'fullscreen') win.setFullScreen(!win.isFullScreen());
+    return wc.getZoomLevel();
+  });
+
+  ipcMain.handle('app:quit', () => {
+    app.quit();
+    return true;
+  });
+
+  ipcMain.handle('files:add', async (_e, paths) => {
     const list = Array.isArray(paths) ? paths : [paths];
     const out = [];
     for (const raw of list) {
@@ -135,8 +260,6 @@ function registerIpc() {
       // the queue holds a real file instead of an unreadable directory.
       const discClip = resolveDiscPath(raw);
       if (!discClip) {
-        // Any other folder is added as a folder, and the renderer turns it into
-        // its files — the folder itself is never a conversion job.
         try {
           const st = fsp.statSync(raw);
           if (st.isDirectory()) {
@@ -154,6 +277,7 @@ function registerIpc() {
         out.push({ path: p, name: path.basename(p), error: err.message, targets: [] });
       }
     }
+    await touchRecent(out);
     return out;
   });
 
@@ -164,7 +288,9 @@ function registerIpc() {
       buttonLabel: 'Add',
     });
     if (res.canceled) return [];
-    return res.filePaths.map((p) => inspect(p));
+    const items = res.filePaths.map((p) => inspect(p));
+    await touchRecent(items);
+    return items;
   });
 
   ipcMain.handle('dialog:folder', async (_e, defaultPath) => {
@@ -189,8 +315,8 @@ function registerIpc() {
   ipcMain.handle('convert:start', async (event, payload) => {
     const controller = new AbortController();
     activeBatch = controller;
-    // An update must not replace the app mid-batch; the updater refuses to
-    // install while this is set.
+    // An update must not replace the app mid-batch; the updater waits for this
+    // to clear before it installs.
     updater.setConversionBusy(true);
 
     const live = () => !event.sender.isDestroyed();
@@ -278,7 +404,7 @@ function registerIpc() {
 
   ipcMain.handle('app:tempDir', () => os.tmpdir());
 
-  // --- presets, settings, folders, the watch folder -------------------------
+  // --- presets, settings, folders ------------------------------------------
   ipcMain.handle('presets:list', () => presets.list(settings.presets));
 
   ipcMain.handle('presets:save', async (_e, data) => {
@@ -307,13 +433,15 @@ function registerIpc() {
   ipcMain.handle('settings:get', () => ({
     ...settings,
     presets: presets.list(settings.presets),
-    watchStatus: watcher.status(),
+    settingsLoaded,
   }));
 
   ipcMain.handle('settings:set', async (_e, patch) => {
     const next = {};
     if (patch && Number.isFinite(Number(patch.concurrency))) next.concurrency = Number(patch.concurrency);
     if (patch && typeof patch.lastOutputDir === 'string') next.lastOutputDir = patch.lastOutputDir;
+    if (patch && typeof patch.textEncoding === 'string') next.textEncoding = patch.textEncoding;
+    if (patch && typeof patch.lineEnding === 'string') next.lineEnding = patch.lineEnding;
     if (Object.keys(next).length) await saveSettings(next);
     return { ...settings, presets: presets.list(settings.presets) };
   });
@@ -351,20 +479,66 @@ function registerIpc() {
     }
   });
 
-  // --- watch folder ---------------------------------------------------------
-  ipcMain.handle('watch:start', async (_e, config) => {
-    const result = await armWatcher(config?.dir, config?.presetId);
-    return result;
+  // --- tools ---------------------------------------------------------------
+  ipcMain.handle('tools:inspect', async (_e, p) => {
+    try {
+      return { ok: true, info: await tools.inspectFile(String(p || '')) };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
   });
 
-  ipcMain.handle('watch:stop', async () => {
-    const status = watcher.stop();
-    await saveSettings({ watch: { ...settings.watch, enabled: false } });
+  ipcMain.handle('tools:scanSim', async (_e, dir) => {
+    try {
+      return await tools.scanSimFolder(String(dir || ''));
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('tools:resize', async (_e, payload) => {
+    try {
+      return await tools.resizeImages(payload || {});
+    } catch (err) {
+      return { ok: false, error: err.message, done: [], failed: [] };
+    }
+  });
+
+  ipcMain.handle('tools:kneeboard', async (_e, payload) => {
+    try {
+      return await tools.buildKneeboard(payload || {});
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('tools:pickSave', async (_e, options) => {
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: options?.title || 'Save as',
+      defaultPath: options?.defaultPath || app.getPath('documents'),
+      filters: options?.filters || [{ name: 'PDF', extensions: ['pdf'] }],
+      buttonLabel: 'Save',
+    });
+    return res.canceled ? null : res.filePath;
+  });
+
+  ipcMain.handle('recent:list', () =>
+    (settings.recent || []).map((entry) => ({ ...entry, missing: !tools.existsNow(entry.path) }))
+  );
+
+  ipcMain.handle('recent:remember', async (_e, entry) => {
+    if (!entry || !entry.path) return false;
+    const merged = tools.mergeRecent(settings.recent, [entry]);
+    await saveSettings({ recent: merged }).catch(() => {});
     broadcastSettings();
-    return { ok: true, status };
+    return true;
   });
 
-  ipcMain.handle('watch:state', () => watcher.status());
+  ipcMain.handle('recent:clear', async () => {
+    await saveSettings({ recent: [] });
+    broadcastSettings();
+    return true;
+  });
 
   // --- updates -------------------------------------------------------------
   ipcMain.handle('update:state', () => updater.getState());
@@ -378,102 +552,65 @@ function registerIpc() {
     return res;
   });
   ipcMain.handle('update:log', () => updater.getLog());
-  ipcMain.handle('update:setFeed', (_e, url) => updater.setFeed(url));
-}
-
-/**
- * Start (or restart) the watch folder.
- *
- * Used by the panel and, on launch, by whatever was saved — so switching the
- * watch on is a decision that survives closing the app.
- */
-async function armWatcher(dir, presetId) {
-  const list = presets.list(settings.presets);
-  const chosen = presets.find(list, presetId) || null;
-  if (!dir) return { ok: false, error: 'Choose a folder to watch first.', status: watcher.status() };
-  if (!chosen) return { ok: false, error: 'Choose a preset for the watched folder.', status: watcher.status() };
-
-  watcher.onEvent = (event) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('watch:event', event);
-  };
-  // The count is written after a pause, not on every file.
-  let pending = null;
-  watcher.onHandled = (count) => {
-    clearTimeout(pending);
-    pending = setTimeout(() => {
-      saveSettings({ watch: { dir: watcher.dir, presetId: chosen.id, enabled: true, handled: count } }).catch(() => {});
-    }, 600);
-  };
-
-  const status = watcher.start({ dir, preset: chosen, handled: settings.watch?.handled || 0 });
-  if (!status.watching) {
-    await saveSettings({ watch: { ...settings.watch, enabled: false } }).catch(() => {});
-    return { ok: false, error: status.error || 'That folder could not be watched.', status };
-  }
-  await saveSettings({ watch: { dir: watcher.dir, presetId: chosen.id, enabled: true, handled: watcher.handled } });
-  broadcastSettings();
-  return { ok: true, status };
 }
 
 // ---------------------------------------------------------------------------
 // menu
 // ---------------------------------------------------------------------------
 
+/**
+ * On macOS the menu bar belongs to the system, so the platform menus stay.
+ * Everywhere else the very same actions live in the app's own header, and the
+ * default File/Edit/View/Help bar — which looked nothing like the app — is gone.
+ */
 function buildMenu() {
-  const isMac = process.platform === 'darwin';
-  const send = (action) => mainWindow?.webContents.send('menu:action', action);
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null);
+    return;
+  }
 
+  const send = (action) => mainWindow?.webContents.send('menu:action', action);
   const template = [
-    ...(isMac ? [{ role: 'appMenu' }] : []),
+    { role: 'appMenu' },
     {
       label: 'File',
       submenu: [
-        { label: 'Add Files...', accelerator: 'CmdOrCtrl+O', click: () => send('add-files') },
-        { label: 'Add Folder...', accelerator: 'CmdOrCtrl+Shift+F', click: () => send('add-folder') },
-        { label: 'Choose Output Folder...', accelerator: 'CmdOrCtrl+Shift+O', click: () => send('choose-output') },
+        { label: 'Add Files…', accelerator: 'Cmd+O', click: () => send('add-files') },
+        { label: 'Add Folder…', accelerator: 'Cmd+Shift+F', click: () => send('add-folder') },
+        { label: 'Choose Output Folder…', accelerator: 'Cmd+Shift+O', click: () => send('choose-output') },
         { type: 'separator' },
-        { label: 'Start Conversion', accelerator: 'CmdOrCtrl+Enter', click: () => send('start') },
+        { label: 'Start Conversion', accelerator: 'Cmd+Enter', click: () => send('start') },
         { label: 'Cancel', accelerator: 'Escape', click: () => send('cancel') },
         { type: 'separator' },
-        isMac ? { role: 'close' } : { role: 'quit' },
+        { role: 'close' },
       ],
     },
     { role: 'editMenu' },
     {
       label: 'View',
       submenu: [
-        { role: 'reload' },
-        { role: 'toggleDevTools' },
-        { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },
         { role: 'zoomOut' },
         { type: 'separator' },
         { role: 'togglefullscreen' },
+        { type: 'separator' },
+        { role: 'reload' },
+        { role: 'toggleDevTools' },
       ],
     },
     {
       label: 'Help',
       submenu: [
-        {
-          label: 'Supported Formats',
-          click: () => send('formats'),
-        },
+        { label: 'Supported Formats', click: () => send('formats') },
         { label: 'Keyboard Shortcuts', accelerator: 'F1', click: () => send('shortcuts') },
-        { label: 'Run Diagnostics…', click: () => runDiagnostics() },
+        { label: 'Inspect a File…', click: () => send('inspect') },
+        { label: 'Settings…', accelerator: 'Cmd+,', click: () => send('settings') },
         { type: 'separator' },
-        { label: 'Check for Updates…', click: () => checkForUpdates() },
-        { label: 'Update Source…', click: () => openUpdateSource() },
-        { type: 'separator' },
-        { label: 'About Omnicast', click: () => showAbout() },
-        {
-          label: 'Powered by FFmpeg, sharp, Potrace and Chromium',
-          enabled: false,
-        },
+        { label: 'About Omnicast', click: () => send('about') },
       ],
     },
   ];
-
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
@@ -482,57 +619,10 @@ function buildMenu() {
 // ---------------------------------------------------------------------------
 
 /**
- * Help → Check for Updates.
- *
- * Asks the updater, then says the result in a native dialog - the popup lives
- * in the window and the user may have it hidden behind something, so the menu
- * answers where the menu was clicked. `update-available` opens the real popup.
- */
-/**
- * Tell the window to open the update prompt with the source editor showing.
- * The prompt lives in the window, so bring that forward first.
- */
-function openUpdateSource() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
-  mainWindow.webContents.send('menu:action', 'update-source');
-}
-
-/**
- * Help → About Omnicast.
- *
- * The version beside the title is small, so this is the place to look after an
- * update: it names the version that is running now, not the one that was
- * downloaded.
- */
-function showAbout() {
-  const state = updater.getState();
-  dialog.showMessageBox(mainWindow, {
-    type: 'info',
-    title: 'About Omnicast',
-    message: `Omnicast ${app.getVersion()}`,
-    detail:
-      'Convert any file to any other file type — offline, on your desktop.\n\n' +
-      `Update source: ${state.feed || 'none'}${
-        state.feedSource ? ` (from the ${updater.sourceLabel(state.feedSource)})` : ''
-      }` +
-      (process.platform === 'darwin'
-        ? '\n\nmacOS: this build is not signed. To open it the first time, right-click ' +
-          'Omnicast in Applications and choose Open. Updates download a disk image — ' +
-          'drag Omnicast into Applications and choose Replace to finish.'
-        : ''),
-    buttons: ['Close'],
-    noLink: true,
-  });
-}
-
-/**
  * macOS: open the downloaded disk image and say what is left to do.
  *
- * The app cannot replace itself here - macOS applies an automatic update only to
- * a signed app - so the window asks before opening anything, rather than quietly
+ * The app cannot replace itself here — macOS applies an automatic update only to
+ * a signed app — so the window asks before opening anything, rather than quietly
  * mounting a disk image over whatever the user was doing.
  */
 async function openDownloadedUpdate(res) {
@@ -554,45 +644,9 @@ async function openDownloadedUpdate(res) {
   if (err) shell.showItemInFolder(res.path);
 }
 
+/** Ask now, and say the answer where the question was asked. */
 async function checkForUpdates() {
-  const before = updater.getState();
-  if (!before.supported) {
-    await dialog.showMessageBox(mainWindow, {
-      type: 'info',
-      title: 'Check for Updates',
-      message: 'Updates are unavailable in this build.',
-      detail:
-        'This copy is running from source rather than from an installed build, so it has no update feed.\n\n' +
-        'Installed builds read their update source from resources/app-update.yml, or from the address set inside the app.',
-      buttons: ['Close'],
-      noLink: true,
-    });
-    return;
-  }
-
   const state = await updater.checkForUpdates({ trigger: 'manual' });
-
-  // No usable source: say so plainly and offer to set one, rather than
-  // reporting a vague failure against an address that was never going to
-  // answer. A shipped build always has one, so this is the fallback.
-  if (state.status === 'unconfigured') {
-    const { response } = await dialog.showMessageBox(mainWindow, {
-      type: 'info',
-      title: 'Check for Updates',
-      message: 'No update source is set.',
-      detail:
-        'Omnicast updates itself from a plain folder of files on the web: the release files ' +
-        'latest.yml and the installer. Point it at that folder and it will start checking it.\n\n' +
-        'The address can be changed at any time — nothing has to be reinstalled.',
-      buttons: ['Set the update source…', 'Close'],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true,
-    });
-    if (response === 0) openUpdateSource();
-    return;
-  }
-
   if (state.status === 'available') {
     // The renderer shows the download prompt; make sure the window is visible.
     if (mainWindow) {
@@ -602,7 +656,6 @@ async function checkForUpdates() {
     }
     return;
   }
-
   const ok = state.status === 'current';
   await dialog.showMessageBox(mainWindow, {
     type: ok ? 'info' : 'warning',
@@ -612,11 +665,9 @@ async function checkForUpdates() {
       : state.status === 'error'
         ? 'Could not check for updates.'
         : 'No update information was returned.',
-    detail:
-      (ok
-        ? 'The latest release on the update feed is the version you are running.'
-        : (state.error || 'The update feed did not answer as expected.')) +
-      `\n\nSource: ${state.feed || 'none'}${state.feedSource ? ` (from the ${updater.sourceLabel(state.feedSource)})` : ''}`,
+    detail: ok
+      ? 'Omnicast checked for a new version and this is the newest one.'
+      : state.error || 'The update check did not answer as expected. Try again later.',
     buttons: ['Close'],
     noLink: true,
   });
@@ -657,15 +708,16 @@ function doctorContext() {
  *
  * The result is plain JSON on stdout and in a file, so the release test can
  * assert on it: `status: current` means this version is the newest one there,
- * and `status: available` names the version that would be offered.
+ * and `status: available` names the version that would be offered. The address
+ * itself is never printed, here or anywhere else.
  */
 async function runCheckUpdateCli() {
   const out = {
     currentVersion: app.getVersion(),
     packaged: app.isPackaged,
     supported: false,
-    feed: null,
-    feedSource: null,
+    // Whether a source exists, never what it is.
+    feedConfigured: false,
     status: null,
     latestVersion: null,
     error: null,
@@ -674,8 +726,7 @@ async function runCheckUpdateCli() {
   await updater.init(null);
   const before = updater.getState();
   out.supported = before.supported;
-  out.feed = before.feed;
-  out.feedSource = before.feedSource;
+  out.feedConfigured = Boolean((await updater.inspectUpdater().catch(() => null))?.feedConfigured);
 
   if (!before.supported) {
     out.status = 'unsupported';
@@ -736,6 +787,18 @@ async function runDiagnostics() {
   if (response === 0) shell.showItemInFolder(out);
 }
 
+// Diagnostic actions the in-app header can ask for.
+function registerMenuActions() {
+  ipcMain.handle('app:diagnostics', async () => {
+    await runDiagnostics();
+    return true;
+  });
+  ipcMain.handle('app:checkUpdate', async () => {
+    await checkForUpdates();
+    return true;
+  });
+}
+
 // ---------------------------------------------------------------------------
 // lifecycle
 // ---------------------------------------------------------------------------
@@ -749,19 +812,24 @@ const CHECK_UPDATE_MODE = !DOCTOR_MODE && !CLI_MODE && process.argv.some((a) => 
 
 // A scripted run must not be turned away by an already open window, and doctor
 // mode is headless, so the single-instance lock belongs to the windowed app.
+// That lock is also what stops a launch from opening a second window.
 const gotLock = CLI_MODE || DOCTOR_MODE || CHECK_UPDATE_MODE ? true : app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      if (app.isReady()) createWindow();
+      return;
     }
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
   });
 
   app.whenReady().then(async () => {
     registerIpc();
+    registerMenuActions();
 
     if (DOCTOR_MODE) {
       try {
@@ -795,17 +863,14 @@ if (!gotLock) {
       return;
     }
 
-    await loadSettings();
+    // The window first, then everything else: a restart shows the app at once.
     buildMenu();
     createWindow();
-
-    // A watch folder that was on when the app closed comes back on.
-    if (settings.watch?.enabled && settings.watch.dir) {
-      armWatcher(settings.watch.dir, settings.watch.presetId).catch(() => {});
-    }
+    startBackgroundWork();
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      else if (mainWindow) mainWindow.show();
     });
   });
 
@@ -818,9 +883,6 @@ if (!gotLock) {
   });
 
   app.on('before-quit', () => {
-    watcher.stop();
     cleanupTemp();
   });
 }
-
-

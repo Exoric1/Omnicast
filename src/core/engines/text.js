@@ -1,7 +1,6 @@
 'use strict';
 
-const fsp = require('fs/promises');
-const { writeText } = require('../util');
+const { readTextFile, writeTextEncoded } = require('../util');
 
 /**
  * Text and markup: txt, md, html, and subtitle formats.
@@ -11,17 +10,22 @@ const { writeText } = require('../util');
  */
 
 async function run(input, inFmt, output, outFmt, opts, ctx) {
-  const raw = await fsp.readFile(input, 'utf8');
+  // Any encoding in, because a text file saved by Notepad or a simulator is as
+  // often UTF-16 or Windows-1252 as it is UTF-8.
+  const raw = await readTextFile(input);
+  let body;
 
   if (outFmt === 'html') {
-    await writeText(output, await toHtml(raw, inFmt, opts));
+    body = await toHtml(raw, inFmt, opts);
   } else if (outFmt === 'md') {
-    await writeText(output, await fromHtmlOrText(await asHtml(raw, inFmt, opts)));
+    body = await fromHtmlOrText(await asHtml(raw, inFmt, opts));
   } else if (outFmt === 'txt') {
-    await writeText(output, toPlainText(raw, inFmt));
+    body = toPlainText(raw, inFmt);
   } else {
     throw new Error(`text engine cannot write .${outFmt}`);
   }
+
+  await writeTextEncoded(output, body, opts || {});
   return { outputPath: output };
 }
 
@@ -582,15 +586,15 @@ function cuesFromMarkup(raw, fmt) {
   });
 }
 
-async function subtitleRun(input, inFmt, output, outFmt) {
-  const raw = await fsp.readFile(input, 'utf8');
+async function subtitleRun(input, inFmt, output, outFmt, opts = {}) {
+  const raw = await readTextFile(input);
   const cues = isSubtitle(inFmt) ? parseSubtitle(raw, inFmt) : cuesFromMarkup(raw, inFmt);
 
   if (isSubtitle(outFmt)) {
     if (!cues.length) {
       throw new Error('No cues were found in this file, so there is nothing to convert.');
     }
-    await writeText(output, writeSubtitle(cues, outFmt));
+    await writeTextEncoded(output, writeSubtitle(cues, outFmt), opts);
     return { outputPath: output };
   }
 
@@ -601,7 +605,7 @@ async function subtitleRun(input, inFmt, output, outFmt) {
           `<p><strong>${escapeHtml(c.time)}</strong><br>${escapeHtml(c.text).replace(/\n/g, '<br>')}</p>`
       )
       .join('\n')}</div>`;
-    await writeText(output, wrapHtml(body));
+    await writeTextEncoded(output, wrapHtml(body), opts);
     return { outputPath: output };
   }
 
@@ -609,7 +613,7 @@ async function subtitleRun(input, inFmt, output, outFmt) {
   const body = cues
     .map((c) => (outFmt === 'md' ? `**${c.time}**\n\n${c.text}` : `${c.time}\n${c.text}`))
     .join('\n\n');
-  await writeText(output, `${body}\n`);
+  await writeTextEncoded(output, `${body}\n`, opts);
   return { outputPath: output };
 }
 

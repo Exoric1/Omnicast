@@ -5,9 +5,9 @@
  *
  * Boots the real application with an update feed pointing at a local server,
  * then drives the whole feature the way a user would: the launch popup appears,
- * "Download update" fetches the installer and verifies its checksum, the button
- * turns into "Restart and install", and the install hands off to the installer
- * with the arguments that make it silent and relaunch.
+ * "Download update" fetches the installer and verifies its checksum, and the
+ * install then happens by itself — there is no "restart?" question — handing
+ * off to the installer with the arguments that make it silent and relaunch.
  *
  * The installer itself is a stub, not a 175 MB build: electron-updater's job is
  * to fetch, verify and launch, and everything up to the launch is what can
@@ -26,17 +26,15 @@ const crypto = require('crypto');
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, '.smoke', 'update');
 
-// The app boots with NO update source, which is the state every install is in
-// until somebody points it at a folder of release files, and the source is then
-// set from inside the app. Nothing pre-seeds the URL into the environment on
-// purpose: the whole point of the setting is that it works without one.
+// A shipped app has its source compiled in; this harness has to point the same
+// code at a local server, so it uses the documented test-only variable. That is
+// the only way in: the app itself has no control, field or saved setting for it.
 const FEED_PORT = Number(process.env.OMNICAST_TEST_FEED_PORT || 8973);
 const FEED_URL = `http://127.0.0.1:${FEED_PORT}/`;
 // Updates are only offered from a packaged build unless this is set; this script
 // runs unpackaged.
 process.env.OMNICAST_UPDATE_DEV_CONFIG = '1';
-// An inherited variable would quietly reconfigure the app under the test.
-delete process.env.OMNICAST_UPDATE_FEED;
+process.env.OMNICAST_UPDATE_FEED = FEED_URL;
 
 // Give the app its own scratch profile, emptied before it starts. Without this a
 // source saved by an earlier run would decide this run's starting state — and the
@@ -213,20 +211,6 @@ async function resetUpdaterCache() {
   await fsp.rm(path.join(root, CACHE_DIR_NAME), { recursive: true, force: true }).catch(() => {});
 }
 
-/** electron-updater's own config, used once the feed has been set in the app. */
-async function writeHarnessConfig() {
-  await fsp.writeFile(
-    CONFIG_PATH,
-    [
-      'provider: generic',
-      `url: ${FEED_URL}`,
-      `updaterCacheDirName: ${CACHE_DIR_NAME}`,
-      '',
-    ].join('\n'),
-    'utf8'
-  );
-}
-
 async function main() {
   await fsp.mkdir(OUT, { recursive: true });
 
@@ -253,85 +237,36 @@ async function main() {
     if (level === 'error' || level === 3) consoleErrors.push(String(message));
   });
 
-  // --- the address built into the code is the release folder ---------------
-  const { DEFAULT_FEED } = require('../src/main/update');
+  // --- the source is built in, and never shown -----------------------------
+  const pkg = JSON.parse(await fsp.readFile(path.join(ROOT, 'package.json'), 'utf8'));
+  const publishUrl = (pkg.build && pkg.build.publish && pkg.build.publish[0] && pkg.build.publish[0].url) || '';
   check(
-    'the built-in update address is this project’s release folder',
-    DEFAULT_FEED === 'https://github.com/Exoric1/Omnicast/releases/latest/download/',
-    DEFAULT_FEED
+    'the release folder is compiled into the build',
+    /^https:\/\//.test(publishUrl) && /\/releases\/latest\/download\/$/.test(publishUrl),
+    publishUrl.replace(/^https:\/\/[^/]+\//, 'https://…/')
   );
 
   const bare = await win.webContents.executeJavaScript('window.omnicast.updateState()');
   check(
-    'a fresh profile has a working source without anyone setting one',
-    bare.supported === true && bare.feedConfigured === true && bare.status === 'idle' && /^https:\/\//.test(bare.feed),
-    `status ${bare.status}, feed ${bare.feed} (from the ${bare.feedSource})`
+    'the updater works with a source nobody had to set',
+    bare.supported === true && bare.status === 'idle' && bare.feed === undefined && bare.feedSource === undefined,
+    `status ${bare.status}, fields ${Object.keys(bare).join(',')}`
   );
 
-  // --- the source can be set from inside the app ---------------------------
-  const refused = await win.webContents.executeJavaScript(`(async () => {
-    const junk = await window.omnicast.setUpdateFeed('not an address');
-    const scheme = await window.omnicast.setUpdateFeed('ftp://updates.omnicast.test/');
-    const reserved = await window.omnicast.setUpdateFeed('https://omnicast.invalid/updates/');
-    return {
-      junk: (junk && junk.error) || '',
-      scheme: (scheme && scheme.error) || '',
-      reserved: (reserved && reserved.error) || '',
-    };
-  })()`);
+  const hidden = await win.webContents.executeJavaScript(`(() => ({
+    input: Boolean(document.getElementById('update-feed-input')),
+    save: Boolean(document.getElementById('btn-update-feed-save')),
+    bridge: typeof window.omnicast.setUpdateFeed,
+    text: document.body.textContent,
+  }))()`);
   check(
-    'a nonsense, non-web or reserved address is refused',
-    Boolean(refused.junk && refused.scheme && refused.reserved),
-    refused.reserved
-  );
-
-  win.webContents.send('menu:action', 'update-source');
-  const editor = await until(
-    () =>
-      win.webContents.executeJavaScript(`(() => {
-        const modal = document.getElementById('update-modal');
-        const wrap = document.getElementById('update-source-wrap');
-        if (modal.classList.contains('hidden') || wrap.classList.contains('hidden')) return null;
-        return {
-          title: document.getElementById('update-title').textContent,
-          subtitle: document.getElementById('update-subtitle').textContent,
-        };
-      })()`),
-    8000,
-    'the update source editor'
+    'there is no field, button or bridge to change the update source',
+    hidden.input === false && hidden.save === false && hidden.bridge === 'undefined',
+    `bridge ${hidden.bridge}`
   );
   check(
-    'the app offers somewhere to put a source instead of only failing',
-    /source/i.test(editor.title),
-    `${editor.title} — ${editor.subtitle}`
-  );
-
-  await shoot(win, 'update-source.png');
-
-  // From here on the feed is the one set through the real control, not one the
-  // harness smuggled in: pointing the app at a folder has to be enough.
-  await writeHarnessConfig();
-  await win.webContents.executeJavaScript(`(() => {
-    const input = document.getElementById('update-feed-input');
-    input.value = ${JSON.stringify(FEED_URL)};
-    input.dispatchEvent(new Event('input'));
-    document.getElementById('btn-update-feed-save').click();
-    return true;
-  })()`);
-
-  const configured = await until(
-    () =>
-      win.webContents.executeJavaScript(`(async () => {
-        const s = await window.omnicast.updateState();
-        return s.feed === ${JSON.stringify(FEED_URL)} && s.status === 'available' ? s : null;
-      })()`),
-    25000,
-    'the source set in the app to find the release'
-  );
-  check(
-    'a source set inside the app takes effect, with no rebuild',
-    configured.feedConfigured === true && configured.feed === FEED_URL && configured.latestVersion === nextVersion,
-    `feed ${configured.feed} (from the ${configured.feedSource}), ${currentVersion} -> ${configured.latestVersion}`
+    'no window text names the source, the repository or the account',
+    !/https?:\/\//.test(hidden.text) && !/github/i.test(hidden.text) && !/Exoric1/i.test(hidden.text)
   );
 
   // --- 1. the feed is reachable and the version compares correctly ---------
@@ -397,6 +332,21 @@ async function main() {
      true`
   );
 
+  // Intercept the hand-off before anything downloads: with no question asked,
+  // the install begins the moment the download finishes, and the app under test
+  // must not really replace itself. `install` records the arguments it is handed
+  // and `app.quit` is held off so the assertions do not race the process going.
+  const { autoUpdater } = require('electron-updater');
+  const launched = [];
+  autoUpdater.install = (isSilent, isForceRunAfter) => {
+    launched.push({ isSilent, isForceRunAfter });
+    return true;
+  };
+  app.quit = () => {};
+
+  // A batch in flight must hold the restart, never lose it.
+  updater.setConversionBusy(true);
+
   const downloadCall = win.webContents.executeJavaScript('window.omnicast.downloadUpdate()');
 
   const ready = await until(
@@ -438,25 +388,14 @@ async function main() {
 
   await shoot(win, 'update-ready.png');
 
-  // Wait for the renderer to paint the downloaded state, since the assertion is
-  // about what the user sees.
-  await until(
-    () => win.webContents.executeJavaScript(`!document.getElementById('btn-update-install').classList.contains('hidden')`),
-    8000,
-    'the Restart and install button'
+  // The download finished while a batch was running, so it must wait quietly.
+  const deferred = await win.webContents.executeJavaScript('window.omnicast.updateState()');
+  check(
+    'a finished download waits for the running batch instead of interrupting it',
+    deferred.status === 'ready' && launched.length === 0,
+    `status ${deferred.status}, ${launched.length} installs`
   );
 
-  const installUi = await win.webContents.executeJavaScript(`(() => ({
-    title: document.getElementById('update-title').textContent,
-    installVisible: !document.getElementById('btn-update-install').classList.contains('hidden'),
-    downloadVisible: !document.getElementById('btn-update-download').classList.contains('hidden'),
-    later: document.getElementById('btn-update-later').textContent,
-  }))()`);
-  check('the button becomes Restart and install', installUi.installVisible && !installUi.downloadVisible, installUi.title);
-  check('the dismiss button reads Later once it is ready', installUi.later === 'Later', installUi.later);
-
-  // --- 4. a running conversion blocks the restart --------------------------
-  updater.setConversionBusy(true);
   const blocked = await win.webContents.executeJavaScript('window.omnicast.installUpdate()');
   check(
     'the restart is refused while a conversion is running',
@@ -464,41 +403,22 @@ async function main() {
     blocked.error
   );
 
-  // --- 5. the install hands off correctly ---------------------------------
+  // --- 4. the install starts by itself when the batch ends -----------------
   updater.setConversionBusy(false);
 
-  // Do not really replace this app. `quitAndInstall` both launches the installer
-  // and quits the process, so both are intercepted: `install` records the
-  // arguments it was handed, and `app.quit` is held off so the assertions below
-  // are not racing the process exiting underneath them.
-  const { autoUpdater } = require('electron-updater');
-  const launched = [];
-  const realInstall = autoUpdater.install.bind(autoUpdater);
-  const realQuit = app.quit.bind(app);
-  autoUpdater.install = (isSilent, isForceRunAfter) => {
-    launched.push({ isSilent, isForceRunAfter });
-    return true;
-  };
-  app.quit = () => {};
-
-  const started = await win.webContents.executeJavaScript('window.omnicast.installUpdate()');
-  check('the restart is accepted once nothing is converting', started.ok === true, JSON.stringify(started));
-
-  await until(() => launched.length > 0, 8000, 'the installer hand-off');
+  await until(() => launched.length > 0, 8000, 'the automatic install hand-off');
+  check('the install starts by itself once the batch ends, with no question asked', launched.length === 1, `${launched.length} installs`);
   check(
     'the installer is launched silently and told to relaunch the app',
     launched[0].isSilent === true && launched[0].isForceRunAfter === true,
     `install(isSilent=${launched[0].isSilent}, isForceRunAfter=${launched[0].isForceRunAfter})`
   );
 
-  // `quitAndInstall` has already scheduled the real quit via setImmediate, so
-  // `app.quit` has to stay held until the last assertion has run - restoring it
-  // here would end the process in the middle of the checks. `autoInstallOnAppQuit`
-  // is turned off so nothing tries to run the stub installer on the way out;
-  // this script exits with app.exit() instead.
+  // `quitAndInstall` schedules the real quit via setImmediate, so `app.quit`
+  // stays held until the last assertion. `autoInstallOnAppQuit` is turned off so
+  // nothing tries to run the stub installer on the way out; this script exits
+  // with app.exit() instead.
   autoUpdater.autoInstallOnAppQuit = false;
-  void realInstall;
-  void realQuit;
 
   const installing = await win.webContents.executeJavaScript('window.omnicast.updateState()');
   check('the UI says it is installing', installing.status === 'installing', installing.status);
@@ -506,30 +426,29 @@ async function main() {
   const installScreen = await win.webContents.executeJavaScript(`(() => ({
     title: document.getElementById('update-title').textContent,
     modalOpen: !document.getElementById('update-modal').classList.contains('hidden'),
+    toast: [...document.querySelectorAll('.toast .t-title')].map((t) => t.textContent).join(' | '),
   }))()`);
   check(
-    'the popup stays up and says what is happening',
-    installScreen.modalOpen && /Installing/i.test(installScreen.title),
-    installScreen.title
+    'no restart question is left on screen',
+    installScreen.modalOpen === false && !/restart and install/i.test(installScreen.title),
+    `modal ${installScreen.modalOpen ? 'open' : 'closed'}, title "${installScreen.title}"`
   );
 
   await shoot(win, 'update-installing.png');
 
-  // The developer escape hatch still wins over everything, which is what makes a
-  // staging feed reachable without touching the app's saved setting.
-  process.env.OMNICAST_UPDATE_FEED = 'http://127.0.0.1:9/staging/';
-  const envInfo = await updater.inspectUpdater();
-  delete process.env.OMNICAST_UPDATE_FEED;
-  const savedInfo = await updater.inspectUpdater();
+  // --- 5. the source stays inside the main process -------------------------
+  const log = updater.getLog().join(' ');
   check(
-    'an explicit feed in the environment overrides the saved one',
-    envInfo.feed === 'http://127.0.0.1:9/staging/' && envInfo.feedSource === 'environment',
-    `${envInfo.feed} (from the ${envInfo.feedSource})`
+    'the update log never names the source',
+    !/https?:\/\//i.test(log) && !/github/i.test(log) && !/Exoric1/i.test(log),
+    `${updater.getLog().length} log lines`
   );
+
+  const report = await updater.inspectUpdater();
   check(
-    'and the source the user set is still the one saved for next launch',
-    savedInfo.feed === FEED_URL && savedInfo.feedSource === 'app' && savedInfo.settingExists === true,
-    `${savedInfo.feed} (from the ${savedInfo.feedSource})`
+    'the diagnostics report says the source is built in, not what it is',
+    report.feedConfigured === true && report.feed === undefined && report.feedSource === 'test override',
+    String(report.feedSource)
   );
 
   check('no renderer console errors', consoleErrors.length === 0, consoleErrors.slice(0, 2).join(' | '));

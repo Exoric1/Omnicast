@@ -17,6 +17,7 @@ function subscribe(channel) {
 
 contextBridge.exposeInMainWorld('omnicast', {
   info: () => ipcRenderer.invoke('app:info'),
+  deps: () => ipcRenderer.invoke('app:deps'),
   addPaths: (paths) => ipcRenderer.invoke('files:add', paths),
   pickFiles: () => ipcRenderer.invoke('dialog:files'),
   pickFolder: (defaultPath) => ipcRenderer.invoke('dialog:folder', defaultPath),
@@ -26,7 +27,13 @@ contextBridge.exposeInMainWorld('omnicast', {
   openPath: (p) => ipcRenderer.invoke('shell:open', p),
   tempDir: () => ipcRenderer.invoke('app:tempDir'),
 
-  // --- folders, presets, settings, watch -----------------------------------
+  // --- window actions the in-app header drives -----------------------------
+  zoom: (action) => ipcRenderer.invoke('app:zoom', action),
+  quit: () => ipcRenderer.invoke('app:quit'),
+  diagnostics: () => ipcRenderer.invoke('app:diagnostics'),
+  checkForUpdate: () => ipcRenderer.invoke('update:check'),
+
+  // --- folders, presets, settings ------------------------------------------
   pickInputFolder: () => ipcRenderer.invoke('dialog:inputFolder'),
   scanFolder: (config) => ipcRenderer.invoke('queue:scanFolder', config),
   presetList: () => ipcRenderer.invoke('presets:list'),
@@ -34,17 +41,22 @@ contextBridge.exposeInMainWorld('omnicast', {
   presetDelete: (id) => ipcRenderer.invoke('presets:delete', id),
   settings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
-  watchStart: (config) => ipcRenderer.invoke('watch:start', config),
-  watchStop: () => ipcRenderer.invoke('watch:stop'),
-  watchState: () => ipcRenderer.invoke('watch:state'),
+
+  // --- tools ---------------------------------------------------------------
+  inspectFile: (p) => ipcRenderer.invoke('tools:inspect', p),
+  scanSim: (dir) => ipcRenderer.invoke('tools:scanSim', dir),
+  resizeImages: (payload) => ipcRenderer.invoke('tools:resize', payload),
+  buildKneeboard: (payload) => ipcRenderer.invoke('tools:kneeboard', payload),
+  pickSave: (options) => ipcRenderer.invoke('tools:pickSave', options),
+  recent: () => ipcRenderer.invoke('recent:list'),
+  recentRemember: (entry) => ipcRenderer.invoke('recent:remember', entry),
+  recentClear: () => ipcRenderer.invoke('recent:clear'),
 
   // --- updates ---
   updateState: () => ipcRenderer.invoke('update:state'),
-  checkForUpdate: () => ipcRenderer.invoke('update:check'),
   downloadUpdate: () => ipcRenderer.invoke('update:download'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   updateLog: () => ipcRenderer.invoke('update:log'),
-  setUpdateFeed: (url) => ipcRenderer.invoke('update:setFeed', url),
 
   // Drag & drop: Electron resolves the real path for a dropped File object.
   pathForFile: (file) => {
@@ -59,7 +71,6 @@ contextBridge.exposeInMainWorld('omnicast', {
   onItem: subscribe('convert:item'),
   onMenu: subscribe('menu:action'),
   onUpdateState: subscribe('update:state'),
-  onWatch: subscribe('watch:event'),
   onSettings: subscribe('settings:state'),
   onSettingsProblem: subscribe('settings:problem'),
 });

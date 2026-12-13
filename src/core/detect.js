@@ -53,6 +53,8 @@ function sniffBytes(buf) {
   if (startsWith(buf, [0xff, 0xd8, 0xff])) return 'jpg';
   if (startsWith(buf, [0x47, 0x49, 0x46, 0x38])) return 'gif';
   if (startsWith(buf, [0x42, 0x4d])) return 'bmp';
+  // DirectDraw Surface: the 'DDS ' magic, then a 124-byte header.
+  if (ascii(buf, 0, 4) === 'DDS ') return 'dds';
   if (startsWith(buf, [0x49, 0x49, 0x2a, 0x00]) || startsWith(buf, [0x4d, 0x4d, 0x00, 0x2a])) return 'tiff';
   if (startsWith(buf, [0x00, 0x00, 0x01, 0x00]) || startsWith(buf, [0x00, 0x00, 0x02, 0x00])) return 'ico';
   if (ascii(buf, 0, 4) === 'RIFF' && ascii(buf, 8, 4) === 'WEBP') return 'webp';
@@ -243,8 +245,27 @@ function detect(filePath) {
   if (/^\d{1,2}:\d{2}:\d{2}\.\d{1,3},\d{1,2}:\d{2}:\d{2}\.\d{1,3}\s*$/m.test(text.split('\n').slice(0, 4).join('\n'))) {
     return { format: 'sbv', source: 'magic', ext };
   }
-  if (text.startsWith('<?xml')) {
+  // Flight-sim files that are XML identify themselves by their root element, so
+  // a .pln renamed to .txt is still recognised as a flight plan.
+  if (text.startsWith('<?xml') || /<(SimBase|FlightPlan|Kneeboard)/i.test(text.slice(0, 600))) {
+    if (/<FlightPlan\.FlightPlan|<ATCWaypoint|<WorldPosition/i.test(text)) return { format: 'pln', source: 'magic', ext };
+    if (/<SimBase\.Document/i.test(text)) {
+      // A saved flight and a flight plan share that wrapper; the extension is
+      // the tie-break when the body itself is a saved situation.
+      const byExt = canon(ext);
+      return { format: byExt === 'flt' || byExt === 'fxml' ? byExt : 'fxml', source: 'magic', ext };
+    }
     return { format: /<svg[\s>]/i.test(text.slice(0, 2000)) ? 'svg' : 'xml', source: 'magic', ext };
+  }
+  // Section-based simulator files: [fltsim.0] and friends are aircraft.cfg
+  // entries, while [Main] with Sim= is what a saved flight looks like.
+  if (/^\s*\[[^\]\r\n]+\]/m.test(text.slice(0, 400))) {
+    if (/\[fltsim\.\d+\]/i.test(text) || /\[(general|contact_points|lights|airplane_geometry)\]/i.test(text)) {
+      return { format: 'cfg', source: 'magic', ext };
+    }
+    if (/\[main\]/i.test(text.slice(0, 400)) && /^\s*(sim|appversion|title|simversion)\s*=/im.test(text.slice(0, 400))) {
+      return { format: 'flt', source: 'magic', ext };
+    }
   }
   if (text.startsWith('<svg')) return { format: 'svg', source: 'magic', ext };
   if (text.startsWith('WEBVTT')) return { format: 'vtt', source: 'magic', ext };
@@ -257,6 +278,11 @@ function detect(filePath) {
   if (/^[[{"]/.test(text)) {
     try {
       JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      // A localisation pack is JSON with a known shape; naming it is what lets
+      // the app offer "localisation pack → CSV" instead of a bare .json.
+      if (/"LocalisationPackage"|"Language"\s*:\s*"[A-Za-z_-]+"\s*,\s*"Strings"/i.test(text.slice(0, 4000))) {
+        return { format: 'locpak', source: 'magic', ext };
+      }
       return { format: 'json', source: 'magic', ext };
     } catch {
       /* not json */

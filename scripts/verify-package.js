@@ -35,7 +35,7 @@ const FILES = [
   'src/main/update.js',
   'src/main/doctor.js',
   'src/main/cli.js',
-  'src/main/watcher.js',
+  'src/main/tools.js',
 ];
 
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');

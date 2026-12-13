@@ -25,6 +25,11 @@ const FORMATS = {
   pgm: { cat: 'image', mime: 'image/x-portable-graymap', label: 'PGM' },
   pbm: { cat: 'image', mime: 'image/x-portable-bitmap', label: 'PBM' },
   tga: { cat: 'image', mime: 'image/x-tga', label: 'TGA' },
+  // DirectDraw Surface: the texture format flightsim liveries and scenery are
+  // stored in. It is read through a small DXT decoder of our own (see
+  // engines/dds.js), so it is a source only — a livery is kept in DDS by the
+  // sim, and a PNG is what people want out of it.
+  dds: { cat: 'image', mime: 'image/vnd-ms.dds', label: 'DirectDraw Surface', readOnly: true },
   // High dynamic range rasters. libvips in this build has no OpenEXR or
   // Radiance reader, so these two go through ffmpeg, which reads and writes
   // both (verified against files ffmpeg produced itself).
@@ -135,6 +140,37 @@ const FORMATS = {
   sbv: { cat: 'text', mime: 'text/x-subviewer', label: 'SubViewer (SBV)' },
   lrc: { cat: 'text', mime: 'text/x-lrc', label: 'LRC lyrics' },
   smi: { cat: 'text', mime: 'application/x-sami', label: 'SAMI', aliases: ['sami'] },
+
+  // ---- flight simulator files (MSFS, FSX, Prepar3D) ------------------------
+  // The files people actually find in a simulator install. Text and XML ones
+  // convert between each other, to records and to documents; the compiled
+  // binaries say plainly that they cannot be converted, which is more useful
+  // than "unknown file".
+  pln: { cat: 'flight', mime: 'application/xml', label: 'Flight plan (.pln)' },
+  flt: { cat: 'flight', mime: 'text/plain', label: 'Saved flight (.flt)' },
+  fxml: { cat: 'flight', mime: 'application/xml', label: 'Saved flight (.fxml)' },
+  cfg: { cat: 'flight', mime: 'text/plain', label: 'Sim config / aircraft.cfg' },
+  kneeboard: { cat: 'flight', mime: 'application/json', label: 'Kneeboard (.kneeboard)' },
+  locpak: { cat: 'flight', mime: 'application/json', label: 'Localisation pack (.locPak)' },
+  spb: {
+    cat: 'flight',
+    mime: 'application/octet-stream',
+    label: 'MSFS binary (.spb)',
+    unsupported: 'A .spb is a compiled binary that only the simulator can read. Export it from the sim or its SDK tool, then add the exported file.',
+  },
+  aig: {
+    cat: 'flight',
+    mime: 'application/octet-stream',
+    label: 'AIG flight plan (.aig)',
+    unsupported: 'A .aig is a compiled AI-traffic schedule. Export it as text from the AIG tool, then add that file.',
+  },
+  bgl: {
+    cat: 'flight',
+    mime: 'application/octet-stream',
+    label: 'Scenery (BGL)',
+    unsupported: 'A .bgl is compiled scenery for the simulator. It is not a document or a picture, so there is nothing here to convert. Use the sim' +
+      ' SDK tools to compile or decompile it.',
+  },
 };
 
 // alias -> canonical key
@@ -151,6 +187,11 @@ const DOCS = keysOf('doc');
 const DATA = keysOf('data');
 const TEXT = keysOf('text');
 const ARCHIVE = keysOf('archive');
+const FLIGHT = keysOf('flight');
+// Flight-sim files that hold readable text and can be converted both ways.
+const FLIGHT_TEXT = ['pln', 'flt', 'fxml', 'cfg', 'kneeboard', 'locpak'];
+// Flight-sim files that are compiled binaries: detected, named, never offered.
+const FLIGHT_BINARY = FLIGHT.filter((k) => FORMATS[k].unsupported);
 
 // Video containers that carry no audio track, so nothing may be mapped into
 // them. Kept here (rather than in the planner) because both the planner and the
@@ -162,7 +203,7 @@ const VIDEO_WITH_AUDIO = VIDEO.filter((v) => !VIDEO_ONLY.includes(v));
 // the video-only streams above, and GIF (which is a picture sequence). Asking
 // ffmpeg to extract audio from one of these produces an unwritable file, so the
 // planner does not offer audio targets from them at all.
-const SILENT = [...IMAGES, ...DOCS, ...DATA, ...TEXT, ...VIDEO_ONLY, 'gif'];
+const SILENT = [...IMAGES, ...DOCS, ...DATA, ...TEXT, ...FLIGHT, ...VIDEO_ONLY, 'gif'];
 
 // Targets that only mean anything when the source has words in it. A picture or
 // a movie has no text layer, and chaining one to PDF and extracting anyway
@@ -226,6 +267,7 @@ function catalog() {
     data: DATA,
     archive: ARCHIVE,
     text: TEXT,
+    flight: FLIGHT,
   };
 }
 
@@ -259,6 +301,9 @@ module.exports = {
   DATA,
   TEXT,
   ARCHIVE,
+  FLIGHT,
+  FLIGHT_TEXT,
+  FLIGHT_BINARY,
   FF_IN,
   FF_OUT,
   SHARP_IN,
