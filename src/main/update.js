@@ -4,6 +4,7 @@ const { app } = require('electron');
 const fsp = require('fs/promises');
 const fs = require('fs');
 const path = require('path');
+const { Readable } = require('stream');
 
 /**
  * In-app updates.
@@ -17,12 +18,22 @@ const path = require('path');
  * - **Nothing is downloaded until the user asks.** `autoDownload` is off, so the
  *   popup is a question ("1.0.5 is available — download?") rather than a
  *   fait accompli on somebody's metered connection.
- * - **The install is silent and relaunches.** `quitAndInstall(true, true)` runs
- *   the NSIS installer with `/S` and `--force-run`, so "Restart and install"
- *   really does come back up on the new version instead of parking the user in
- *   an installer wizard. The app is `oneClick: false`, but NSIS still honours
- *   `/S`, which is the same mechanism electron-updater uses for every Windows
- *   app it updates.
+ * - **The install is silent and relaunches on Windows.** `quitAndInstall(true,
+ *   true)` runs the NSIS installer with `/S` and `--force-run`, so "Restart and
+ *   install" really does come back up on the new version instead of parking the
+ *   user in an installer wizard. The app is `oneClick: false`, but NSIS still
+ *   honours `/S`, which is the same mechanism electron-updater uses for every
+ *   Windows app it updates.
+ *
+ * - **On macOS the update is handed over, not installed.** macOS applies an
+ *   automatic update only to an app signed by a Developer ID the running copy
+ *   already trusts. These builds are unsigned (there is no Apple developer
+ *   account in this project), so Squirrel would reject the download. The app
+ *   downloads the new disk image instead and asks the user to drag Omnicast into
+ *   Applications, which is the step that works without a signature. Sign and
+ *   notarize the build, and the same download can be installed in place - but
+ *   pretending it already does would be a lie the user would find out about
+ *   when nothing happened.
  *
  * electron-updater is required lazily: a headless `--doctor` run must not load
  * it at all, and a build that somehow ships without it should still start.
@@ -30,6 +41,10 @@ const path = require('path');
 
 const LOG_LIMIT = 120;
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+const IS_MAC = process.platform === 'darwin';
+/** The release names its disk images by architecture, so ask for the right one. */
+const MAC_ARCH = process.arch === 'arm64' ? 'arm64' : 'x64';
 
 // The build's feed URL is not written here. It lives in exactly one place —
 // `build.publish` in package.json — and reaches the running app through
@@ -71,6 +86,11 @@ const state = {
   feed: null,
   feedConfigured: false,
   feedSource: 'none',
+  // The window uses these to word the last step: Windows restarts into the
+  // update by itself, macOS hands over a disk image.
+  platform: process.platform,
+  manualInstall: IS_MAC,
+  downloadedPath: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -260,8 +280,10 @@ function createUpdater() {
 
   autoUpdater.autoDownload = false;
   // A downloaded update is applied when the user next quits, so choosing "Later"
-  // is not the same as throwing the download away.
-  autoUpdater.autoInstallOnAppQuit = true;
+  // is not the same as throwing the download away. On macOS nothing is ever
+  // downloaded by the updater itself (see downloadMacUpdate), so this stays off:
+  // there is no Squirrel download for it to install at quit.
+  autoUpdater.autoInstallOnAppQuit = !IS_MAC;
   autoUpdater.autoRunAppAfterInstall = true;
   // Only NSIS installers are built, so a "web installer" package is never a
   // legitimate target.
@@ -482,7 +504,98 @@ async function checkForUpdates({ trigger = 'manual' } = {}) {
   return snapshot();
 }
 
+// ---------------------------------------------------------------------------
+// macOS: hand over the disk image
+// ---------------------------------------------------------------------------
+
+/** The disk image for a version, named the way the release names it. */
+function macDmgUrl(version) {
+  const base = activeFeed.url.endsWith('/') ? activeFeed.url : `${activeFeed.url}/`;
+  return `${base}Omnicast-${version}-mac-${MAC_ARCH}.dmg`;
+}
+
+/**
+ * Download the disk image into Downloads, reporting the same progress a Windows
+ * download reports, so the same window and the same pill describe it.
+ */
+async function downloadMacDmg(version) {
+  const url = macDmgUrl(version);
+  const target = path.join(app.getPath('downloads'), `Omnicast-${version}-mac-${MAC_ARCH}.dmg`);
+
+  const res = await fetch(url, { redirect: 'follow' });
+  if (!res.ok) throw new Error(`The release server answered HTTP ${res.status} for ${path.basename(target)}.`);
+  if (!res.body) throw new Error('The release server sent no file.');
+
+  const total = Number(res.headers.get('content-length')) || 0;
+  set({ status: 'downloading', percent: 0, transferred: 0, total, bytesPerSecond: 0, error: null });
+
+  let transferred = 0;
+  let lastPaint = 0;
+  const out = fs.createWriteStream(target);
+  await new Promise((resolve, reject) => {
+    const body = Readable.fromWeb(res.body);
+    body.on('data', (chunk) => {
+      transferred += chunk.length;
+      const now = Date.now();
+      if (now - lastPaint < 200) return;
+      lastPaint = now;
+      set({
+        percent: total ? Math.min(99, (transferred / total) * 100) : 0,
+        transferred,
+        total,
+      });
+    });
+    body.on('error', reject);
+    out.on('error', reject);
+    out.on('finish', resolve);
+    body.pipe(out);
+  });
+
+  const size = fs.statSync(target).size;
+  if (!size) {
+    fs.rmSync(target, { force: true });
+    throw new Error('The downloaded disk image was empty.');
+  }
+  if (total && size !== total) {
+    fs.rmSync(target, { force: true });
+    throw new Error(`The download stopped at ${size} of ${total} bytes.`);
+  }
+
+  log('info', `Downloaded ${path.basename(target)} (${(size / 1048576).toFixed(1)} MB) into Downloads.`);
+  return target;
+}
+
+/** The macOS download: the disk image, not the updater's zip. */
+async function downloadMacUpdate() {
+  if (state.downloadedPath && fs.existsSync(state.downloadedPath)) return snapshot();
+
+  if (!state.latestVersion) {
+    const checked = await checkForUpdates({ trigger: 'auto' });
+    if (checked.status !== 'available') return snapshot();
+  }
+  const version = state.latestVersion;
+
+  set({ status: 'downloading', error: null, percent: 0, transferred: 0, total: state.downloadSize || 0 });
+  try {
+    const file = await downloadMacDmg(version);
+    set({
+      status: 'ready',
+      downloadedVersion: version,
+      downloadedPath: file,
+      percent: 100,
+      canInstall: true,
+      canDownload: false,
+      error: null,
+    });
+  } catch (err) {
+    set({ status: 'error', error: (err && err.message) || String(err) });
+  }
+  return snapshot();
+}
+
 async function downloadUpdate() {
+  if (IS_MAC) return downloadMacUpdate();
+
   const u = updaterReady();
   if (!u) return snapshot();
 
@@ -577,6 +690,17 @@ async function setFeed(url) {
  * button labelled "Restart" would be a nasty surprise.
  */
 function installUpdate() {
+  if (IS_MAC) {
+    // Nothing is installed from here: the caller opens the disk image and says
+    // what the last step is. macOS replaces an app in place only when it is
+    // signed, and these builds are not, so this is the honest hand-off.
+    if (!state.downloadedPath || !fs.existsSync(state.downloadedPath)) {
+      return { ok: false, error: 'No update has been downloaded yet.' };
+    }
+    log('info', `Handing over ${path.basename(state.downloadedPath)}; the app is dragged into Applications.`);
+    return { ok: true, manual: true, path: state.downloadedPath, version: state.downloadedVersion };
+  }
+
   const u = updaterReady();
   if (!u) return { ok: false, error: state.error || 'The updater is unavailable.' };
 

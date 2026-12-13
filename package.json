@@ -1,7 +1,7 @@
 {
   "name": "omnicast",
   "productName": "Omnicast",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Convert any file to any other file type - offline, on your desktop.",
   "main": "src/main/index.js",
   "repository": {
@@ -27,6 +27,11 @@
     "icon": "node scripts/make-icon.js",
     "preview:ui": "node scripts/preview-server.js",
     "dist": "npm run icon && electron-builder --win --x64",
+    "dist:mac": "npm run icon && electron-builder --mac --publish never",
+    "dist:mac:x64": "npm run icon && electron-builder --mac --x64 --publish never",
+    "dist:mac:arm64": "npm run icon && electron-builder --mac --arm64 --publish never",
+    "check:mac-artifacts": "node scripts/verify-mac-build.js",
+    "release:assets": "node scripts/release-assets.js",
     "check:features": "electron scripts/feature-check.js",
     "release": "node scripts/release.js",
     "check:update-read": "node scripts/update-read-check.js"
@@ -83,6 +88,51 @@
         }
       ],
       "artifactName": "Omnicast-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "Omnicast-${version}-mac-${arch}.${ext}",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "icon": "build/icon.png",
+      "files": [
+        "src/**/*",
+        "package.json",
+        "!**/*.map",
+        "!**/node_modules/ffprobe-static/bin/win32/**",
+        "!**/node_modules/ffprobe-static/bin/linux/**",
+        "!**/node_modules/ffprobe-static/bin/freebsd/**",
+        "!**/node_modules/pdfjs-dist/build/**",
+        "!**/node_modules/pdfjs-dist/web/**",
+        "!**/node_modules/pdfjs-dist/types/**",
+        "!**/node_modules/pdfjs-dist/image_decoders/**",
+        "!**/node_modules/@img/sharp-win32*/**",
+        "!**/node_modules/@img/sharp-linux*/**",
+        "!**/node_modules/@img/sharp-libvips-linux*/**",
+        "!**/node_modules/@img/sharp-libvips-win32*/**",
+        "!**/node_modules/@napi-rs/canvas-android*/**",
+        "!**/node_modules/@napi-rs/canvas-win32*/**",
+        "!**/node_modules/@napi-rs/canvas-linux*/**",
+        "!**/node_modules/@napi-rs/canvas-freebsd*/**",
+        "!**/node_modules/@napi-rs/canvas-wasm32*/**"
+      ]
     },
     "nsis": {
       "oneClick": false,

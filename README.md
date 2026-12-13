@@ -2,11 +2,21 @@
 
 Omnicast file converter - releases and auto-update feed
 
-A desktop file converter for Windows. Drop in any mix of files, pick what you want
-them to become, and convert. Everything runs locally — no uploads, no accounts, no
-terminal.
+A desktop file converter for Windows and macOS. Drop in any mix of files, pick what
+you want them to become, and convert. Everything runs locally — no uploads, no
+accounts, no terminal.
 
-**Installer:** [the latest release](https://github.com/Exoric1/Omnicast/releases/latest) — download `Omnicast-Setup-<version>.exe`, double-click, install, launch from the Start menu.
+**Installers:** [the latest release](https://github.com/Exoric1/Omnicast/releases/latest) — one release carries both platforms:
+
+- **Windows 10 and 11 (64-bit):** `Omnicast-Setup-<version>.exe` — double-click, install, launch from the Start menu.
+- **macOS:** `Omnicast-<version>-mac-arm64.dmg` for Apple silicon, or
+  `Omnicast-<version>-mac-x64.dmg` for an Intel Mac. Open the disk image, drag
+  Omnicast into Applications, then open it.
+
+The macOS build is not signed, so the first launch needs one extra step: right-click
+**Omnicast** in Applications and choose **Open**, then **Open** again — or allow it in
+**System Settings → Privacy & Security → Open Anyway**. macOS blocks any unsigned app
+on a double-click; this is the normal way to open one you trust.
 
 Installed copies keep themselves current: the app checks for a new release when it
 opens, offers it in a popup, downloads it, and restarts into it. See
@@ -369,9 +379,10 @@ https://github.com/Exoric1/Omnicast/releases/latest/download/
 ```
 
 GitHub serves the files attached to the newest release there, which is exactly the
-shape the updater wants: it reads `latest.yml`, compares the version, and
-downloads the installer named in it. Nothing else has to be hosted, and a build
-made from this repository updates itself with nothing to configure.
+shape the updater wants: on Windows it reads `latest.yml`, on macOS `latest-mac.yml`,
+compares the version, and downloads the file named in it. Nothing else has to be
+hosted, and a build made from this repository updates itself with nothing to
+configure - the address is written into the build, so there is no link to paste.
 
 The app always shows the address in force: Help → **Update Source…** lists it, and
 a check reports which source answered. The diagnostics still warn if a source is
@@ -389,6 +400,23 @@ conversion (the button says so and refuses), and it will not report a failure yo
 never asked for — a background check that fails stays quiet, while a download you
 started that fails says why.
 
+### On macOS
+
+The Mac app checks the same release folder, offers the same popup and shows the same
+pill. It differs in the last step, for an honest reason: **macOS applies an
+automatic update only to a signed app**, and these builds are not signed. Instead of
+pretending a silent install will work, the **Download update** button fetches the new
+`Omnicast-<version>-mac-<arch>.dmg` into your Downloads folder, and **Open the
+installer** opens it. Drag Omnicast into Applications and choose Replace. That is the
+whole update, and the running version is always in **Help → About Omnicast** and
+beside the title.
+
+Silent, restart-into-it updates on macOS need an Apple Developer ID. Sign the app,
+notarize it, and give the build `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`,
+`APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`. `build.mac.identity` is `null`,
+which is how an unsigned build is asked for; remove that one line when there is a
+certificate. No certificate, key or password belongs in this repository.
+
 Help → **Check for Updates…** runs the same check on demand and reports the
 answer in a dialog, including when the app is running from source and so has no
 feed at all.
@@ -401,31 +429,61 @@ One command:
 npm run release
 ```
 
-It does the whole job, in this order:
+It builds every platform and puts them on one release, in this order:
 
 1. bumps the patch version in `package.json` and commits it
 2. runs `npm run check`
-3. builds `dist/Omnicast-Setup-<version>.exe` and `dist/latest.yml`
-4. pushes the commit and the `v<version>` tag to `main`
-5. creates the GitHub release for that tag and attaches those two files
-6. reads `https://github.com/Exoric1/Omnicast/releases/latest/download/latest.yml`
-   back, and checks that its version and sha512 match the installer on the release
+3. builds this machine's files — on Windows `dist/Omnicast-Setup-<version>.exe` and
+   `dist/latest.yml`
+4. creates the GitHub release for that tag as a **draft**, and attaches those files
+5. pushes the commit and the `v<version>` tag to `main`
+6. the tag starts `.github/workflows/release.yml`, which builds the Mac app on a Mac
+   and attaches `Omnicast-<version>-mac-arm64.dmg`, `Omnicast-<version>-mac-x64.dmg`,
+   the two zips and `latest-mac.yml`
+7. when both platforms are attached the release publishes itself, the older
+   releases' installers are removed, and the manifests served at the address in the
+   app are read back
 
-Other forms:
+A Mac builds the Mac app because electron-builder refuses to build macOS anywhere
+else (`Build for macOS is supported only on macOS`), and a Mac app packed with the
+Windows copies of sharp, canvas and ffmpeg would be broken on the machine it is for.
+
+A release is a **draft** while anything is missing, and `/releases/latest` never
+serves a draft, so no installed copy is ever offered half a release.
 
 ```bash
-npm run release -- --minor         # 1.3.0 -> 1.4.0
+npm run release -- --minor         # 1.3.2 -> 1.4.0
 npm run release -- --major
 npm run release -- --current       # publish the version already in package.json
 npm run release -- --check         # also run the full conversion matrix first
-npm run release -- --dry-run       # build and verify, publish nothing
+npm run release -- --dry-run       # build and verify, publish nothing; prints every file
+npm run release -- --wait          # after pushing, wait for the Mac build, then publish
+npm run release -- --finish        # publish the draft now that both platforms are on it
 npm run release -- --skip-checks   # build and publish without the checks
 ```
 
 It needs a clean tree on `main` and the GitHub credential this machine already
 uses for `git push`. The token is read from that credential store, never printed
-and never written to a file. Release notes come from the commits since the last
-tag, or from `--notes-file=notes.md`.
+and never written to a file; inside Actions the workflow uses its own
+`GITHUB_TOKEN`. Release notes come from the commits since the last tag, or from
+`--notes-file=notes.md`.
+
+If the Actions run did not start — Actions switched off, or a job failed — the
+release stays a draft and serves nothing. Run the workflow by hand (Actions →
+Release → Run workflow, give it the tag), or build the Mac files yourself and attach
+them:
+
+```bash
+npm run release:assets -- --tag=v1.3.2 --dir=dist-mac
+```
+
+That one script uploads a folder, merges the two architectures' manifests into the
+single `latest-mac.yml` electron-updater reads (it picks the zip whose name carries
+the machine's architecture, so one manifest has to hold both), refuses to publish
+while a file is missing, and deletes the previous releases' installers. On a Mac,
+`npm run check:mac-artifacts` opens the disk image and checks the app inside it: the
+executable, the bundle version and identity, the zip's copy of the app, and each
+file against the sha512 its manifest claims.
 
 An installer that only exists in `dist/` is invisible to every installed copy, so
 publishing means a release. `dist/` is scratch space and is git-ignored.
@@ -506,7 +564,11 @@ npm run check          # smoke, electron, ui, features and update
 npm run check:update-read # the shipped app against the published release
 
 npm run preview:ui     # design harness: real UI in a browser, stubbed file IO
-npm run dist           # build dist/Omnicast-Setup-<version>.exe
+npm run dist           # build dist/Omnicast-Setup-<version>.exe (Windows)
+npm run dist:mac       # build the macOS dmg and zip for this machine (macOS only)
+npm run dist:mac:x64   # the same, for an Intel Mac
+npm run dist:mac:arm64 # the same, for Apple silicon
+npm run check:mac-artifacts  # is the app inside the disk image real? (macOS only)
 npm run release        # bump, check, build, publish the release and the tag
 ```
 
@@ -578,6 +640,14 @@ failure.
   (80 MB ffmpeg + 61 MB ffprobe). `ffprobe` is only used for durations and stream
   detection; dropping it in favour of parsing `ffmpeg -i` output would cut roughly
   a third of the download.
+- **macOS builds are unsigned**, so they run but cannot be updated silently: macOS
+  will not let an unsigned app replace itself. The app downloads the new disk image
+  and the user drags it into Applications. Add an Apple Developer ID to make a
+  silent update possible; nothing else in the code needs to change.
+- Each Mac architecture is packed on a machine of that architecture. The native
+  modules (`sharp`, `@napi-rs/canvas`) and the bundled `ffmpeg` are single
+  architecture, so an Intel build made on an Apple silicon Mac would be broken on
+  the machine it is for. That is why the workflow uses one Mac per architecture.
 - Updates are not code-signed, so electron-updater verifies the SHA-512 of what
   it downloads but not an Authenticode publisher. That is because no
   `publisherName` is written into `app-update.yml`: with no publisher configured,

@@ -370,7 +370,13 @@ function registerIpc() {
   ipcMain.handle('update:state', () => updater.getState());
   ipcMain.handle('update:check', () => updater.checkForUpdates({ trigger: 'manual' }));
   ipcMain.handle('update:download', () => updater.downloadUpdate());
-  ipcMain.handle('update:install', () => updater.installUpdate());
+  ipcMain.handle('update:install', async () => {
+    const res = await updater.installUpdate();
+    // macOS hands over a disk image instead of reinstalling in place; say what
+    // the last step is, because macOS will not do it by itself.
+    if (res && res.manual) await openDownloadedUpdate(res);
+    return res;
+  });
   ipcMain.handle('update:log', () => updater.getLog());
   ipcMain.handle('update:setFeed', (_e, url) => updater.setFeed(url));
 }
@@ -511,10 +517,41 @@ function showAbout() {
       'Convert any file to any other file type — offline, on your desktop.\n\n' +
       `Update source: ${state.feed || 'none'}${
         state.feedSource ? ` (from the ${updater.sourceLabel(state.feedSource)})` : ''
-      }`,
+      }` +
+      (process.platform === 'darwin'
+        ? '\n\nmacOS: this build is not signed. To open it the first time, right-click ' +
+          'Omnicast in Applications and choose Open. Updates download a disk image — ' +
+          'drag Omnicast into Applications and choose Replace to finish.'
+        : ''),
     buttons: ['Close'],
     noLink: true,
   });
+}
+
+/**
+ * macOS: open the downloaded disk image and say what is left to do.
+ *
+ * The app cannot replace itself here - macOS applies an automatic update only to
+ * a signed app - so the window asks before opening anything, rather than quietly
+ * mounting a disk image over whatever the user was doing.
+ */
+async function openDownloadedUpdate(res) {
+  const name = res.version ? `Omnicast ${res.version}` : 'The update';
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: 'info',
+    title: 'Install the update',
+    message: `${name} is in your Downloads folder.`,
+    detail:
+      'Drag Omnicast into the Applications folder and choose Replace. macOS will not ' +
+      'replace an unsigned app by itself, so that last step is yours.',
+    buttons: ['Open the disk image', 'Later'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response !== 0) return;
+  const err = await shell.openPath(res.path);
+  if (err) shell.showItemInFolder(res.path);
 }
 
 async function checkForUpdates() {

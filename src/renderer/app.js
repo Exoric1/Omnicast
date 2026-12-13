@@ -2184,6 +2184,7 @@ function paintUpdate(s) {
   btnLater.textContent = 'Not now';
   hint.classList.remove('hidden');
   btnDownload.textContent = 'Download update';
+  btnInstall.textContent = s.manualInstall ? 'Open the installer' : 'Restart and install';
 
   // An offer, a download or a ready update is the main event, and the source
   // editor stays out of the way. Anything else means the editor *is* the point.
@@ -2206,8 +2207,9 @@ function paintUpdate(s) {
       ? String(s.releaseName)
       : 'A newer version of Omnicast is ready to download.';
     btnDownload.classList.remove('hidden');
-    hint.textContent =
-      'Omnicast will download the update, close itself, install it, and reopen on the new version. Nothing is uploaded.';
+    hint.textContent = s.manualInstall
+      ? 'Omnicast will download the new disk image. Dragging the app into Applications finishes it, because macOS will not replace an unsigned app by itself. Nothing is uploaded.'
+      : 'Omnicast will download the update, close itself, install it, and reopen on the new version. Nothing is uploaded.';
   } else if (s.status === 'downloading') {
     $('update-title').textContent = `Downloading${s.latestVersion ? ` v${s.latestVersion}` : ''}…`;
     $('update-subtitle').textContent = 'This carries on in the background — you can keep converting.';
@@ -2219,11 +2221,14 @@ function paintUpdate(s) {
   } else if (s.status === 'ready') {
     icon.className = 'update-icon ready';
     $('update-title').textContent = `Omnicast ${s.latestVersion} is ready to install`;
-    $('update-subtitle').textContent = 'Restart now to finish the update.';
+    $('update-subtitle').textContent = s.manualInstall
+      ? 'The disk image is downloaded and waiting.'
+      : 'Restart now to finish the update.';
     btnInstall.classList.remove('hidden');
     btnLater.textContent = 'Later';
-    hint.textContent =
-      'Omnicast will close and reopen on the new version by itself. Anything still in the queue is lost, so finish conversions first.';
+    hint.textContent = s.manualInstall
+      ? 'The disk image is in your Downloads folder. Drag Omnicast into Applications and choose Replace to finish.'
+      : 'Omnicast will close and reopen on the new version by itself. Anything still in the queue is lost, so finish conversions first.';
   } else if (s.status === 'installing') {
     icon.className = 'update-icon ready';
     $('update-title').textContent = 'Installing update…';

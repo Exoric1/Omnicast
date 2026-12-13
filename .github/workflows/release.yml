@@ -1,0 +1,103 @@
+name: Release
+
+# The macOS half of a release.
+#
+# `npm run release` on Windows bumps the version, builds the installer, creates
+# the release as a draft and attaches the Windows files, then pushes the
+# `v<version>` tag. That tag starts this workflow, which packs the Mac app on a
+# Mac (electron-builder cannot do it anywhere else), attaches the disk images,
+# zips and update manifest, and publishes the release once both platforms are on
+# it. A release therefore cannot become public with only one platform.
+#
+# If the tag push did not start it - Actions were off, or a job failed - run it
+# by hand: Actions > Release > Run workflow, and give it the tag.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to finish, for example v1.3.2'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  mac:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x64
+          - runner: macos-15
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Check out the release's commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build the Mac app
+        run: npm run dist:mac:${{ matrix.arch }}
+
+      - name: Keep this architecture's update manifest apart
+        run: mv dist/latest-mac.yml dist/latest-mac-${ARCH}.yml
+
+      - name: Check the app inside the disk image
+        run: npm run check:mac-artifacts -- --arch=${ARCH}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-${{ matrix.arch }}
+          if-no-files-found: error
+          path: |
+            dist/Omnicast-*-mac-${{ matrix.arch }}.dmg
+            dist/Omnicast-*-mac-${{ matrix.arch }}.zip
+            dist/latest-mac-${{ matrix.arch }}.yml
+
+  publish:
+    name: Attach macOS files and publish
+    needs: mac
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the release's commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: mac-artifacts
+          pattern: mac-*
+          merge-multiple: true
+
+      - name: Merge the two manifests, upload, and publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: node scripts/release-assets.js --tag="$TAG" --dir=mac-artifacts

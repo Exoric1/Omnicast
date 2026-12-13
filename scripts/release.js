@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * One command per release.
+ * One command per release, for both platforms.
  *
  *   npm run release                bump the patch version, check, build, publish
  *   npm run release -- --minor     bump the minor version instead
@@ -10,37 +10,43 @@
  *   npm run release -- --check     also run the full conversion matrix
  *   npm run release -- --skip-checks   build and publish without running checks
  *   npm run release -- --dry-run   do everything except touch GitHub
+ *   npm run release -- --finish    publish the release now that both platforms are on it
+ *   npm run release -- --wait      after pushing, wait for the macOS build to finish
  *
  * What it does, in order:
  *
  *   1. bumps the version and commits it
  *   2. runs the project's checks
- *   3. builds the installer (dist/Omnicast-Setup-<version>.exe and latest.yml)
- *   4. pushes the commit and the `v<version>` tag
- *   5. creates the GitHub release and attaches those two files
- *   6. reads the release back and checks that the manifest served at
- *      releases/latest/download/latest.yml matches the installer it points at
+ *   3. builds this machine's files (Windows: the installer and latest.yml)
+ *   4. creates the GitHub release for the tag as a **draft** and attaches them
+ *   5. pushes the commit and the `v<version>` tag
+ *   6. the tag starts `.github/workflows/release.yml`, which builds the macOS
+ *      disk image and zip on a Mac and attaches them (see scripts/release-assets.js)
+ *   7. when both platforms are attached, the release publishes itself, the
+ *      previous releases' installers are removed, and the served manifests are
+ *      read back
  *
- * The installer and the manifest are the release's own files, served straight
- * from GitHub, so an installed copy updates from
- * https://github.com/Exoric1/Omnicast/releases/latest/download/ with nothing
- * else to host.
+ * A release is never public with only one platform: while anything is missing it
+ * stays a draft, and `/releases/latest` does not serve a draft. That is what
+ * keeps a half-built release away from every installed copy.
  *
- * The GitHub token comes from the credential this machine already uses for
- * `git push` (Git Credential Manager). It is never printed and never written to
- * a file. There is no other secret to set up.
+ * The macOS build cannot run on Windows (electron-builder refuses: "Build for
+ * macOS is supported only on macOS"), and a Mac build made with Windows binaries
+ * in node_modules would be a broken app, so a Mac does the packing. Everything
+ * else - the version, the tag, the release, the Windows files, the checks - is
+ * this machine's job.
  */
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+const releaseAssets = require('./release-assets');
 
 const ROOT = path.join(__dirname, '..');
 const OWNER = 'Exoric1';
 const REPO = 'Omnicast';
-const API = 'https://api.github.com';
-const FEED = `https://github.com/${OWNER}/${REPO}/releases/latest/download`;
+const DIST = path.join(ROOT, 'dist');
 
 // Node refuses to spawn npm.cmd directly on Windows, so npm is run through the
 // script npm itself provides - which is exactly the npm that started this run.
@@ -117,72 +123,6 @@ function bytes(file) {
   return fs.readFileSync(file);
 }
 
-/** The token this machine already pushes with, read from the credential store. */
-function githubToken() {
-  let raw = '';
-  try {
-    raw = execFileSync('git', ['credential', 'fill'], {
-      cwd: ROOT,
-      encoding: 'utf8',
-      input: 'protocol=https\nhost=github.com\n\n',
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
-    });
-  } catch {
-    fail(
-      'this machine has no stored GitHub credential, so the release cannot be created.\n' +
-        'Push once with "git push" to sign in, then run this again.'
-    );
-  }
-  const line = raw.split('\n').find((l) => l.startsWith('password='));
-  const token = line ? line.slice('password='.length).trim() : '';
-  if (!token) fail('the stored GitHub credential has no token, so the release cannot be created.');
-  return token;
-}
-
-async function api(pathname, { method = 'GET', body, token, accept } = {}) {
-  const res = await fetch(`${API}${pathname}`, {
-    method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: accept || 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  let json = null;
-  try {
-    json = text ? JSON.parse(text) : null;
-  } catch {
-    json = null;
-  }
-  return { status: res.status, json, text };
-}
-
-async function uploadAsset(releaseId, file, token) {
-  const name = path.basename(file);
-  const blob = await fs.openAsBlob(file, { type: 'application/octet-stream' });
-  const url = `https://uploads.github.com/repos/${OWNER}/${REPO}/releases/${releaseId}/assets?name=${encodeURIComponent(name)}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/vnd.github+json',
-      'Content-Type': 'application/octet-stream',
-      'Content-Length': String(blob.size),
-    },
-    body: blob,
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    fail(`uploading ${name} failed: HTTP ${res.status} ${text.slice(0, 300)}`);
-  }
-  const json = await res.json();
-  process.stdout.write(`   uploaded ${name} (${(json.size / 1048576).toFixed(1)} MB)\n`);
-  return json;
-}
-
 // ---------------------------------------------------------------------------
 // arguments
 // ---------------------------------------------------------------------------
@@ -199,60 +139,30 @@ const CURRENT = flag('--current');
 const SKIP_CHECKS = flag('--skip-checks');
 const WITH_MATRIX = flag('--check');
 const DRY_RUN = flag('--dry-run');
+const FINISH = flag('--finish');
+const KEEP_OLD = flag('--keep-old');
+const WAIT_MINUTES = (() => {
+  const hit = value('--wait');
+  if (hit) return Number(hit) || 30;
+  return flag('--wait') ? 30 : 0;
+})();
 const NOTES_FILE = value('--notes-file');
 
 // ---------------------------------------------------------------------------
-// the run
+// building
 // ---------------------------------------------------------------------------
 
-async function main() {
-  // --- 0. is this a repository that can release? --------------------------
-  step('preflight');
-  try {
-    git(['rev-parse', '--git-dir']);
-  } catch {
-    fail('this folder is not a git repository. Run "git init" and add the remote first.');
-  }
-
-  const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
-  if (branch !== 'main' && !flag('--any-branch')) {
-    fail(`releases are cut from main, and this is "${branch}". Switch to main, or pass --any-branch.`);
-  }
-  const dirty = git(['status', '--porcelain']);
-  if (dirty) {
-    fail(`the working tree has uncommitted changes:\n${dirty}\n\nCommit them first: a release must be a commit you can point at.`);
-  }
-  process.stdout.write(`   branch ${branch}, clean tree\n`);
-
-  const token = DRY_RUN ? null : githubToken();
-  if (!DRY_RUN) process.stdout.write('   GitHub credential found\n');
-
-  // --- 1. version ---------------------------------------------------------
-  step('version');
-  if (!CURRENT) {
-    process.stdout.write(`   bumping the ${LEVEL} version\n`);
-    npm(['--no-git-tag-version', 'version', LEVEL]);
-  }
-  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  const version = pkg.version;
-  const tag = `v${version}`;
-  process.stdout.write(`   version ${version}, tag ${tag}\n`);
-
-  // --- 2. checks ----------------------------------------------------------
-  if (!SKIP_CHECKS) {
-    step('checks');
-    npm(['run', 'check']);
-    if (WITH_MATRIX) npm(['run', 'matrix']);
-  } else {
-    step('checks skipped');
-  }
-
-  // --- 3. build -----------------------------------------------------------
-  step('build');
+/**
+ * Build the Windows installer and prove that the manifest beside it is its own.
+ *
+ * Unchanged from the Windows-only release: this is the file the owner's PC
+ * already installs from, so nothing about it moves.
+ */
+function buildWindows(version) {
   npm(['run', 'dist']);
 
-  const installer = path.join(ROOT, 'dist', `Omnicast-Setup-${version}.exe`);
-  const manifest = path.join(ROOT, 'dist', 'latest.yml');
+  const installer = path.join(DIST, `Omnicast-Setup-${version}.exe`);
+  const manifest = path.join(DIST, 'latest.yml');
   for (const file of [installer, manifest]) {
     if (!fs.existsSync(file)) fail(`${path.relative(ROOT, file)} was not built`);
   }
@@ -269,8 +179,131 @@ async function main() {
   const size = fs.statSync(installer).size;
   process.stdout.write(`   ${path.basename(installer)}, ${(size / 1048576).toFixed(1)} MB, manifest matches\n`);
   process.stdout.write(`   sha512 ${expected}\n`);
+}
 
-  // --- 4. commit, push, tag ----------------------------------------------
+/**
+ * Build both Mac architectures on a Mac.
+ *
+ * Each architecture is packed separately so that electron-builder copies the
+ * native modules that were installed for it - an Intel build made on an Apple
+ * silicon machine would carry arm64 versions of sharp and canvas and be broken
+ * on the machine it is meant for. Each build writes its own `latest-mac.yml`, so
+ * they are kept apart and merged afterwards into the one manifest
+ * electron-updater reads.
+ */
+function buildMac(version) {
+  const built = [];
+  for (const arch of releaseAssets.MAC_ARCHES) {
+    npm(['run', `dist:mac:${arch}`]);
+    const manifest = path.join(DIST, 'latest-mac.yml');
+    if (!fs.existsSync(manifest)) fail(`dist/latest-mac.yml was not written for ${arch}`);
+    const kept = path.join(DIST, `latest-mac-${arch}.yml`);
+    fs.renameSync(manifest, kept);
+    for (const ext of ['dmg', 'zip']) {
+      const file = path.join(DIST, `Omnicast-${version}-mac-${arch}.${ext}`);
+      if (!fs.existsSync(file)) fail(`${path.relative(ROOT, file)} was not built`);
+      built.push(file);
+    }
+  }
+
+  const merged = releaseAssets.assembleMacManifests(DIST, version);
+  const { parsed, problems } = releaseAssets.checkManifestAgainstFiles(merged, DIST, version);
+  if (problems.length) fail(`the macOS manifest does not match what was built:\n  - ${problems.join('\n  - ')}`);
+  process.stdout.write(
+    `   ${parsed.files.length} macOS files, both architectures in latest-mac.yml\n`
+  );
+  return built;
+}
+
+/** What a release attaches, and where each file comes from. */
+function printPlan(version) {
+  const wanted = releaseAssets.requiredFiles(version);
+  const here = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : null;
+
+  step('what this release attaches');
+  for (const [platform, files] of Object.entries(wanted)) {
+    for (const name of files) {
+      const built = fs.existsSync(path.join(DIST, name));
+      const source = built ? 'built here' : here === platform ? 'MISSING' : 'built by the Mac (GitHub Actions)';
+      console.log(`   ${name.padEnd(42)} ${source}`);
+    }
+  }
+  const extras = releaseAssets.optionalFiles(version).filter((f) => fs.existsSync(path.join(DIST, f)));
+  for (const name of extras) console.log(`   ${name.padEnd(42)} built here (optional)`);
+}
+
+// ---------------------------------------------------------------------------
+// the run
+// ---------------------------------------------------------------------------
+
+async function main() {
+  // --- 0. is this a repository that can release? --------------------------
+  step('preflight');
+  try {
+    git(['rev-parse', '--git-dir']);
+  } catch {
+    fail('this folder is not a git repository. Run "git init" and add the remote first.');
+  }
+
+  const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
+  if (branch !== 'main' && !flag('--any-branch') && !FINISH) {
+    fail(`releases are cut from main, and this is "${branch}". Switch to main, or pass --any-branch.`);
+  }
+  const dirty = git(['status', '--porcelain']);
+  if (dirty && !FINISH) {
+    fail(`the working tree has uncommitted changes:\n${dirty}\n\nCommit them first: a release must be a commit you can point at.`);
+  }
+  process.stdout.write(`   branch ${branch}${dirty ? '' : ', clean tree'}\n`);
+
+  const token = DRY_RUN ? null : releaseAssets.githubToken();
+  if (!DRY_RUN) process.stdout.write('   GitHub credential found\n');
+
+  // --- 1. version ---------------------------------------------------------
+  step('version');
+  if (!CURRENT && !FINISH) {
+    process.stdout.write(`   bumping the ${LEVEL} version\n`);
+    npm(['--no-git-tag-version', 'version', LEVEL]);
+  }
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const version = pkg.version;
+  const tag = `v${version}`;
+  process.stdout.write(`   version ${version}, tag ${tag}\n`);
+
+  // --- finishing a release that was built in two places -------------------
+  if (FINISH) {
+    step('publish');
+    const result = await releaseAssets.publishFromFolder({ tag, dir: DIST, token, keepOld: KEEP_OLD });
+    if (!result.published) {
+      fail(`release ${tag} is still a draft: it is missing ${Object.keys(result.missing).join(' and ')}.`);
+    }
+    return;
+  }
+
+  // --- 2. checks ----------------------------------------------------------
+  if (!SKIP_CHECKS) {
+    step('checks');
+    npm(['run', 'check']);
+    if (WITH_MATRIX) npm(['run', 'matrix']);
+  } else {
+    step('checks skipped');
+  }
+
+  // --- 3. build this machine's files --------------------------------------
+  step('build');
+  if (process.platform === 'win32') {
+    buildWindows(version);
+  } else if (process.platform === 'darwin') {
+    buildMac(version);
+  } else {
+    fail(
+      'this machine is neither Windows nor macOS, so it cannot build a release that installs anywhere.\n' +
+        'Run "npm run release" on Windows or on a Mac.'
+    );
+  }
+
+  printPlan(version);
+
+  // --- 4. commit, and check the tag is free -------------------------------
   step('commit and tag');
   const bumpCommit = CURRENT ? false : Boolean(git(['status', '--porcelain']));
   if (bumpCommit) {
@@ -289,11 +322,79 @@ async function main() {
   if (tagOnRemote) fail(`the tag ${tag} already exists on origin. Bump the version for a new release.`);
 
   if (DRY_RUN) {
-    process.stdout.write(`   dry run: would push ${branch} and ${tag}, then create the release\n`);
-    console.log(`\ndry run finished: ${version} built and verified, nothing was published.`);
+    process.stdout.write(`   dry run: would push ${branch} and ${tag}, create the draft release, and let the Mac finish it\n`);
+    console.log(`\ndry run finished: ${version} built and verified here, nothing was published.`);
     return;
   }
 
+  // --- 5. the release, created as a draft before the tag is pushed --------
+  // The macOS build looks the draft up by tag, so it has to be there first.
+  step('GitHub release (draft)');
+  const notes = (() => {
+    if (NOTES_FILE && fs.existsSync(path.resolve(ROOT, NOTES_FILE))) {
+      return fs.readFileSync(path.resolve(ROOT, NOTES_FILE), 'utf8').trim();
+    }
+    let log = '';
+    try {
+      const previous = git(['describe', '--tags', '--abbrev=0', `${tag}^`], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      log = git(['log', `${previous}..HEAD`, '--pretty=- %s']).split('\n').slice(0, 40).join('\n');
+    } catch {
+      log = '';
+    }
+    const head =
+      `Omnicast ${version} for Windows 10 and 11 (x64) and for macOS (Apple silicon and Intel).\n\n` +
+      `**Windows:** \`Omnicast-Setup-${version}.exe\` — installed copies update themselves.\n` +
+      `**macOS:** \`Omnicast-${version}-mac-arm64.dmg\` (Apple silicon) or \`Omnicast-${version}-mac-x64.dmg\` (Intel).`;
+    const tail =
+      'The installer, the disk images, the zips and the update manifests are attached to this release. ' +
+      'Installed copies update from this release folder by themselves and ask before anything is installed.';
+    return [head, log, tail].filter(Boolean).join('\n\n');
+  })();
+
+  let release = await releaseAssets.findRelease(tag, token);
+  if (release) {
+    process.stdout.write(`   release ${tag} already exists, updating it\n`);
+    const patched = await releaseAssets.api(`/repos/${OWNER}/${REPO}/releases/${release.id}`, {
+      method: 'PATCH',
+      token,
+      body: { name: `Omnicast ${version}`, body: notes, draft: true, prerelease: false },
+    });
+    if (patched.status >= 300) fail(`updating release ${tag} failed: HTTP ${patched.status}`);
+    release = patched.json;
+  } else {
+    const created = await releaseAssets.api(`/repos/${OWNER}/${REPO}/releases`, {
+      method: 'POST',
+      token,
+      body: { tag_name: tag, name: `Omnicast ${version}`, body: notes, draft: true, prerelease: false },
+    });
+    if (created.status >= 300 || !created.json) {
+      fail(
+        `creating the release failed: HTTP ${created.status} ${created.text.slice(0, 400)}\n` +
+          'Check that the stored credential can write to this repository.'
+      );
+    }
+    release = created.json;
+  }
+  process.stdout.write(`   draft ${tag}: ${release.html_url}\n`);
+
+  step('upload');
+  const mine = [...releaseAssets.requiredFiles(version)[process.platform === 'win32' ? 'windows' : 'mac']];
+  const optional = releaseAssets.optionalFiles(version).filter((f) => fs.existsSync(path.join(DIST, f)));
+  for (const name of [...mine, ...optional]) {
+    const file = path.join(DIST, name);
+    if (!fs.existsSync(file)) continue;
+    const existing = (release.assets || []).find((a) => a.name === name);
+    if (existing) {
+      await releaseAssets.api(`/repos/${OWNER}/${REPO}/releases/assets/${existing.id}`, { method: 'DELETE', token });
+      process.stdout.write(`   replacing ${name}\n`);
+    }
+    await releaseAssets.uploadAsset(release.id, file, token);
+  }
+
+  // --- 6. push: the tag is what builds the other platform ------------------
+  step('push');
   git(['push', 'origin', branch]);
   process.stdout.write(`   pushed ${branch}\n`);
 
@@ -306,106 +407,40 @@ async function main() {
   git(['push', 'origin', tag]);
   process.stdout.write(`   pushed ${tag}\n`);
 
-  // --- 5. the GitHub release ---------------------------------------------
-  step('GitHub release');
+  step('macOS build');
+  process.stdout.write(
+    `   the tag starts .github/workflows/release.yml, which builds the macOS files on a Mac\n` +
+      `   watch: https://github.com/${OWNER}/${REPO}/actions\n`
+  );
 
-  const notes = (() => {
-    if (NOTES_FILE && fs.existsSync(path.resolve(ROOT, NOTES_FILE))) {
-      return fs.readFileSync(path.resolve(ROOT, NOTES_FILE), 'utf8').trim();
+  if (WAIT_MINUTES > 0) {
+    const deadline = Date.now() + WAIT_MINUTES * 60 * 1000;
+    const everyPlatform = async () => {
+      const current = await releaseAssets.findRelease(tag, token);
+      const have = new Set(((current && current.assets) || []).map((a) => a.name));
+      return Object.values(releaseAssets.requiredFiles(version))
+        .flat()
+        .every((name) => have.has(name));
+    };
+    while (Date.now() < deadline && !(await everyPlatform().catch(() => false))) {
+      process.stdout.write('   waiting for the macOS build to finish…\n');
+      await new Promise((r) => setTimeout(r, 20000));
     }
-    let log = '';
-    try {
-      // The first release has no previous tag; that is not an error worth printing.
-      const previous = git(['describe', '--tags', '--abbrev=0', `${tag}^`], {
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-      log = git(['log', `${previous}..HEAD`, '--pretty=- %s']).split('\n').slice(0, 40).join('\n');
-    } catch {
-      log = '';
-    }
-    const head = `Omnicast ${version} for Windows 10 and 11 (x64).`;
-    const tail =
-      'The installer and latest.yml are attached to this release. Installed copies update ' +
-      'from this release folder by themselves and ask before anything is installed.';
-    return [head, log, tail].filter(Boolean).join('\n\n');
-  })();
-
-  let release = await api(`/repos/${OWNER}/${REPO}/releases/tags/${tag}`, { token });
-  if (release.status === 200 && release.json) {
-    process.stdout.write(`   release ${tag} already exists, updating it\n`);
-    const patch = await api(`/repos/${OWNER}/${REPO}/releases/${release.json.id}`, {
-      method: 'PATCH',
-      token,
-      body: { name: `Omnicast ${version}`, body: notes, draft: false, prerelease: false },
-    });
-    release = patch;
-  } else {
-    const created = await api(`/repos/${OWNER}/${REPO}/releases`, {
-      method: 'POST',
-      token,
-      body: {
-        tag_name: tag,
-        name: `Omnicast ${version}`,
-        body: notes,
-        draft: false,
-        prerelease: false,
-      },
-    });
-    if (created.status >= 300 || !created.json) {
-      fail(
-        `creating the release failed: HTTP ${created.status} ${created.text.slice(0, 400)}\n` +
-          'Check that the stored credential can write to this repository.'
-      );
-    }
-    release = created;
-  }
-
-  const releaseId = release.json.id;
-  process.stdout.write(`   ${release.json.html_url}\n`);
-
-  // Uploading twice would leave two assets with the same name, so replace.
-  for (const name of [path.basename(installer), path.basename(manifest)]) {
-    const existing = (release.json.assets || []).find((a) => a.name === name);
-    if (existing) {
-      process.stdout.write(`   replacing ${name}\n`);
-      await api(`/repos/${OWNER}/${REPO}/releases/assets/${existing.id}`, { method: 'DELETE', token });
+    if (!(await everyPlatform().catch(() => false))) {
+      fail(`${tag} is still a draft after ${WAIT_MINUTES} minutes. Run "npm run release -- --finish" once the Mac has finished.`);
     }
   }
 
-  step('upload');
-  await uploadAsset(releaseId, installer, token);
-  await uploadAsset(releaseId, manifest, token);
-
-  // --- 6. read it back ----------------------------------------------------
-  step('verify');
-  const after = await api(`/repos/${OWNER}/${REPO}/releases/${releaseId}`, { token });
-  const names = (after.json.assets || []).map((a) => a.name);
-  for (const name of [path.basename(installer), path.basename(manifest)]) {
-    if (!names.includes(name)) fail(`${name} is not on the release`);
+  // One look here too, so a Mac build that finished in the background (or
+  // straight after the wait) is published without another command.
+  const result = await releaseAssets.publishFromFolder({ tag, dir: DIST, token, keepOld: KEEP_OLD });
+  if (!result.published) {
+    process.stdout.write(
+      `\n${tag} is a draft until the macOS files are on it.\n` +
+        `When the Actions run finishes it publishes itself; to check by hand:\n` +
+        `   npm run release -- --finish\n`
+    );
   }
-  if (after.json.draft) fail('the release is still a draft, so /releases/latest would skip it');
-  process.stdout.write(`   both files are on the release: ${names.join(', ')}\n`);
-
-  // The app reads exactly this address, so it is the one worth testing.
-  const served = await fetch(`${FEED}/latest.yml`, { redirect: 'follow' });
-  if (!served.ok) fail(`the manifest at ${FEED}/latest.yml returned HTTP ${served.status}`);
-  const servedText = await served.text();
-  const servedVersion = (servedText.match(/^version:\s*(.+)$/m) || [])[1];
-  if (!servedVersion || servedVersion.trim() !== version) {
-    fail(`${FEED}/latest.yml serves version ${servedVersion}, not ${version}`);
-  }
-  if (!servedText.includes(expected)) {
-    fail(`${FEED}/latest.yml does not carry the sha512 of the installer on this release`);
-  }
-  const servedInstaller = await fetch(`${FEED}/${path.basename(installer)}`, {
-    method: 'HEAD',
-    redirect: 'follow',
-  });
-  if (!servedInstaller.ok) fail(`${FEED}/${path.basename(installer)} returned HTTP ${servedInstaller.status}`);
-  process.stdout.write(`   ${FEED}/latest.yml serves ${servedVersion} with the matching sha512\n`);
-
-  console.log(`\nReleased Omnicast ${version}: ${release.json.html_url}`);
-  console.log('Installed copies will find it at the address built into the app.');
 }
 
 main().catch((err) => {

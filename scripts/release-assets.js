@@ -1,0 +1,474 @@
+'use strict';
+
+/**
+ * Every platform's files on one GitHub release, and a release that cannot go
+ * out with only one platform.
+ *
+ * A release is built on two machines. `npm run release` on Windows builds the
+ * installer; the macOS build needs macOS, so the `v<version>` tag starts a
+ * GitHub Actions run that builds the disk image and the zip on a Mac and calls
+ * this script. This script is the one place that:
+ *
+ *   - uploads a folder of build files to the release for a tag
+ *   - merges the two per-architecture macOS manifests into the single
+ *     `latest-mac.yml` that electron-updater reads
+ *   - refuses to publish the release until every platform's files are on it
+ *   - deletes the previous releases' installers, so only the newest release
+ *     carries the big files
+ *   - reads what GitHub actually serves back, at the address built into the app
+ *
+ *   node scripts/release-assets.js --tag=v1.3.2 --dir=dist
+ *   node scripts/release-assets.js --tag=v1.3.2 --dir=dist/mac --keep-old
+ *   node scripts/release-assets.js --tag=v1.3.2 --dir=dist --check-only
+ *
+ * The release stays a **draft** while anything is missing, and `/releases/latest`
+ * never serves a draft, so an installed copy cannot be offered half a release.
+ *
+ * The GitHub token is the one this machine already pushes with, read from the
+ * credential store, or `GITHUB_TOKEN` when a workflow supplies it. It is never
+ * printed and never written to a file.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { execFileSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const OWNER = 'Exoric1';
+const REPO = 'Omnicast';
+const API = 'https://api.github.com';
+const FEED = `https://github.com/${OWNER}/${REPO}/releases/latest/download`;
+
+const MAC_ARCHES = ['x64', 'arm64'];
+
+// ---------------------------------------------------------------------------
+// what a complete release holds
+// ---------------------------------------------------------------------------
+
+function windowsFiles(version) {
+  return [`Omnicast-Setup-${version}.exe`, 'latest.yml'];
+}
+
+function macFiles(version) {
+  const files = [];
+  for (const arch of MAC_ARCHES) {
+    files.push(`Omnicast-${version}-mac-${arch}.dmg`);
+    files.push(`Omnicast-${version}-mac-${arch}.zip`);
+  }
+  files.push('latest-mac.yml');
+  return files;
+}
+
+/** Every file a release must carry, by platform. */
+function requiredFiles(version) {
+  return { windows: windowsFiles(version), mac: macFiles(version) };
+}
+
+/** Files that are welcome but not required (differential-update data). */
+function optionalFiles(version) {
+  return [`Omnicast-Setup-${version}.exe.blockmap`];
+}
+
+const OLD_ASSET = /^(Omnicast-Setup-.*\.exe(\.blockmap)?|Omnicast-.*\.(dmg|zip|blockmap)|latest(-mac)?\.yml)$/;
+
+// ---------------------------------------------------------------------------
+// small helpers
+// ---------------------------------------------------------------------------
+
+function say(text) {
+  process.stdout.write(`${text}\n`);
+}
+
+function sha512Base64(file) {
+  return crypto.createHash('sha512').update(fs.readFileSync(file)).digest('base64');
+}
+
+function fail(message) {
+  process.stderr.write(`\nrelease assets stopped: ${message}\n`);
+  process.exit(1);
+}
+
+function githubToken() {
+  if (process.env.GITHUB_TOKEN) return process.env.GITHUB_TOKEN;
+  let raw = '';
+  try {
+    raw = execFileSync('git', ['credential', 'fill'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      input: 'protocol=https\nhost=github.com\n\n',
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
+    });
+  } catch {
+    fail(
+      'no GitHub credential was found. Push once with "git push" to sign in, ' +
+        'or run this from GitHub Actions, which supplies GITHUB_TOKEN.'
+    );
+  }
+  const line = raw.split('\n').find((l) => l.startsWith('password='));
+  const token = line ? line.slice('password='.length).trim() : '';
+  if (!token) fail('the stored GitHub credential has no token.');
+  return token;
+}
+
+async function api(pathname, { method = 'GET', body, token } = {}) {
+  const res = await fetch(`${API}${pathname}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  return { status: res.status, json, text };
+}
+
+async function uploadAsset(releaseId, file, token) {
+  const name = path.basename(file);
+  const blob = await fs.openAsBlob(file, { type: 'application/octet-stream' });
+  const url = `https://uploads.github.com/repos/${OWNER}/${REPO}/releases/${releaseId}/assets?name=${encodeURIComponent(name)}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(blob.size),
+    },
+    body: blob,
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    fail(`uploading ${name} failed: HTTP ${res.status} ${text.slice(0, 300)}`);
+  }
+  const json = await res.json();
+  say(`   uploaded ${name} (${(json.size / 1048576).toFixed(1)} MB)`);
+  return json;
+}
+
+/** The release for a tag, draft or not. `null` when it does not exist. */
+async function findRelease(tag, token) {
+  const res = await api(`/repos/${OWNER}/${REPO}/releases/tags/${tag}`, { token });
+  if (res.status === 404) return null;
+  if (res.status !== 200 || !res.json) fail(`reading release ${tag} failed: HTTP ${res.status}`);
+  return res.json;
+}
+
+// ---------------------------------------------------------------------------
+// the macOS update manifest
+// ---------------------------------------------------------------------------
+
+/**
+ * Read the parts of a `latest-mac.yml` this project writes.
+ *
+ * Only the shape electron-builder produces is understood, and only the fields
+ * that matter: the version, the files it lists and the release date. A full YAML
+ * parser is not required for a document with one list in it, and not depending
+ * on one is what lets the publish job run without installing anything.
+ */
+function parseManifest(text) {
+  const version = ((text.match(/^version:\s*(.+)$/m) || [])[1] || '').trim();
+  const releaseDate = ((text.match(/^releaseDate:\s*(.+)$/m) || [])[1] || '').trim();
+  const files = [];
+  for (const block of text.split(/\n(?=\s*-\s+url:)/)) {
+    const url = ((block.match(/^\s*-\s+url:\s*(.+)$/m) || [])[1] || '').trim().replace(/^['"]|['"]$/g, '');
+    if (!url) continue;
+    const sha512 = ((block.match(/^\s+sha512:\s*(.+)$/m) || [])[1] || '').trim().replace(/^['"]|['"]$/g, '');
+    const size = Number((((block.match(/^\s+size:\s*(.+)$/m) || [])[1] || '0').trim()));
+    files.push({ url, sha512, size });
+  }
+  return { version, releaseDate, files };
+}
+
+/**
+ * One manifest for both architectures.
+ *
+ * electron-builder writes `latest-mac.yml` for whichever architecture it just
+ * built, so two builds leave one file naming one architecture. electron-updater
+ * reads a single manifest and picks a download by looking for "arm64" in its
+ * name — Apple silicon prefers those, Intel machines refuse them — so the file
+ * list has to hold both. The top-level `path` and `sha512` keep naming the Intel
+ * zip, which is what the oldest updater builds fall back to.
+ */
+function mergeManifests(parts) {
+  if (!parts.length) fail('there are no macOS manifests to merge');
+  const parsed = parts.map((p) => (typeof p === 'string' ? parseManifest(p) : p));
+  const version = parsed[0].version;
+  if (!version) fail('a macOS manifest has no version');
+  for (const p of parsed) {
+    if (p.version !== version) fail(`macOS manifests disagree on the version: ${version} and ${p.version}`);
+  }
+
+  const seen = new Map();
+  for (const p of parsed) for (const f of p.files) if (!seen.has(f.url)) seen.set(f.url, f);
+  const files = [...seen.values()].sort((a, b) => {
+    const rank = (f) => `${/\.zip$/i.test(f.url) ? 0 : 1}${/arm64/.test(f.url) ? 1 : 0}`;
+    return rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0;
+  });
+  if (!files.length) fail('the macOS manifests list no files');
+
+  const primary = files.find((f) => /\.zip$/i.test(f.url) && !/arm64/.test(f.url)) || files[0];
+  const lines = [`version: ${version}`, 'files:'];
+  for (const f of files) {
+    lines.push(`  - url: ${f.url}`);
+    lines.push(`    sha512: "${f.sha512}"`);
+    lines.push(`    size: ${f.size}`);
+  }
+  lines.push(`path: ${primary.url}`);
+  lines.push(`sha512: "${primary.sha512}"`);
+  if (parsed[0].releaseDate) lines.push(`releaseDate: '${parsed[0].releaseDate.replace(/^['"]|['"]$/g, '')}'`);
+  lines.push('');
+  return lines.join('\n');
+}
+
+/** Do the manifest's own numbers match the files beside it? */
+function checkManifestAgainstFiles(manifestText, dir, version) {
+  const parsed = parseManifest(manifestText);
+  if (parsed.version !== version) {
+    fail(`latest-mac.yml says version ${parsed.version}, but this is ${version}`);
+  }
+  const problems = [];
+  for (const f of parsed.files) {
+    const file = path.join(dir, path.basename(f.url));
+    if (!fs.existsSync(file)) {
+      problems.push(`${f.url} is listed in latest-mac.yml but was not built`);
+      continue;
+    }
+    if (sha512Base64(file) !== f.sha512) problems.push(`${f.url} does not match the sha512 in latest-mac.yml`);
+    if (fs.statSync(file).size !== f.size) problems.push(`${f.url} does not match the size in latest-mac.yml`);
+  }
+  const zipArches = parsed.files
+    .map((f) => /\.zip$/i.test(f.url) && (f.url.includes('arm64') ? 'arm64' : 'x64'))
+    .filter(Boolean);
+  for (const arch of MAC_ARCHES) {
+    if (!zipArches.includes(arch)) problems.push(`latest-mac.yml has no ${arch} zip, so ${arch} Macs get no update`);
+  }
+  return { parsed, problems };
+}
+
+/**
+ * Turn a folder that holds one architecture's build into one that holds both.
+ *
+ * `latest-mac-x64.yml` and `latest-mac-arm64.yml` are what the two CI jobs call
+ * their manifests; they are merged into `latest-mac.yml` and removed, so the
+ * folder holds exactly what a release should carry.
+ */
+function assembleMacManifests(dir, version) {
+  const partials = MAC_ARCHES.map((arch) => path.join(dir, `latest-mac-${arch}.yml`)).filter((f) =>
+    fs.existsSync(f)
+  );
+  const target = path.join(dir, 'latest-mac.yml');
+  if (!partials.length) {
+    if (!fs.existsSync(target)) fail(`no macOS update manifest was found in ${path.relative(ROOT, dir)}`);
+    return mergeManifests([fs.readFileSync(target, 'utf8')]);
+  }
+  const merged = mergeManifests(partials.map((f) => fs.readFileSync(f, 'utf8')));
+  fs.writeFileSync(target, merged, 'utf8');
+  for (const f of partials) fs.rmSync(f, { force: true });
+  say(`   merged ${partials.map((f) => path.basename(f)).join(' + ')} into latest-mac.yml`);
+  return merged;
+}
+
+// ---------------------------------------------------------------------------
+// upload a folder, then try to publish
+// ---------------------------------------------------------------------------
+
+/**
+ * Upload everything in `dir` that belongs on the release, then publish it if
+ * every platform is there.
+ *
+ * @returns {Promise<{published: boolean, missing: Record<string, string[]>}>}
+ */
+async function publishFromFolder({ tag, dir, token, keepOld = false, checkOnly = false }) {
+  const version = tag.replace(/^v/, '');
+  const release = await findRelease(tag, token);
+  if (!release) {
+    fail(`there is no release for ${tag}. Run "npm run release" first: it creates the release and builds the Windows installer.`);
+  }
+
+  const wanted = requiredFiles(version);
+  const onDisk = [];
+  for (const f of [...wanted.windows, ...wanted.mac, ...optionalFiles(version)]) {
+    const file = path.join(dir, f);
+    if (fs.existsSync(file)) onDisk.push(file);
+  }
+
+  // The macOS manifest is rebuilt from the two architectures before upload, and
+  // checked against the files it names, so a manifest and a disk image can never
+  // disagree on the release.
+  const macManifest = path.join(dir, 'latest-mac.yml');
+  const anyMac = MAC_ARCHES.some((arch) => fs.existsSync(path.join(dir, `latest-mac-${arch}.yml`)));
+  if (anyMac || (!checkOnly && fs.existsSync(macManifest))) {
+    if (!checkOnly) {
+      assembleMacManifests(dir, version);
+    }
+    if (fs.existsSync(macManifest)) {
+      const { problems } = checkManifestAgainstFiles(fs.readFileSync(macManifest, 'utf8'), dir, version);
+      if (problems.length) fail(`the macOS manifest does not match what was built:\n  - ${problems.join('\n  - ')}`);
+      if (!onDisk.includes(macManifest)) onDisk.push(macManifest);
+      say('   latest-mac.yml matches the disk images and zips beside it, for both architectures');
+    }
+  }
+
+  if (!checkOnly && onDisk.length) {
+    const names = new Set(release.assets.map((a) => a.name));
+    const replace = onDisk.filter((f) => names.has(path.basename(f)));
+    for (const f of replace) {
+      const asset = release.assets.find((a) => a.name === path.basename(f));
+      await api(`/repos/${OWNER}/${REPO}/releases/assets/${asset.id}`, { method: 'DELETE', token });
+      say(`   replacing ${asset.name}`);
+    }
+    for (const f of onDisk) {
+      if (replace.includes(f)) continue;
+      await uploadAsset(release.id, f, token);
+    }
+  }
+
+  // What the release carries now, not what this machine built: the Windows
+  // installer came from the owner's PC and the macOS files from a Mac.
+  const after = await api(`/repos/${OWNER}/${REPO}/releases/${release.id}`, { token });
+  const have = new Set((after.json.assets || []).map((a) => a.name));
+  const missing = {};
+  for (const [platform, files] of Object.entries(wanted)) {
+    const gaps = files.filter((f) => !have.has(f));
+    if (gaps.length) missing[platform] = gaps;
+  }
+
+  if (Object.keys(missing).length) {
+    say('');
+    for (const [platform, gaps] of Object.entries(missing)) {
+      say(`   still missing for ${platform}: ${gaps.join(', ')}`);
+    }
+    say(`   release ${tag} stays a DRAFT: it goes public only when every platform is on it.`);
+    return { published: false, missing };
+  }
+
+  if (checkOnly) {
+    say(`   release ${tag} has every file for every platform${after.json.draft ? ' (still a draft)' : ''}`);
+    return { published: false, missing };
+  }
+
+  if (after.json.draft) {
+    const patched = await api(`/repos/${OWNER}/${REPO}/releases/${release.id}`, {
+      method: 'PATCH',
+      token,
+      body: { draft: false, prerelease: false },
+    });
+    if (patched.status >= 300) fail(`publishing ${tag} failed: HTTP ${patched.status} ${patched.text.slice(0, 300)}`);
+    say(`   published ${tag}: ${patched.json.html_url}`);
+  } else {
+    say(`   ${tag} was already public`);
+  }
+
+  if (!keepOld) await removeOldInstallers(tag, token);
+
+  await verifyServed(version, token);
+  return { published: true, missing };
+}
+
+/** The files are useless on an older release but still count against the quota. */
+async function removeOldInstallers(tag, token) {
+  const list = await api(`/repos/${OWNER}/${REPO}/releases?per_page=50`, { token });
+  if (list.status !== 200 || !Array.isArray(list.json)) {
+    say('   could not read the older releases, so their installers were left alone');
+    return;
+  }
+  for (const release of list.json) {
+    if (release.tag_name === tag) continue;
+    const old = (release.assets || []).filter((a) => OLD_ASSET.test(a.name));
+    for (const asset of old) {
+      const res = await api(`/repos/${OWNER}/${REPO}/releases/assets/${asset.id}`, { method: 'DELETE', token });
+      if (res.status === 204) say(`   removed ${asset.name} from ${release.tag_name}`);
+    }
+  }
+}
+
+/** Read the address built into the app back, the way an installed copy does. */
+async function verifyServed(version, token) {
+  const win = await fetch(`${FEED}/latest.yml`, { redirect: 'follow' });
+  if (!win.ok) fail(`${FEED}/latest.yml returned HTTP ${win.status}`);
+  const winText = await win.text();
+  const winVersion = ((winText.match(/^version:\s*(.+)$/m) || [])[1] || '').trim();
+  if (winVersion !== version) fail(`${FEED}/latest.yml serves version ${winVersion}, not ${version}`);
+
+  const mac = await fetch(`${FEED}/latest-mac.yml`, { redirect: 'follow' });
+  if (!mac.ok) fail(`${FEED}/latest-mac.yml returned HTTP ${mac.status}`);
+  const macText = await mac.text();
+  const macManifest = parseManifest(macText);
+  if (macManifest.version !== version) fail(`${FEED}/latest-mac.yml serves version ${macManifest.version}, not ${version}`);
+  for (const arch of MAC_ARCHES) {
+    if (!macManifest.files.some((f) => /\.zip$/i.test(f.url) && (arch === 'arm64' ? f.url.includes('arm64') : !f.url.includes('arm64')))) {
+      fail(`${FEED}/latest-mac.yml offers no ${arch} zip`);
+    }
+  }
+
+  for (const name of [...windowsFiles(version), ...macFiles(version)]) {
+    const res = await fetch(`${FEED}/${name}`, { method: 'HEAD', redirect: 'follow' });
+    if (!res.ok) fail(`${FEED}/${name} returned HTTP ${res.status}`);
+  }
+  say(`   ${FEED} serves ${version} for Windows and for both Mac architectures`);
+}
+
+// ---------------------------------------------------------------------------
+// command line
+// ---------------------------------------------------------------------------
+
+if (require.main === module) {
+  const argv = process.argv.slice(2);
+  const value = (name, fallback = null) => {
+    const hit = argv.find((a) => a.startsWith(`${name}=`));
+    return hit ? hit.slice(name.length + 1) : fallback;
+  };
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const tag = value('--tag', `v${pkg.version}`);
+  const dir = path.resolve(ROOT, value('--dir', 'dist'));
+
+  if (tag.replace(/^v/, '') !== pkg.version) {
+    fail(`the tag says ${tag} but package.json says ${pkg.version}: check out the release's own commit`);
+  }
+  if (!fs.existsSync(dir)) fail(`${dir} does not exist`);
+
+  (async () => {
+    const token = githubToken();
+    await publishFromFolder({
+      tag,
+      dir,
+      token,
+      keepOld: argv.includes('--keep-old'),
+      checkOnly: argv.includes('--check-only'),
+    });
+  })().catch((err) => {
+    process.stderr.write(`\nrelease assets failed: ${err && err.stack ? err.stack : err}\n`);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  OWNER,
+  REPO,
+  FEED,
+  MAC_ARCHES,
+  requiredFiles,
+  optionalFiles,
+  windowsFiles,
+  macFiles,
+  parseManifest,
+  mergeManifests,
+  checkManifestAgainstFiles,
+  assembleMacManifests,
+  publishFromFolder,
+  findRelease,
+  githubToken,
+  uploadAsset,
+  api,
+  sha512Base64,
+};
