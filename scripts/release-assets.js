@@ -229,16 +229,29 @@ function parseManifest(text) {
  */
 function mergeManifests(parts) {
   if (!parts.length) fail('there are no macOS manifests to merge');
-  const parsed = parts.map((p) => (typeof p === 'string' ? parseManifest(p) : p));
-  const version = parsed[0].version;
+  const parsed = parts.map((p) =>
+    typeof p === 'string' ? { parsed: parseManifest(p), arch: null } : { parsed: p.parsed || p, arch: p.arch || null }
+  );
+  const version = parsed[0].parsed.version;
   if (!version) fail('a macOS manifest has no version');
   for (const p of parsed) {
-    if (p.version !== version) fail(`macOS manifests disagree on the version: ${version} and ${p.version}`);
+    if (p.parsed.version !== version) fail(`macOS manifests disagree on the version: ${version} and ${p.parsed.version}`);
   }
 
+  // A build can list files for the other architecture too (electron-builder
+  // packs every architecture its config names), and those copies are packed on
+  // this machine with this machine's native modules. The numbers that belong to
+  // a file are the ones from the manifest of that file's own architecture, so
+  // an entry is replaced when the more specific manifest has it.
   const seen = new Map();
-  for (const p of parsed) for (const f of p.files) if (!seen.has(f.url)) seen.set(f.url, f);
-  const files = [...seen.values()].sort((a, b) => {
+  for (const p of parsed) {
+    for (const f of p.parsed.files) {
+      const owner = /arm64/.test(f.url) ? 'arm64' : 'x64';
+      const current = seen.get(f.url);
+      if (!current || (p.arch === owner && current.arch !== owner)) seen.set(f.url, { ...f, arch: p.arch });
+    }
+  }
+  const files = [...seen.values()].map(({ url, sha512, size }) => ({ url, sha512, size })).sort((a, b) => {
     const rank = (f) => `${/\.zip$/i.test(f.url) ? 0 : 1}${/arm64/.test(f.url) ? 1 : 0}`;
     return rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0;
   });
@@ -253,7 +266,8 @@ function mergeManifests(parts) {
   }
   lines.push(`path: ${primary.url}`);
   lines.push(`sha512: "${primary.sha512}"`);
-  if (parsed[0].releaseDate) lines.push(`releaseDate: '${parsed[0].releaseDate.replace(/^['"]|['"]$/g, '')}'`);
+  const releaseDate = parsed[0].parsed.releaseDate;
+  if (releaseDate) lines.push(`releaseDate: '${releaseDate.replace(/^['"]|['"]$/g, '')}'`);
   lines.push('');
   return lines.join('\n');
 }
@@ -299,7 +313,9 @@ function assembleMacManifests(dir, version) {
     if (!fs.existsSync(target)) fail(`no macOS update manifest was found in ${path.relative(ROOT, dir)}`);
     return mergeManifests([fs.readFileSync(target, 'utf8')]);
   }
-  const merged = mergeManifests(partials.map((f) => fs.readFileSync(f, 'utf8')));
+  const merged = mergeManifests(
+    partials.map((file) => ({ ...parseManifest(fs.readFileSync(file, 'utf8')), arch: /arm64/.test(path.basename(file)) ? 'arm64' : 'x64' }))
+  );
   fs.writeFileSync(target, merged, 'utf8');
   for (const f of partials) fs.rmSync(f, { force: true });
   say(`   merged ${partials.map((f) => path.basename(f)).join(' + ')} into latest-mac.yml`);
@@ -400,6 +416,17 @@ async function publishFromFolder({ tag, dir, token, keepOld = false, checkOnly =
   if (!keepOld) await removeOldInstallers(tag, token);
 
   await verifyServed(version, token);
+
+  // Read the release itself one more time. A file that answers at its download
+  // address but is no longer listed on the release is not on the release, and
+  // that is worth catching here rather than from a bug report.
+  const final = await findRelease(tag, token);
+  const listed = new Set(((final && final.assets) || []).map((a) => a.name));
+  const gone = Object.values(requiredFiles(version))
+    .flat()
+    .filter((name) => !listed.has(name));
+  if (gone.length) fail(`${tag} is published but does not list ${gone.join(', ')}`);
+
   return { published: true, missing };
 }
 
