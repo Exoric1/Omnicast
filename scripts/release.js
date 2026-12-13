@@ -327,8 +327,25 @@ async function main() {
     return;
   }
 
-  // --- 5. the release, created as a draft before the tag is pushed --------
-  // The macOS build looks the draft up by tag, so it has to be there first.
+  // --- 5. push: the tag is what builds the other platform ------------------
+  // The tag goes first. A draft created before its tag exists becomes a GitHub
+  // placeholder ("untagged-…") that never attaches to the tag, so the release
+  // is created once the tag is there. The macOS publish job waits for the
+  // release to appear, which makes this order safe.
+  step('push');
+  git(['push', 'origin', branch]);
+  process.stdout.write(`   pushed ${branch}\n`);
+
+  try {
+    // `git tag` refuses to move an existing tag, which is what we want.
+    git([...identityArgs(), 'tag', '-a', tag, '-m', `Omnicast ${version}`]);
+  } catch {
+    /* the tag already exists locally and points at the same commit */
+  }
+  git(['push', 'origin', tag]);
+  process.stdout.write(`   pushed ${tag}\n`);
+
+  // --- 6. the release, as a draft until every platform is on it -----------
   step('GitHub release (draft)');
   const notes = (() => {
     if (NOTES_FILE && fs.existsSync(path.resolve(ROOT, NOTES_FILE))) {
@@ -392,20 +409,6 @@ async function main() {
     }
     await releaseAssets.uploadAsset(release.id, file, token);
   }
-
-  // --- 6. push: the tag is what builds the other platform ------------------
-  step('push');
-  git(['push', 'origin', branch]);
-  process.stdout.write(`   pushed ${branch}\n`);
-
-  try {
-    // `git tag` refuses to move an existing tag, which is what we want.
-    git([...identityArgs(), 'tag', '-a', tag, '-m', `Omnicast ${version}`]);
-  } catch {
-    /* the tag already exists locally and points at the same commit */
-  }
-  git(['push', 'origin', tag]);
-  process.stdout.write(`   pushed ${tag}\n`);
 
   step('macOS build');
   process.stdout.write(

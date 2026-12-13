@@ -158,9 +158,37 @@ async function uploadAsset(releaseId, file, token) {
 /** The release for a tag, draft or not. `null` when it does not exist. */
 async function findRelease(tag, token) {
   const res = await api(`/repos/${OWNER}/${REPO}/releases/tags/${tag}`, { token });
-  if (res.status === 404) return null;
-  if (res.status !== 200 || !res.json) fail(`reading release ${tag} failed: HTTP ${res.status}`);
-  return res.json;
+  if (res.status === 200 && res.json) return res.json;
+  if (res.status !== 404) fail(`reading release ${tag} failed: HTTP ${res.status}`);
+
+  // A release still in draft does not answer its own tag address - the tag lookup
+  // only knows published releases - so the list is searched instead. Without
+  // this, a draft looks like a release that was never created, and the macOS
+  // half of the release would stop at the first step.
+  const list = await api(`/repos/${OWNER}/${REPO}/releases?per_page=30`, { token });
+  if (list.status === 200 && Array.isArray(list.json)) {
+    const draft = list.json.find((r) => r.tag_name === tag);
+    if (draft) return draft;
+  }
+  return null;
+}
+
+/**
+ * Wait for the release to exist.
+ *
+ * The tag is pushed before the release is created, so the macOS build can start
+ * at once; this covers the few seconds in which the publish job can arrive
+ * before the draft is there.
+ */
+async function waitForRelease(tag, token, seconds = 300) {
+  const deadline = Date.now() + seconds * 1000;
+  for (;;) {
+    const release = await findRelease(tag, token);
+    if (release) return release;
+    if (Date.now() > deadline) return null;
+    say(`   waiting for the release ${tag} to be created…`);
+    await new Promise((r) => setTimeout(r, 10000));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -292,7 +320,7 @@ async function publishFromFolder({ tag, dir, token, keepOld = false, checkOnly =
   const version = tag.replace(/^v/, '');
   const release = await findRelease(tag, token);
   if (!release) {
-    fail(`there is no release for ${tag}. Run "npm run release" first: it creates the release and builds the Windows installer.`);
+    fail(`there is no release for ${tag} yet. "npm run release" creates it right after it pushes the tag.`);
   }
 
   const wanted = requiredFiles(version);
@@ -439,6 +467,7 @@ if (require.main === module) {
 
   (async () => {
     const token = githubToken();
+    if (!(await waitForRelease(tag, token))) fail(`no release for ${tag} was created within five minutes`);
     await publishFromFolder({
       tag,
       dir,
@@ -467,6 +496,7 @@ module.exports = {
   assembleMacManifests,
   publishFromFolder,
   findRelease,
+  waitForRelease,
   githubToken,
   uploadAsset,
   api,
