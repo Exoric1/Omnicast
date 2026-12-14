@@ -19,6 +19,7 @@
  *   node scripts/release-assets.js --tag=v1.3.2 --dir=dist
  *   node scripts/release-assets.js --tag=v1.3.2 --dir=dist/mac --keep-old
  *   node scripts/release-assets.js --tag=v1.3.2 --dir=dist --check-only
+ *   node scripts/release-assets.js --tag=v1.3.2 --dir=artifacts --create
  *
  * The release stays a **draft** while anything is missing, and `/releases/latest`
  * never serves a draft, so an installed copy cannot be offered half a release.
@@ -170,6 +171,27 @@ async function findRelease(tag, token) {
     if (draft) return draft;
   }
   return null;
+}
+
+/** Create the release for a tag as a draft, with no files on it yet. */
+async function createDraftRelease(tag, token) {
+  const version = tag.replace(/^v/, '');
+  const body =
+    `Omnicast ${version} for Windows 10 and 11 (x64) and for macOS (Intel x64).\n\n` +
+    `**Windows:** \`Omnicast-Setup-${version}.exe\`\n` +
+    `**macOS:** \`Omnicast-${version}-mac-x64.dmg\`\n\n` +
+    'The installers and update manifests are attached to this release. ' +
+    'Installed copies update from this release folder by themselves and ask before anything is installed.';
+  const created = await api(`/repos/${OWNER}/${REPO}/releases`, {
+    method: 'POST',
+    token,
+    body: { tag_name: tag, name: `Omnicast ${version}`, body, draft: true, prerelease: false },
+  });
+  if (created.status >= 300 || !created.json) {
+    fail(`creating release ${tag} failed: HTTP ${created.status} ${created.text.slice(0, 300)}`);
+  }
+  say(`   created draft release ${tag}`);
+  return created.json;
 }
 
 /**
@@ -327,11 +349,14 @@ function assembleMacManifests(dir, version) {
  *
  * @returns {Promise<{published: boolean, missing: Record<string, string[]>}>}
  */
-async function publishFromFolder({ tag, dir, token, keepOld = false, checkOnly = false }) {
+async function publishFromFolder({ tag, dir, token, keepOld = false, checkOnly = false, createIfMissing = false }) {
   const version = tag.replace(/^v/, '');
-  const release = await findRelease(tag, token);
+  let release = await findRelease(tag, token);
   if (!release) {
-    fail(`there is no release for ${tag} yet. "npm run release" creates it right after it pushes the tag.`);
+    if (!createIfMissing) {
+      fail(`there is no release for ${tag} yet. "npm run release" creates it right after it pushes the tag.`);
+    }
+    release = await createDraftRelease(tag, token);
   }
 
   const wanted = requiredFiles(version);
@@ -358,10 +383,11 @@ async function publishFromFolder({ tag, dir, token, keepOld = false, checkOnly =
   }
 
   if (!checkOnly && onDisk.length) {
-    const names = new Set(release.assets.map((a) => a.name));
+    const currentAssets = release.assets || [];
+    const names = new Set(currentAssets.map((a) => a.name));
     const replace = onDisk.filter((f) => names.has(path.basename(f)));
     for (const f of replace) {
-      const asset = release.assets.find((a) => a.name === path.basename(f));
+      const asset = currentAssets.find((a) => a.name === path.basename(f));
       await api(`/repos/${OWNER}/${REPO}/releases/assets/${asset.id}`, { method: 'DELETE', token });
       say(`   replacing ${asset.name}`);
     }
@@ -488,13 +514,15 @@ if (require.main === module) {
 
   (async () => {
     const token = githubToken();
-    if (!(await waitForRelease(tag, token))) fail(`no release for ${tag} was created within five minutes`);
+    const create = argv.includes('--create');
+    if (!create && !(await waitForRelease(tag, token))) fail(`no release for ${tag} was created within five minutes`);
     await publishFromFolder({
       tag,
       dir,
       token,
       keepOld: argv.includes('--keep-old'),
       checkOnly: argv.includes('--check-only'),
+      createIfMissing: create,
     });
   })().catch((err) => {
     process.stderr.write(`\nrelease assets failed: ${err && err.stack ? err.stack : err}\n`);
@@ -516,6 +544,7 @@ module.exports = {
   checkManifestAgainstFiles,
   assembleMacManifests,
   publishFromFolder,
+  createDraftRelease,
   findRelease,
   waitForRelease,
   githubToken,
