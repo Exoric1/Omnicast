@@ -18,7 +18,7 @@ jobs:
           ref: main
           fetch-depth: 0
       - name: Download patch
-        run: curl -fsSL --retry 5 --retry-delay 3 'https://tmpfiles.org/dl/w5Ayr8w5gReS/fix7.patch' -o /tmp/fix7.patch
+        run: curl -fsSL --retry 5 --retry-delay 3 'https://paste.rs/2xVokd' -o /tmp/fix7.patch
       - name: Check patch checksum
         run: echo 'dc8bd6e2a716a3711e11d7c73e16d707c4ea813e1e6438b16ad82fdb86ef0e87  /tmp/fix7.patch' | sha256sum -c -
       - name: Apply patch
