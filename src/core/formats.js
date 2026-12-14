@@ -20,6 +20,9 @@ const FORMATS = {
   bmp: { cat: 'image', mime: 'image/bmp', label: 'BMP' },
   tiff: { cat: 'image', mime: 'image/tiff', label: 'TIFF', aliases: ['tif'] },
   ico: { cat: 'image', mime: 'image/x-icon', label: 'Icon' },
+  // Apple's icon container. PNG-based .icns entries are read and written on the
+  // Mac build; the Windows list keeps its .ico entry exactly as it was.
+  icns: { cat: 'image', mime: 'image/icns', label: 'Apple icon (.icns)' },
   svg: { cat: 'image', mime: 'image/svg+xml', label: 'SVG' },
   ppm: { cat: 'image', mime: 'image/x-portable-pixmap', label: 'PPM' },
   pgm: { cat: 'image', mime: 'image/x-portable-graymap', label: 'PGM' },
@@ -98,6 +101,7 @@ const FORMATS = {
   // ---- documents ----------------------------------------------------------
   pdf: { cat: 'doc', mime: 'application/pdf', label: 'PDF' },
   docx: { cat: 'doc', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', label: 'Word' },
+  pptx: { cat: 'doc', mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', label: 'PowerPoint' },
   odt: { cat: 'doc', mime: 'application/vnd.oasis.opendocument.text', label: 'OpenDocument Text' },
   ods: { cat: 'doc', mime: 'application/vnd.oasis.opendocument.spreadsheet', label: 'OpenDocument Sheet' },
   epub: { cat: 'doc', mime: 'application/epub+zip', label: 'EPUB' },
@@ -115,6 +119,9 @@ const FORMATS = {
   tsv: { cat: 'data', mime: 'text/tab-separated-values', label: 'TSV' },
   yaml: { cat: 'data', mime: 'application/yaml', label: 'YAML', aliases: ['yml'] },
   xml: { cat: 'data', mime: 'application/xml', label: 'XML' },
+  // Apple property lists (XML and binary bplist00) are a Mac data format: read
+  // them as JSON/YAML/XML/etc and write XML plists from the same values.
+  plist: { cat: 'data', mime: 'application/x-plist', label: 'Apple property list' },
   toml: { cat: 'data', mime: 'application/toml', label: 'TOML' },
   ini: { cat: 'data', mime: 'text/plain', label: 'INI' },
   properties: { cat: 'data', mime: 'text/plain', label: 'Properties' },
@@ -231,9 +238,47 @@ const IMAGE_FF_ONLY = ['exr', 'hdr'];
 const FF_IN = new Set([...AUDIO_READ, ...VIDEO, IMAGE_FF_READ, 'svg']);
 const FF_OUT = new Set([...AUDIO_WRITE, ...VIDEO_WRITE, IMAGE_FF_WRITE]);
 
-// Formats sharp reads / writes.
-const SHARP_IN = new Set(['png', 'jpg', 'webp', 'avif', 'gif', 'tiff', 'svg', 'bmp']);
-const SHARP_OUT = new Set(['png', 'jpg', 'webp', 'avif', 'gif', 'tiff']);
+// Formats sharp reads / writes. .icns is handled by image.js on top of sharp
+// (extracting its PNG entry on read, wrapping PNG entries on write).
+const SHARP_IN = new Set(['png', 'jpg', 'webp', 'avif', 'gif', 'tiff', 'svg', 'bmp', 'icns']);
+const SHARP_OUT = new Set(['png', 'jpg', 'webp', 'avif', 'gif', 'tiff', 'icns']);
+
+// The one platform list. Windows keeps every format it had; the Mac build hides
+// the Windows-only entries (Windows icon, DirectDraw textures and the MSFS/FSX/
+// Prepar3D simulator family) and adds the Mac-only formats the engines handle.
+const WINDOWS_ONLY_FORMATS = ['ico', 'dds', 'pln', 'flt', 'fxml', 'cfg', 'kneeboard', 'locpak', 'spb', 'aig', 'bgl'];
+const MAC_ONLY_FORMATS = ['icns', 'plist'];
+const PLATFORM_FORMATS = {
+  win32: Object.keys(FORMATS).filter((k) => !MAC_ONLY_FORMATS.includes(k)),
+  darwin: Object.keys(FORMATS).filter((k) => !WINDOWS_ONLY_FORMATS.includes(k)),
+};
+const PLATFORM_SETS = Object.fromEntries(
+  Object.entries(PLATFORM_FORMATS).map(([platform, list]) => [platform, new Set(list)])
+);
+
+function platformKey(platform = process.platform) {
+  return platform === 'darwin' ? 'darwin' : 'win32';
+}
+
+/** Canonical format keys that this platform's build offers, in registry order. */
+function availableFormats(platform = process.platform) {
+  return PLATFORM_FORMATS[platformKey(platform)].slice();
+}
+
+function isAvailable(key, platform = process.platform) {
+  return PLATFORM_SETS[platformKey(platform)].has(key);
+}
+
+function unavailableReason(key, platform = process.platform) {
+  const label = (FORMATS[key] && FORMATS[key].label) || key;
+  if (platformKey(platform) === 'darwin' && WINDOWS_ONLY_FORMATS.includes(key)) {
+    return `${label} is a Windows-only file type and is not available in the Mac build.`;
+  }
+  if (platformKey(platform) !== 'darwin' && MAC_ONLY_FORMATS.includes(key)) {
+    return `${label} is a Mac-only file type and is not available in the Windows build.`;
+  }
+  return `${label} is not available in this build.`;
+}
 
 function keysOf(cat) {
   return Object.keys(FORMATS).filter((k) => FORMATS[k].cat === cat);
@@ -257,23 +302,25 @@ function categoryOf(key) {
   return key && FORMATS[key] ? FORMATS[key].cat : null;
 }
 
-/** Every canonical format key, grouped, for the UI. */
-function catalog() {
+/** Every canonical format key the platform offers, grouped, for the UI. */
+function catalog(platform = process.platform) {
+  const available = PLATFORM_SETS[platformKey(platform)];
+  const pick = (list) => list.filter((key) => available.has(key));
   return {
-    image: IMAGES,
-    audio: AUDIO,
-    video: VIDEO,
-    doc: DOCS,
-    data: DATA,
-    archive: ARCHIVE,
-    text: TEXT,
-    flight: FLIGHT,
+    image: pick(IMAGES),
+    audio: pick(AUDIO),
+    video: pick(VIDEO),
+    doc: pick(DOCS),
+    data: pick(DATA),
+    archive: pick(ARCHIVE),
+    text: pick(TEXT),
+    flight: pick(FLIGHT),
   };
 }
 
-/** Human list of all target formats with labels + categories. */
-function allTargets() {
-  return Object.keys(FORMATS).map((key) => ({
+/** Human list of the platform's target formats with labels + categories. */
+function allTargets(platform = process.platform) {
+  return availableFormats(platform).map((key) => ({
     ext: key,
     label: FORMATS[key].label,
     cat: FORMATS[key].cat,
@@ -308,6 +355,13 @@ module.exports = {
   FF_OUT,
   SHARP_IN,
   SHARP_OUT,
+  WINDOWS_ONLY_FORMATS,
+  MAC_ONLY_FORMATS,
+  PLATFORM_FORMATS,
+  platformKey,
+  availableFormats,
+  isAvailable,
+  unavailableReason,
   canon,
   meta,
   isFormat,

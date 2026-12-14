@@ -24,8 +24,86 @@ function qualityOf(opts, fallback) {
   return Number.isFinite(q) && q > 0 && q <= 100 ? Math.round(q) : fallback;
 }
 
+// ---------------------------------------------------------------------------
+// Apple icon (.icns)
+// ---------------------------------------------------------------------------
+
+/** Types in an .icns that hold a PNG payload, with the pixel size each is for. */
+const ICNS_PNG_TYPES = {
+  icp4: 16,
+  icp5: 32,
+  icp6: 64,
+  ic07: 128,
+  ic08: 256,
+  ic09: 512,
+  ic10: 1024,
+  ic11: 32,
+  ic12: 64,
+  ic13: 256,
+  ic14: 512,
+};
+
+/** The largest PNG payload in a PNG-based .icns file. */
+function extractIcnsPng(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 8 || buf.toString('latin1', 0, 4) !== 'icns') {
+    throw new Error('Not a valid .icns file.');
+  }
+  const candidates = [];
+  let offset = 8;
+  while (offset + 8 <= buf.length) {
+    const type = buf.toString('latin1', offset, offset + 4);
+    const length = buf.readUInt32BE(offset + 4);
+    if (length < 8 || offset + length > buf.length) break;
+    const data = buf.subarray(offset + 8, offset + length);
+    if (ICNS_PNG_TYPES[type] && data.length > 8 && data[0] === 0x89 && data.toString('latin1', 1, 4) === 'PNG') {
+      candidates.push({ type, size: ICNS_PNG_TYPES[type], data });
+    }
+    offset += length;
+  }
+  if (!candidates.length) {
+    throw new Error('This .icns holds no PNG image entries. Only PNG-based Apple icons can be read.');
+  }
+  candidates.sort((a, b) => b.size - a.size);
+  return candidates[0].data;
+}
+
+/** Wrap resized PNG entries in an Apple .icns container. */
+async function toIcns(input, output, opts, ctx) {
+  const sharp = sharpLib();
+  const sizes = [16, 32, 64, 128, 256, 512, 1024];
+  const typeFor = { 16: 'icp4', 32: 'icp5', 64: 'icp6', 128: 'ic07', 256: 'ic08', 512: 'ic09', 1024: 'ic10' };
+  const entries = [];
+  for (const size of sizes) {
+    const png = await sharp(input, { density: 384, failOn: 'none' })
+      .resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .png({ compressionLevel: 9 })
+      .toBuffer();
+    const header = Buffer.alloc(8);
+    header.write(typeFor[size], 0, 'latin1');
+    header.writeUInt32BE(8 + png.length, 4);
+    entries.push(header, png);
+  }
+  const body = Buffer.concat(entries);
+  const head = Buffer.alloc(8);
+  head.write('icns', 0, 'latin1');
+  head.writeUInt32BE(8 + body.length, 4);
+  await fsp.writeFile(output, Buffer.concat([head, body]));
+  return { outputPath: output };
+}
+
+/** Read an .icns into a buffer sharp can open (the largest PNG entry). */
+async function icnsInput(input) {
+  return extractIcnsPng(await fsp.readFile(input));
+}
+
+// ---------------------------------------------------------------------------
+// main image pipeline
+// ---------------------------------------------------------------------------
+
 async function run(input, inFmt, output, outFmt, opts, ctx = {}) {
+  if (inFmt === 'icns') input = await icnsInput(input);
   if (outFmt === 'ico') return toIco(input, output, opts, ctx);
+  if (outFmt === 'icns') return toIcns(input, output, opts, ctx);
   if (outFmt === 'svg') return trace(input, output, opts);
 
   const sharp = sharpLib();

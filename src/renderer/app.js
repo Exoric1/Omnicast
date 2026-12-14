@@ -1025,7 +1025,7 @@ function renderGlobalTargets() {
 function updateGlobalHint() {
   const hint = $('common-hint');
   if (!state.items.length) {
-    hint.textContent = '';
+    hint.textContent = state.globalTarget ? 'No files in the queue yet — add files first.' : '';
     return;
   }
   if (!state.globalTarget) {
@@ -1035,30 +1035,44 @@ function updateGlobalHint() {
   const n = reachCount(state.globalTarget);
   const label = state.globalTarget.toUpperCase();
   hint.textContent =
-    n === state.items.length
-      ? `all ${n} files can become ${label}`
-      : `${n} of ${state.items.length} files can become ${label}`;
+    n === 0
+      ? `No files in the queue can become ${label}`
+      : n === state.items.length
+        ? `all ${n} files can become ${label}`
+        : `${n} of ${state.items.length} files can become ${label}`;
 }
 
 /** Push the currently chosen global format onto every file that can reach it. */
 function applyGlobalTarget() {
   if (state.globalTarget) {
-    let applied = 0;
-    let unreachable = 0;
-    for (const item of state.items) {
-      if (item.targets.some((t) => t.ext === state.globalTarget)) {
-        item.target = state.globalTarget;
-        applied += 1;
+    const label = state.globalTarget.toUpperCase();
+    if (!state.items.length) {
+      log('info', `No files in the queue yet — add a file or folder first, then choose a format.`);
+    } else {
+      let applied = 0;
+      let unreachable = 0;
+      for (const item of state.items) {
+        if (item.targets.some((t) => t.ext === state.globalTarget)) {
+          item.target = state.globalTarget;
+          applied += 1;
+        } else {
+          unreachable += 1;
+        }
+      }
+      if (applied === 0) {
+        log(
+          'bad',
+          `No files in the queue can become ${label}. Nothing was changed; pick a format the queued files support.`
+        );
       } else {
-        unreachable += 1;
+        log(
+          'info',
+          `Target .${state.globalTarget}: ${applied} file${applied === 1 ? '' : 's'} set${
+            unreachable ? `, ${unreachable} cannot reach it and were left alone` : ''
+          }.`
+        );
       }
     }
-    log(
-      applied ? 'info' : 'bad',
-      `Target .${state.globalTarget}: ${applied} file${applied === 1 ? '' : 's'} set${
-        unreachable ? `, ${unreachable} cannot reach it and were left alone` : ''
-      }.`
-    );
   }
   renderQueue();
   renderOptions();

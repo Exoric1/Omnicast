@@ -9,8 +9,7 @@ accounts, no terminal.
 **Installers:** [the latest release](https://github.com/Exoric1/Omnicast/releases/latest) — one release carries both platforms:
 
 - **Windows 10 and 11 (64-bit):** `Omnicast-Setup-<version>.exe` — double-click, install, launch from the Start menu.
-- **macOS:** `Omnicast-<version>-mac-arm64.dmg` for Apple silicon, or
-  `Omnicast-<version>-mac-x64.dmg` for an Intel Mac. Open the disk image, drag
+- **macOS:** `Omnicast-<version>-mac-x64.dmg` (one disk image for Intel Macs). Open the disk image, drag
   Omnicast into Applications, then open it.
 
 The macOS build is not signed, so the first launch needs one extra step: right-click
@@ -26,7 +25,9 @@ opens, offers it in a popup, downloads it, then restarts into it by itself. See
 
 ## What it converts
 
-103 formats across eight families. The real trick is that conversions can **chain**:
+106 formats across eight families. The Windows build keeps its full list; the Mac
+build hides Windows-only types (ICO, DDS and the flight-sim family) and adds Mac
+types (.icns, .plist). PowerPoint (.pptx) is read as a source on both. The real trick is that conversions can **chain**:
 a `.docx` reaches `.pdf` by way of HTML, a `.csv` reaches `.jpg` by way of a
 typeset PDF page, and a `.pln` flight plan reaches PDF through an HTML table of its
 waypoints.
@@ -559,10 +560,9 @@ It builds every platform and puts them on one release, in this order:
 3. builds this machine's files — on Windows `dist/Omnicast-Setup-<version>.exe` and
    `dist/latest.yml`
 4. creates the GitHub release for that tag as a **draft**, and attaches those files
-5. pushes the commit and the `v<version>` tag to `main`
+5. pushes the commit and the `v<version>` tag to the checked-out branch (for this fix, `1.3.6-mac-fixes`)
 6. the tag starts `.github/workflows/release.yml`, which builds the Mac app on a Mac
-   and attaches `Omnicast-<version>-mac-arm64.dmg`, `Omnicast-<version>-mac-x64.dmg`,
-   the two zips and `latest-mac.yml`
+   and attaches `Omnicast-<version>-mac-x64.dmg` and `latest-mac.yml`
 7. when both platforms are attached the release publishes itself, the older
    releases' installers are removed, and the manifests served at the address in the
    app are read back
@@ -585,7 +585,7 @@ npm run release -- --finish        # publish the draft now that both platforms a
 npm run release -- --skip-checks   # build and publish without the checks
 ```
 
-It needs a clean tree on `main` and the GitHub credential this machine already
+It needs a clean tree on the branch you are releasing (for example `1.3.6-mac-fixes`) and the GitHub credential this machine already
 uses for `git push`. The token is read from that credential store, never printed
 and never written to a file; inside Actions the workflow uses its own
 `GITHUB_TOKEN`. Release notes come from the commits since the last tag, or from
@@ -600,13 +600,12 @@ them:
 npm run release:assets -- --tag=v1.3.2 --dir=dist-mac
 ```
 
-That one script uploads a folder, merges the two architectures' manifests into the
-single `latest-mac.yml` electron-updater reads (it picks the zip whose name carries
-the machine's architecture, so one manifest has to hold both), refuses to publish
-while a file is missing, and deletes the previous releases' installers. On a Mac,
+That one script uploads a folder, writes the single `latest-mac.yml`
+electron-updater reads for the x64 disk image, refuses to publish while a file is
+missing, and deletes the previous releases' installers. On a Mac,
 `npm run check:mac-artifacts` opens the disk image and checks the app inside it: the
-executable, the bundle version and identity, the zip's copy of the app, and each
-file against the sha512 its manifest claims.
+executable, the bundle version and identity, the unpacked darwin-x64 sharp
+binaries, and each file against the sha512 its manifest claims.
 
 An installer that only exists in `dist/` is invisible to every installed copy, so
 publishing means a release. `dist/` is scratch space and is git-ignored.
@@ -689,10 +688,9 @@ npm run check:update-read # the shipped app against the published release
 
 npm run preview:ui     # design harness: real UI in a browser, stubbed file IO
 npm run dist           # build dist/Omnicast-Setup-<version>.exe (Windows)
-npm run dist:mac       # build the macOS dmg and zip for this machine (macOS only)
+npm run dist:mac       # build the macOS x64 dmg (macOS only)
 npm run dist:mac:x64   # the same, for an Intel Mac
-npm run dist:mac:arm64 # the same, for Apple silicon
-npm run check:mac-artifacts  # is the app inside the disk image real? (macOS only)
+npm run check:mac-artifacts  # is the app inside the disk image real, with sharp unpacked? (macOS only)
 npm run release        # bump, check, build, publish the release and the tag
 ```
 

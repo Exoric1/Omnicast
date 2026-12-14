@@ -47,7 +47,8 @@ const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 const IS_MAC = process.platform === 'darwin';
 /** The release names its disk images by architecture, so ask for the right one. */
-const MAC_ARCH = process.arch === 'arm64' ? 'arm64' : 'x64';
+// One Mac installer ships: the Intel (x64) disk image.
+const MAC_ARCH = 'x64';
 
 // The build's feed URL is not written here. It lives in exactly one place —
 // `build.publish` in package.json — and reaches the running app through

@@ -17,11 +17,12 @@
  *
  *   1. bumps the version and commits it
  *   2. runs the project's checks
- *   3. builds this machine's files (Windows: the installer and latest.yml)
+ *   3. builds this machine's files (Windows: the installer and latest.yml;
+ *      Mac: the single x64 disk image and latest-mac.yml)
  *   4. creates the GitHub release for the tag as a **draft** and attaches them
  *   5. pushes the commit and the `v<version>` tag
  *   6. the tag starts `.github/workflows/release.yml`, which builds the macOS
- *      disk image and zip on a Mac and attaches them (see scripts/release-assets.js)
+ *      disk image on a Mac and attaches it (see scripts/release-assets.js)
  *   7. when both platforms are attached, the release publishes itself, the
  *      previous releases' installers are removed, and the served manifests are
  *      read back
@@ -29,6 +30,9 @@
  * A release is never public with only one platform: while anything is missing it
  * stays a draft, and `/releases/latest` does not serve a draft. That is what
  * keeps a half-built release away from every installed copy.
+ *
+ * The release is built from the branch that is checked out, for example
+ * `1.3.6-mac-fixes`. No branch name is assumed, and `main` is never required.
  *
  * The macOS build cannot run on Windows (electron-builder refuses: "Build for
  * macOS is supported only on macOS"), and a Mac build made with Windows binaries
@@ -182,25 +186,60 @@ function buildWindows(version) {
 }
 
 /**
- * Build both Mac architectures on a Mac.
+ * The image engine is a native binary that electron-builder must unpack beside
+ * the archive. A Mac build without it installs and opens, then every picture
+ * conversion fails, so the release stops here if the darwin-x64 files are not
+ * in the unpacked app.
+ */
+function verifyMacSharp() {
+  const roots = [
+    path.join(DIST, 'mac', 'Omnicast.app', 'Contents', 'Resources', 'app.asar.unpacked'),
+    path.join(DIST, 'mac-x64', 'Omnicast.app', 'Contents', 'Resources', 'app.asar.unpacked'),
+    path.join(DIST, 'mac', 'app.asar.unpacked'),
+  ];
+  const unpacked = roots.find((r) => fs.existsSync(r));
+  if (!unpacked) {
+    fail('the unpacked Mac app was not found under dist/mac, so the darwin sharp binaries cannot be verified');
+  }
+  const img = path.join(unpacked, 'node_modules', '@img');
+  const filesIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
+  const sharpNode = filesIn(path.join(img, 'sharp-darwin-x64', 'lib')).some((f) => f.endsWith('.node'));
+  const vipsDylib = filesIn(path.join(img, 'sharp-libvips-darwin-x64', 'lib')).some((f) => f.endsWith('.dylib'));
+  if (!sharpNode || !vipsDylib) {
+    fail(
+      'the Mac build is missing its darwin-x64 sharp binaries:\n' +
+        `  @img/sharp-darwin-x64/lib/*.node: ${sharpNode ? 'present' : 'MISSING'}\n` +
+        `  @img/sharp-libvips-darwin-x64/lib/*.dylib: ${vipsDylib ? 'present' : 'MISSING'}\n` +
+        '  Run "npm run prepare:mac:sharp" before packing, and make sure the Mac build does not exclude @img/sharp-darwin*.'
+    );
+  }
+  const groups = filesIn(img).filter((n) => /^(sharp|sharp-libvips)-/.test(n));
+  process.stdout.write(`   sharp darwin-x64 payload present in ${path.relative(ROOT, unpacked)} (${groups.join(', ')})\n`);
+}
+
+/**
+ * Build the single Intel (x64) Mac installer on a Mac.
  *
- * Each architecture is packed separately so that electron-builder copies the
- * native modules that were installed for it - an Intel build made on an Apple
- * silicon machine would carry arm64 versions of sharp and canvas and be broken
- * on the machine it is meant for. Each build writes its own `latest-mac.yml`, so
- * they are kept apart and merged afterwards into the one manifest
- * electron-updater reads.
+ * The build installs the darwin-x64 sharp binaries before packing (see
+ * `npm run prepare:mac:sharp`), so the unpacked app carries the image engine
+ * for the architecture it is meant for.
  */
 function buildMac(version) {
-  const built = [];
+  npm(['run', 'dist:mac']);
+  verifyMacSharp();
+
   for (const arch of releaseAssets.MAC_ARCHES) {
-    npm(['run', `dist:mac:${arch}`]);
     const manifest = path.join(DIST, 'latest-mac.yml');
     if (!fs.existsSync(manifest)) fail(`dist/latest-mac.yml was not written for ${arch}`);
     const kept = path.join(DIST, `latest-mac-${arch}.yml`);
     fs.renameSync(manifest, kept);
-    for (const ext of ['dmg', 'zip']) {
-      const file = path.join(DIST, `Omnicast-${version}-mac-${arch}.${ext}`);
+  }
+
+  const built = [];
+  for (const arch of releaseAssets.MAC_ARCHES) {
+    for (const name of releaseAssets.macFiles(version)) {
+      if (!name.endsWith('.dmg')) continue;
+      const file = path.join(DIST, name);
       if (!fs.existsSync(file)) fail(`${path.relative(ROOT, file)} was not built`);
       built.push(file);
     }
@@ -209,9 +248,7 @@ function buildMac(version) {
   const merged = releaseAssets.assembleMacManifests(DIST, version);
   const { parsed, problems } = releaseAssets.checkManifestAgainstFiles(merged, DIST, version);
   if (problems.length) fail(`the macOS manifest does not match what was built:\n  - ${problems.join('\n  - ')}`);
-  process.stdout.write(
-    `   ${parsed.files.length} macOS files, both architectures in latest-mac.yml\n`
-  );
+  process.stdout.write(`   ${parsed.files.length} macOS files, Intel x64 in latest-mac.yml\n`);
   return built;
 }
 
@@ -245,9 +282,11 @@ async function main() {
     fail('this folder is not a git repository. Run "git init" and add the remote first.');
   }
 
+  // Build and push whatever branch is checked out. Never assume `main`: the fix
+  // branch (for example `1.3.6-mac-fixes`) is a normal release source.
   const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
-  if (branch !== 'main' && !flag('--any-branch') && !FINISH) {
-    fail(`releases are cut from main, and this is "${branch}". Switch to main, or pass --any-branch.`);
+  if (branch === 'HEAD' && !FINISH) {
+    fail('HEAD is detached. Check out the release branch first, for example: git switch 1.3.6-mac-fixes');
   }
   const dirty = git(['status', '--porcelain']);
   if (dirty && !FINISH) {
@@ -361,11 +400,11 @@ async function main() {
       log = '';
     }
     const head =
-      `Omnicast ${version} for Windows 10 and 11 (x64) and for macOS (Apple silicon and Intel).\n\n` +
+      `Omnicast ${version} for Windows 10 and 11 (x64) and for macOS (Intel x64).\n\n` +
       `**Windows:** \`Omnicast-Setup-${version}.exe\` — installed copies update themselves.\n` +
-      `**macOS:** \`Omnicast-${version}-mac-arm64.dmg\` (Apple silicon) or \`Omnicast-${version}-mac-x64.dmg\` (Intel).`;
+      `**macOS:** \`Omnicast-${version}-mac-x64.dmg\` — one disk image for Intel Macs.`;
     const tail =
-      'The installer, the disk images, the zips and the update manifests are attached to this release. ' +
+      'The Windows installer, the macOS disk image and the update manifests are attached to this release. ' +
       'Installed copies update from this release folder by themselves and ask before anything is installed.';
     return [head, log, tail].filter(Boolean).join('\n\n');
   })();

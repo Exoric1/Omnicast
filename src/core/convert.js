@@ -18,7 +18,7 @@ const { tempFile, ensureDir, safeName } = require('./util');
  */
 
 /** Everything the UI needs to know about a file before converting it. */
-function inspect(filePath) {
+function inspect(filePath, platform = process.platform) {
   const info = describe(filePath);
   let size = 0;
   let mtime = 0;
@@ -31,8 +31,9 @@ function inspect(filePath) {
   }
 
   const targets = [];
-  if (info.format) {
-    const reach = reachableTargets(info.format);
+  const availableHere = info.format ? F.isAvailable(info.format, platform) : false;
+  if (info.format && availableHere) {
+    const reach = reachableTargets(info.format, platform);
     for (const [target, steps] of reach) {
       const meta = F.meta(target);
       targets.push({
@@ -46,13 +47,14 @@ function inspect(filePath) {
     // A file can be rewritten in its own format when a change was asked for —
     // a trim, a resize, a bitrate, removing metadata — so that is offered too,
     // named so nobody mistakes it for a copy.
-    if (transformEngine(info.format)) {
+    const transform = transformEngine(info.format, platform);
+    if (transform) {
       const meta = F.meta(info.format);
       targets.push({
         ext: info.format,
         label: `${meta.label} (re-encode)`,
         cat: meta.cat,
-        engines: [transformEngine(info.format)],
+        engines: [transform],
         steps: 1,
         same: true,
       });
@@ -74,7 +76,13 @@ function inspect(filePath) {
     targets,
     // A file this build can name but not convert says why, instead of showing
     // up as "ready" with nothing to choose or as an unknown file type.
-    unsupported: info.format && !targets.length ? unsupportedReason(info.format, info.ext) : null,
+    unsupported: info.format
+      ? !availableHere
+        ? F.unavailableReason(info.format, platform)
+        : !targets.length
+          ? unsupportedReason(info.format, info.ext)
+          : null
+      : null,
     error: info.format ? null : unrecognisedMessage(info),
   };
 }
@@ -86,6 +94,7 @@ function inspect(filePath) {
  * original text is kept after it for anyone who needs the detail.
  */
 const DAMAGE_PATTERNS = [
+  [/could not load the "sharp" module/i, 'The image engine (sharp) could not load on this build. Reinstall Omnicast from its installer. (Windows needs @img/sharp-win32-x64; macOS needs @img/sharp-darwin-x64 and @img/sharp-libvips-darwin-x64.)'],
   [/moov atom not found/i, 'The file is incomplete or damaged: its index is missing. Re-copy or re-download it.'],
   [/invalid data found when processing input/i, 'The file is damaged or is not the format its name says.'],
   [/unexpected end of file|end of file/i, 'The file is cut short. It was not fully copied or downloaded.'],
@@ -149,6 +158,7 @@ function unrecognisedMessage(info) {
     dff: 'DSDIFF (.dff) cannot be read here: the bundled ffmpeg has no DSDIFF reader. A .dsf file works.',
     cbr: 'RAR comic archives (.cbr) cannot be read here: unrar is not bundled. Unpack it and add the folder, or save it as .cbz.',
     rar: 'RAR archives cannot be read here: unrar is not bundled.',
+    ppt: 'Old PowerPoint (.ppt) files cannot be read here: the bundled reader handles the modern .pptx format. Save or export it as .pptx first.',
   };
   if (NOPE[info.ext]) return NOPE[info.ext];
   if (info.ext === 'spb' || info.ext === 'bgl' || info.ext === 'aig') return unsupportedReason(info.ext, info.ext);
@@ -212,6 +222,7 @@ async function convertJob(job, ctx = {}) {
   if (!inputPath) throw new Error('No input file given.');
   if (!F.isFormat(targetFormat)) throw new Error(`Unknown target format: ${targetFormat}`);
 
+  const platform = job.platform || ctx.platform || process.platform;
   const inputFormat = job.inputFormat || detect(inputPath).format;
   if (!inputFormat) {
     const err = new Error('The input file type could not be recognised.');
@@ -221,7 +232,7 @@ async function convertJob(job, ctx = {}) {
 
   // Asking for the format a file already has means "rewrite it", which needs a
   // real engine step rather than being refused as a no-op.
-  const route = planRoute(inputFormat, targetFormat, { transform: inputFormat === targetFormat });
+  const route = planRoute(inputFormat, targetFormat, { transform: inputFormat === targetFormat, platform });
   if (!route.ok) {
     const err = new Error(route.reason || 'This conversion is not supported.');
     err.code = route.sameFormat ? 'SAME_FORMAT' : 'UNSUPPORTED';

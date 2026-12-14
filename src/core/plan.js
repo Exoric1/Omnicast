@@ -21,7 +21,7 @@ const IMAGE_SHARP_READ = ['png', 'jpg', 'webp', 'avif', 'gif', 'tiff', 'bmp', 's
 // IMAGE_WRITABLE so pdf -> bmp/tga/ppm routes through a png intermediate instead
 // of asking libvips for a codec it does not have.
 const PDF_PAGE_IMAGE = ['png', 'jpg', 'webp', 'avif', 'gif', 'tiff'];
-const DATA_PLAIN = ['json', 'csv', 'tsv', 'yaml', 'xml', 'toml', 'ini', 'properties', 'jsonl'];
+const DATA_PLAIN = ['json', 'csv', 'tsv', 'yaml', 'xml', 'plist', 'toml', 'ini', 'properties', 'jsonl'];
 // Flight-sim text files and the formats they convert between.
 const SIM_TEXT = ['pln', 'flt', 'fxml', 'cfg', 'kneeboard', 'locpak'];
 const SIM_OUT = ['json', 'xml', 'csv', 'tsv', 'md', 'html', 'txt', 'yaml', 'ini', 'cfg', 'flt', 'fxml', 'pln', 'locpak'];
@@ -93,6 +93,11 @@ const EDGES = [
   // --- word processing -----------------------------------------------------
   { engine: 'docxread', from: ['docx'], to: MARKUP },
   { engine: 'docxwrite', from: MARKUP, to: ['docx'] },
+
+  // --- presentations -------------------------------------------------------
+  // Slides become HTML/Markdown/text; HTML then chains to PDF and to one image
+  // per slide through the PDF rasteriser, so .pptx reaches all of them.
+  { engine: 'pptxread', from: ['pptx'], to: MARKUP },
 
   // --- ebooks --------------------------------------------------------------
   { engine: 'epubread', from: ['epub'], to: MARKUP },
@@ -201,6 +206,7 @@ function impossibleReason(src, dst) {
  * @returns {{ok: boolean, steps: {engine: string, from: string, to: string}[], reason?: string}}
  */
 function planRoute(src, dst, opts = {}) {
+  const platform = opts.platform || process.platform;
   if (!src || !dst) {
     return { ok: false, steps: [], reason: 'Could not determine the source format.' };
   }
@@ -208,14 +214,22 @@ function planRoute(src, dst, opts = {}) {
     // Same format is normally nothing to do — but a trim, a resize, a chosen
     // bitrate or stripping metadata all need the file re-encoded through the
     // engine that owns that format, which is a real one-step conversion.
-    if (opts.transform && F.isFormat(src) && F.isFormat(dst)) {
-      const engine = transformEngine(src);
+    if (opts.transform && F.isFormat(src) && F.isFormat(dst) && F.isAvailable(src, platform)) {
+      const engine = transformEngine(src, platform);
       if (engine) return { ok: true, steps: [{ engine, from: src, to: dst }], sameFormat: true, transform: true };
     }
     return { ok: false, steps: [], reason: `Already ${F.meta(dst).label}.`, sameFormat: true };
   }
   if (!F.isFormat(src) || !F.isFormat(dst)) {
     return { ok: false, steps: [], reason: `Unsupported format (${src} -> ${dst}).` };
+  }
+  // The platform list is the one gate: a format hidden on this platform is not
+  // planned, offered or converted here, whichever engine could handle it.
+  if (!F.isAvailable(src, platform)) {
+    return { ok: false, steps: [], reason: F.unavailableReason(src, platform) };
+  }
+  if (!F.isAvailable(dst, platform)) {
+    return { ok: false, steps: [], reason: F.unavailableReason(dst, platform) };
   }
 
   const blocked = impossibleReason(src, dst);
@@ -231,6 +245,7 @@ function planRoute(src, dst, opts = {}) {
     if (CONTAINERS.includes(fmt) && fmt !== src) continue;
 
     for (const edge of ADJ.get(fmt) || []) {
+      if (!F.isAvailable(edge.to, platform)) continue;
       // Never route back through the source format: the only routes that do are
       // degenerate round trips (mp4 -> png -> mp4, which is a one-frame video).
       if (edge.to === src) continue;
@@ -258,9 +273,10 @@ function planRoute(src, dst, opts = {}) {
  * Only formats with an encoder in this build qualify; the rest keep refusing
  * "already that format", which is honest.
  */
-function transformEngine(fmt) {
+function transformEngine(fmt, platform = process.platform) {
   const meta = F.meta(fmt);
   if (!meta) return null;
+  if (!F.isAvailable(fmt, platform)) return null;
   // A format this build can only read (.dsf has no encoder here) cannot be
   // rewritten as itself, so it must not be offered that way either.
   if (meta.readOnly) return null;
@@ -276,8 +292,9 @@ function transformEngine(fmt) {
 }
 
 /** Every format reachable from `src`, with the engine chain that gets there. */
-function reachableTargets(src) {
+function reachableTargets(src, platform = process.platform) {
   const out = new Map();
+  if (!F.isAvailable(src, platform)) return out;
   const queue = [{ fmt: src, path: [] }];
   const seen = new Set([src]);
 
@@ -288,6 +305,7 @@ function reachableTargets(src) {
     // see the note on CONTAINERS.
     if (CONTAINERS.includes(fmt) && fmt !== src) continue;
     for (const edge of ADJ.get(fmt) || []) {
+      if (!F.isAvailable(edge.to, platform)) continue;
       if (edge.to === src) continue;
       if (impossibleReason(src, edge.to)) continue;
       if (SUB_EXTRACT.includes(edge.to) && path.length > 0) continue;

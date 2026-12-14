@@ -12,7 +12,8 @@ const { canon, categoryOf, meta } = require('./formats');
  * the bytes are inconclusive (plain text, CSV, and friends have no signature).
  */
 
-const HEAD = 4096;
+// Enough of the head to see the entry names of an Office/OpenDocument zip.
+const HEAD = 65536;
 
 function startsWith(buf, bytes) {
   if (buf.length < bytes.length) return false;
@@ -57,6 +58,7 @@ function sniffBytes(buf) {
   if (ascii(buf, 0, 4) === 'DDS ') return 'dds';
   if (startsWith(buf, [0x49, 0x49, 0x2a, 0x00]) || startsWith(buf, [0x4d, 0x4d, 0x00, 0x2a])) return 'tiff';
   if (startsWith(buf, [0x00, 0x00, 0x01, 0x00]) || startsWith(buf, [0x00, 0x00, 0x02, 0x00])) return 'ico';
+  if (ascii(buf, 0, 4) === 'icns') return 'icns';
   if (ascii(buf, 0, 4) === 'RIFF' && ascii(buf, 8, 4) === 'WEBP') return 'webp';
   if (startsWith(buf, [0xff, 0x4f, 0xff, 0x51])) return 'jpg'; // JPEG 2000-ish, treat as jpg
   // High dynamic range rasters: OpenEXR's magic and Radiance's ASCII signature.
@@ -150,6 +152,9 @@ function sniffBytes(buf) {
   // --- documents ---
   if (startsWith(buf, [0x25, 0x50, 0x44, 0x46])) return 'pdf';
   if (startsWith(buf, [0x7b, 0x5c, 0x72, 0x74, 0x66])) return 'rtf';
+  // Binary property list (bplist00). XML plists are picked up by their <plist>
+  // root in the text sniffing below.
+  if (ascii(buf, 0, 8) === 'bplist00') return 'plist';
 
   // --- zip containers ---
   if (startsWith(buf, [0x50, 0x4b, 0x03, 0x04]) || startsWith(buf, [0x50, 0x4b, 0x05, 0x06])) {
@@ -158,7 +163,7 @@ function sniffBytes(buf) {
     if (containsAscii(buf, 'mappack.json')) return 'mappack';
     if (containsAscii(buf, 'word/') || containsAscii(buf, 'wordprocessingml')) return 'docx';
     if (containsAscii(buf, 'xl/') || containsAscii(buf, 'spreadsheetml')) return 'xlsx';
-    if (containsAscii(buf, 'ppt/')) return null;
+    if (containsAscii(buf, 'ppt/') || containsAscii(buf, 'presentationml')) return 'pptx';
     // OpenDocument stores its mimetype as the first, uncompressed zip entry, so
     // these strings sit right at the front of the file.
     if (containsAscii(buf, 'opendocument.text')) return 'odt';
@@ -245,6 +250,9 @@ function detect(filePath) {
   if (/^\d{1,2}:\d{2}:\d{2}\.\d{1,3},\d{1,2}:\d{2}:\d{2}\.\d{1,3}\s*$/m.test(text.split('\n').slice(0, 4).join('\n'))) {
     return { format: 'sbv', source: 'magic', ext };
   }
+  // Apple property lists are XML too, so they are checked before the general
+  // XML branch. The <plist> root sits after the XML declaration and DOCTYPE.
+  if (/<plist\b/i.test(text.slice(0, 2000))) return { format: 'plist', source: 'magic', ext };
   // Flight-sim files that are XML identify themselves by their root element, so
   // a .pln renamed to .txt is still recognised as a flight plan.
   if (text.startsWith('<?xml') || /<(SimBase|FlightPlan|Kneeboard)/i.test(text.slice(0, 600))) {
