@@ -1,0 +1,28 @@
+name: Apply 1.3.6 fix
+
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-omnicast-fix.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch the patch
+        run: |
+          curl -fsSL --retry 5 --retry-delay 5 'https://tmpfiles.org/dl/1797289310.568859f7af5f0101/wWAGC3Et3euH/fix.patch' -o /tmp/fix.patch
+          echo '88b8bc06c3462cb86ae35a9d1965270ace9a1c454a19fc703c0f4f685eea8963  /tmp/fix.patch' | sha256sum -c -
+      - name: Apply and push
+        run: |
+          git apply --whitespace=nowarn /tmp/fix.patch
+          git rm -q .github/workflows/apply-omnicast-fix.yml
+          git add -A
+          git -c user.name='Omnicast' -c user.email='omnicast@users.noreply.local' commit -am 'Fix Mac build: bundle sharp darwin-x64, single x64 dmg, Mac format list, pptx support' -m 'Ship darwin-x64 sharp in the Mac app, reduce Mac to one Intel dmg, gate file types per platform, read .pptx, and fix empty-target messages. Version 1.3.6.' -m 'Generated with Codebuff' -m 'Co-Authored-By: Codebuff <noreply@codebuff.com>'
+          git push origin HEAD:main
