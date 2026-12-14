@@ -146,5 +146,5 @@ jobs:
       - name: Create draft release if needed, attach files, publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.inputs.tag || github.event.ref_name }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: node scripts/release-assets.js --tag="$TAG" --dir=artifacts --create
