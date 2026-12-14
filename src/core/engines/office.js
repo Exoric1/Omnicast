@@ -1707,8 +1707,253 @@ function cellsFromRowXml(rowXml) {
   return cells;
 }
 
+// ---------------------------------------------------------------------------
+// PowerPoint (.pptx)
+// ---------------------------------------------------------------------------
+
+/** Resolve a relationship target against its part's folder. */
+function resolvePart(baseDir, target) {
+  const parts = `${baseDir ? `${baseDir}/` : ''}${target}`.replace(/\\/g, '/').split('/');
+  const out = [];
+  for (const part of parts) {
+    if (!part || part === '.') continue;
+    if (part === '..') out.pop();
+    else out.push(part);
+  }
+  return out.join('/');
+}
+
+/** Parse OOXML .rels XML into rId -> resolved part path. */
+function parsePptxRels(xml, baseDir) {
+  const map = new Map();
+  const re = /<Relationship\b[^>]*>/g;
+  let m;
+  while ((m = re.exec(xml))) {
+    const id = (/\bId="([^"]+)"/.exec(m[0]) || [])[1];
+    const target = (/\bTarget="([^"]+)"/.exec(m[0]) || [])[1];
+    if (id && target) map.set(id, resolvePart(baseDir, target));
+  }
+  return map;
+}
+
+function pptxParagraphs(xml) {
+  const out = [];
+  const pRe = /<a:p\b[^>]*>([\s\S]*?)<\/a:p>/g;
+  let m;
+  while ((m = pRe.exec(xml))) {
+    const inner = m[1];
+    const parts = [];
+    const runRe = /<a:t\b[^>]*>([\s\S]*?)<\/a:t>|<a:br\b[^>]*\/>/g;
+    let r;
+    while ((r = runRe.exec(inner))) {
+      if (r[0].startsWith('<a:br')) parts.push('\n');
+      else parts.push(decodeEntities(r[1]));
+    }
+    const value = parts.join('').replace(/[ \t]+\n/g, '\n').trim();
+    const list = /<a:buAutoNum\b/.test(inner) ? 'ordered' : /<a:buChar\b|<a:buBlip\b/.test(inner) ? 'bullet' : null;
+    out.push({ text: value, list });
+  }
+  return out;
+}
+
+function pptxTables(xml) {
+  const tables = [];
+  const tblRe = /<a:tbl\b[\s\S]*?<\/a:tbl>/g;
+  let tm;
+  while ((tm = tblRe.exec(xml))) {
+    const rows = [];
+    const trRe = /<a:tr\b[\s\S]*?<\/a:tr>/g;
+    let rm;
+    while ((rm = trRe.exec(tm[0]))) {
+      const cells = [];
+      const tcRe = /<a:tc\b[\s\S]*?<\/a:tc>/g;
+      let cm;
+      while ((cm = tcRe.exec(rm[0]))) {
+        cells.push(pptxParagraphs(cm[0]).map((p) => p.text).filter(Boolean).join('\n'));
+      }
+      rows.push(cells);
+    }
+    if (rows.length) tables.push(rows);
+  }
+  return tables;
+}
+
+/** One slide's XML -> ordered blocks (title, paragraphs, lists, tables) and image refs. */
+function parsePptxSlide(xml, slideRels) {
+  const blocks = [];
+  const images = [];
+  const shapeRe = /<p:(sp|pic|graphicFrame)\b[\s\S]*?<\/p:\1>/g;
+  let sm;
+  let sawShape = false;
+  while ((sm = shapeRe.exec(xml))) {
+    sawShape = true;
+    const chunk = sm[0];
+    if (sm[1] === 'pic') {
+      const embed = (/<a:blip\b[^>]*\br:embed="([^"]+)"/.exec(chunk) || [])[1];
+      const alt = (/<p:cNvPr\b[^>]*\bdescr="([^"]*)"/.exec(chunk) || [])[1] || '';
+      if (embed && slideRels.has(embed)) images.push({ target: slideRels.get(embed), alt: decodeEntities(alt) });
+      continue;
+    }
+    if (sm[1] === 'graphicFrame') {
+      for (const rows of pptxTables(chunk)) blocks.push({ type: 'table', rows });
+      continue;
+    }
+    const isTitle = /<p:ph\b[^>]*\btype="(?:title|ctrTitle)"/.test(chunk);
+    for (const para of pptxParagraphs(chunk)) {
+      if (!para.text) continue;
+      if (isTitle && !blocks.some((b) => b.type === 'title')) blocks.push({ type: 'title', text: para.text });
+      else blocks.push({ type: para.list === 'ordered' ? 'number' : para.list === 'bullet' ? 'bullet' : 'para', text: para.text });
+    }
+  }
+  if (!sawShape) {
+    for (const para of pptxParagraphs(xml)) if (para.text) blocks.push({ type: 'para', text: para.text });
+  }
+  return { blocks, images };
+}
+
+async function readPptxSlides(zip) {
+  const presentationEntry = zip.file('ppt/presentation.xml');
+  let slidePaths = [];
+  if (presentationEntry) {
+    const presentationXml = await presentationEntry.async('string');
+    const relsEntry = zip.file('ppt/_rels/presentation.xml.rels');
+    const rels = relsEntry ? parsePptxRels(await relsEntry.async('string'), 'ppt') : new Map();
+    const ids = [];
+    const re = /<p:sldId\b[^>]*\br:id="([^"]+)"[^>]*>/g;
+    let m;
+    while ((m = re.exec(presentationXml))) ids.push(m[1]);
+    for (const id of ids) {
+      const target = rels.get(id);
+      if (target && zip.file(target)) slidePaths.push(target);
+    }
+  }
+  if (!slidePaths.length) {
+    slidePaths = Object.keys(zip.files)
+      .filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
+      .sort((a, b) => Number((a.match(/slide(\d+)\.xml$/i) || [])[1]) - Number((b.match(/slide(\d+)\.xml$/i) || [])[1]));
+  }
+
+  const MIME = {
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    svg: 'image/svg+xml',
+    bmp: 'image/bmp',
+    avif: 'image/avif',
+  };
+  const mediaCache = new Map();
+  const slides = [];
+  for (const slidePath of slidePaths) {
+    const slideXml = await zip.file(slidePath).async('string');
+    const relsPath = slidePath.replace(/\/([^/]+)$/, '/_rels/$1.rels');
+    const relsEntry = zip.file(relsPath);
+    const slideRels = relsEntry ? parsePptxRels(await relsEntry.async('string'), path.posix.dirname(slidePath)) : new Map();
+    const parsed = parsePptxSlide(slideXml, slideRels);
+    const titleBlock = parsed.blocks.find((b) => b.type === 'title');
+    const title = titleBlock ? titleBlock.text : '';
+    const slidesImages = [];
+    for (const ref of parsed.images) {
+      const ext = path.posix.extname(ref.target).slice(1).toLowerCase();
+      const mime = MIME[ext];
+      const entry = mime ? zip.file(ref.target) : null;
+      if (!entry) continue;
+      let cached = mediaCache.get(ref.target);
+      if (!cached) {
+        cached = { data: (await entry.async('nodebuffer')).toString('base64'), mime };
+        mediaCache.set(ref.target, cached);
+      }
+      slidesImages.push({ name: path.posix.basename(ref.target), alt: ref.alt, ...cached });
+    }
+    slides.push({ index: slides.length + 1, title, blocks: parsed.blocks.filter((b) => b.type !== 'title'), images: slidesImages });
+  }
+  return slides;
+}
+
+async function pptxread(input, inFmt, output, outFmt, opts, ctx = {}) {
+  const JSZip = require('jszip');
+  const zip = await JSZip.loadAsync(await fsp.readFile(input));
+  const slides = await readPptxSlides(zip);
+  if (!slides.length) throw new Error('This PowerPoint file holds no slides.');
+  const onProgress = ctx?.onProgress || (() => {});
+  const title = opts?.title || path.basename(input, path.extname(input));
+  const esc = (s) => text.escapeHtml(String(s ?? ''));
+
+  if (outFmt === 'txt') {
+    const lines = [];
+    slides.forEach((slide) => {
+      lines.push(`Slide ${slide.index}`);
+      if (slide.title) lines.push(slide.title);
+      for (const b of slide.blocks) {
+        if (b.type === 'table') for (const row of b.rows) lines.push(row.join('\t'));
+        else lines.push(b.type === 'bullet' ? `- ${b.text}` : b.type === 'number' ? `1. ${b.text}` : b.text);
+      }
+      lines.push('');
+      onProgress(slide.index / slides.length);
+    });
+    await writeText(output, `${lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`);
+    return { outputPath: output };
+  }
+
+  if (outFmt === 'md') {
+    const lines = [];
+    slides.forEach((slide) => {
+      lines.push(`## ${slide.title || `Slide ${slide.index}`}`, '');
+      for (const b of slide.blocks) {
+        if (b.type === 'table') lines.push(markdownTable(b.rows), '');
+        else if (b.type === 'bullet') lines.push(`- ${b.text}`, '');
+        else if (b.type === 'number') lines.push(`1. ${b.text}`, '');
+        else lines.push(b.text, '');
+      }
+      onProgress(slide.index / slides.length);
+    });
+    await writeText(output, `${lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`);
+    return { outputPath: output };
+  }
+
+  if (outFmt === 'html') {
+    const sections = slides
+      .map((slide) => {
+        const parts = [`<h2>${esc(slide.title || `Slide ${slide.index}`)}</h2>`];
+        for (const b of slide.blocks) {
+          if (b.type === 'table') parts.push(require('./pdf').rowsToTable(b.rows));
+          else if (b.type === 'bullet') parts.push(`<p class="pptx-bullet">• ${esc(b.text)}</p>`);
+          else if (b.type === 'number') parts.push(`<p class="pptx-bullet">1. ${esc(b.text)}</p>`);
+          else parts.push(`<p>${esc(b.text).replace(/\n/g, '<br>')}</p>`);
+        }
+        for (const img of slide.images) {
+          parts.push(`<figure><img src="data:${img.mime};base64,${img.data}" alt="${esc(img.alt || img.name)}"></figure>`);
+        }
+        return `<section class="pptx-slide">\n${parts.join('\n')}\n</section>`;
+      })
+      .join('\n');
+    onProgress(1);
+    const html = `<!doctype html>
+<html><head><meta charset="utf-8"><title>${esc(title)}</title>
+<style>
+  body { font: 16px/1.55 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #111827; margin: 0; }
+  .pptx-slide { page-break-after: always; break-after: page; padding-bottom: 1rem; }
+  .pptx-slide:last-child { page-break-after: auto; break-after: auto; }
+  h2 { margin: .2em 0 .6em; font-size: 1.6em; }
+  .pptx-bullet { margin: .25em 0 .25em 1em; }
+  figure { margin: .8em 0; }
+  img { max-width: 100%; max-height: 70vh; }
+  table { border-collapse: collapse; width: 100%; margin: .8em 0; }
+  th, td { border: 1px solid #d0d7de; padding: 5px 8px; text-align: left; vertical-align: top; }
+</style></head>
+<body>${sections}</body></html>`;
+    await writeText(output, html);
+    return { outputPath: output };
+  }
+
+  throw new Error(`pptxread cannot write .${outFmt}`);
+}
+
 module.exports = {
   docxread,
+  docxwrite,
+  pptxread,
   docxwrite,
   sheetread,
   sheetwrite,

@@ -6,9 +6,10 @@
  * A disk image that mounts and shows a folder proves nothing about whether the
  * app inside it runs, so this opens the image, mounts it, and looks at what is
  * there: the executable inside `Omnicast.app`, the version and bundle identity in
- * its Info.plist, and the zip's copy of the same app. It also compares each file
- * with the sha512 and size its update manifest claims, which is the one thing an
- * installed copy checks before it trusts a download.
+ * its Info.plist, and the unpacked darwin-x64 sharp binaries the image engine
+ * needs. It also compares each file with the sha512 and size its update
+ * manifest claims, which is the one thing an installed copy checks before it
+ * trusts a download.
  *
  *   npm run check:mac-artifacts                # this machine's architecture
  *   npm run check:mac-artifacts -- --arch=x64
@@ -29,7 +30,7 @@ const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf
 
 const argv = process.argv.slice(2);
 const archArg = (argv.find((a) => a.startsWith('--arch=')) || '').slice('--arch='.length);
-const ARCH = archArg || (process.arch === 'arm64' ? 'arm64' : 'x64');
+const ARCH = archArg || 'x64';
 
 const results = [];
 function check(name, ok, detail) {
@@ -66,12 +67,11 @@ function main() {
   }
 
   const dmg = path.join(DIST, `Omnicast-${VERSION}-mac-${ARCH}.dmg`);
-  const zip = path.join(DIST, `Omnicast-${VERSION}-mac-${ARCH}.zip`);
   const manifest =
     [path.join(DIST, `latest-mac-${ARCH}.yml`), path.join(DIST, 'latest-mac.yml')].find((f) => fs.existsSync(f)) ||
     null;
 
-  for (const file of [dmg, zip]) check(`${path.basename(file)} was built`, fs.existsSync(file));
+  check(`${path.basename(dmg)} was built`, fs.existsSync(dmg));
 
   if (manifest) {
     const parsed = parseManifest(fs.readFileSync(manifest, 'utf8'));
@@ -112,6 +112,18 @@ function main() {
         check(`the executable is a ${ARCH} binary`, out.includes(wanted), out.trim());
       }
 
+      // The image engine must be unpacked beside app.asar, not left inside it,
+      // or the installed app cannot load sharp and every picture fails.
+      const unpacked = path.join(app, 'Contents', 'Resources', 'app.asar.unpacked');
+      const img = path.join(unpacked, 'node_modules', '@img');
+      const list = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
+      const sharpNode = list(path.join(img, 'sharp-darwin-x64', 'lib')).find((f) => f.endsWith('.node'));
+      const vipsDylib = list(path.join(img, 'sharp-libvips-darwin-x64', 'lib')).find((f) => f.endsWith('.dylib'));
+      check('sharp darwin-x64 binary is unpacked in the app', Boolean(sharpNode), sharpNode || 'missing @img/sharp-darwin-x64/lib/*.node');
+      check('sharp libvips darwin-x64 library is unpacked in the app', Boolean(vipsDylib), vipsDylib || 'missing @img/sharp-libvips-darwin-x64/lib/*.dylib');
+      const stray = list(img).filter((n) => /sharp-(win32|linux|darwin-arm64)|sharp-libvips-(win32|linux|darwin-arm64)/.test(n));
+      check('no other platform sharp binaries are shipped', stray.length === 0, stray.join(', '));
+
       const plist = path.join(app, 'Contents', 'Info.plist');
       if (fs.existsSync(plist)) {
         const version = sh('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', plist]).trim();
@@ -135,21 +147,11 @@ function main() {
     }
   }
 
-  // --- the zip the updater downloads -------------------------------------
-  if (fs.existsSync(zip)) {
-    try {
-      const listing = sh('unzip', ['-l', zip]);
-      check('the update zip holds the app bundle', /Omnicast\.app\/Contents\/MacOS\/Omnicast/.test(listing));
-    } catch (err) {
-      check('the update zip can be read', false, String(err.message || err).split('\n')[0]);
-    }
-  }
-
   // --- is it signed? -----------------------------------------------------
   // Reported, never judged: an unsigned build is what this project ships on
   // purpose, and it updates by disk image instead of silently. Failing here
   // would fail every Mac build the release is supposed to produce.
-  const bundle = [path.join(DIST, 'mac', 'Omnicast.app'), path.join(DIST, 'mac-arm64', 'Omnicast.app')].find((p) =>
+  const bundle = [path.join(DIST, 'mac', 'Omnicast.app'), path.join(DIST, 'mac-x64', 'Omnicast.app')].find((p) =>
     fs.existsSync(p)
   );
   if (bundle) {

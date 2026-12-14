@@ -112,6 +112,7 @@ function normalise(raw) {
   const target = String(raw.target || '').trim().toLowerCase();
   if (!target) return { ok: false, reason: 'no target format' };
   if (!F.isFormat(target)) return { ok: false, reason: `unknown target format "${target}"` };
+  if (!F.isAvailable(target)) return { ok: false, reason: `target format "${target}" is not available on this platform` };
   const id = String(raw.id || slug(name)) || slug(name);
   if (!id) return { ok: false, reason: 'no id' };
   return {

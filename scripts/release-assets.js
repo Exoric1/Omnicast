@@ -6,12 +6,11 @@
  *
  * A release is built on two machines. `npm run release` on Windows builds the
  * installer; the macOS build needs macOS, so the `v<version>` tag starts a
- * GitHub Actions run that builds the disk image and the zip on a Mac and calls
+ * GitHub Actions run that builds the single Intel disk image on a Mac and calls
  * this script. This script is the one place that:
  *
  *   - uploads a folder of build files to the release for a tag
- *   - merges the two per-architecture macOS manifests into the single
- *     `latest-mac.yml` that electron-updater reads
+ *   - writes the single `latest-mac.yml` that electron-updater reads
  *   - refuses to publish the release until every platform's files are on it
  *   - deletes the previous releases' installers, so only the newest release
  *     carries the big files
@@ -40,7 +39,8 @@ const REPO = 'Omnicast';
 const API = 'https://api.github.com';
 const FEED = `https://github.com/${OWNER}/${REPO}/releases/latest/download`;
 
-const MAC_ARCHES = ['x64', 'arm64'];
+// One Mac installer: Intel (x64). The app ships a single .dmg for that target.
+const MAC_ARCHES = ['x64'];
 
 // ---------------------------------------------------------------------------
 // what a complete release holds
@@ -54,7 +54,6 @@ function macFiles(version) {
   const files = [];
   for (const arch of MAC_ARCHES) {
     files.push(`Omnicast-${version}-mac-${arch}.dmg`);
-    files.push(`Omnicast-${version}-mac-${arch}.zip`);
   }
   files.push('latest-mac.yml');
   return files;
@@ -218,14 +217,10 @@ function parseManifest(text) {
 }
 
 /**
- * One manifest for both architectures.
+ * One manifest for the Intel x64 build.
  *
- * electron-builder writes `latest-mac.yml` for whichever architecture it just
- * built, so two builds leave one file naming one architecture. electron-updater
- * reads a single manifest and picks a download by looking for "arm64" in its
- * name — Apple silicon prefers those, Intel machines refuse them — so the file
- * list has to hold both. The top-level `path` and `sha512` keep naming the Intel
- * zip, which is what the oldest updater builds fall back to.
+ * electron-builder writes `latest-mac.yml` naming the files it built. The
+ * top-level `path` and `sha512` name the x64 disk image.
  */
 function mergeManifests(parts) {
   if (!parts.length) fail('there are no macOS manifests to merge');
@@ -257,7 +252,7 @@ function mergeManifests(parts) {
   });
   if (!files.length) fail('the macOS manifests list no files');
 
-  const primary = files.find((f) => /\.zip$/i.test(f.url) && !/arm64/.test(f.url)) || files[0];
+  const primary = files.find((f) => /\.dmg$/i.test(f.url) && !/arm64/.test(f.url)) || files[0];
   const lines = [`version: ${version}`, 'files:'];
   for (const f of files) {
     lines.push(`  - url: ${f.url}`);
@@ -288,11 +283,11 @@ function checkManifestAgainstFiles(manifestText, dir, version) {
     if (sha512Base64(file) !== f.sha512) problems.push(`${f.url} does not match the sha512 in latest-mac.yml`);
     if (fs.statSync(file).size !== f.size) problems.push(`${f.url} does not match the size in latest-mac.yml`);
   }
-  const zipArches = parsed.files
-    .map((f) => /\.zip$/i.test(f.url) && (f.url.includes('arm64') ? 'arm64' : 'x64'))
+  const dmgArches = parsed.files
+    .map((f) => /\.dmg$/i.test(f.url) && (f.url.includes('arm64') ? 'arm64' : 'x64'))
     .filter(Boolean);
   for (const arch of MAC_ARCHES) {
-    if (!zipArches.includes(arch)) problems.push(`latest-mac.yml has no ${arch} zip, so ${arch} Macs get no update`);
+    if (!dmgArches.includes(arch)) problems.push(`latest-mac.yml has no ${arch} disk image, so ${arch} Macs get no update`);
   }
   return { parsed, problems };
 }
@@ -300,9 +295,9 @@ function checkManifestAgainstFiles(manifestText, dir, version) {
 /**
  * Turn a folder that holds one architecture's build into one that holds both.
  *
- * `latest-mac-x64.yml` and `latest-mac-arm64.yml` are what the two CI jobs call
- * their manifests; they are merged into `latest-mac.yml` and removed, so the
- * folder holds exactly what a release should carry.
+ * `latest-mac-x64.yml` is what the CI job calls its manifest; it is merged into
+ * `latest-mac.yml` and removed, so the folder holds exactly what a release
+ * should carry.
  */
 function assembleMacManifests(dir, version) {
   const partials = MAC_ARCHES.map((arch) => path.join(dir, `latest-mac-${arch}.yml`)).filter((f) =>
@@ -346,9 +341,8 @@ async function publishFromFolder({ tag, dir, token, keepOld = false, checkOnly =
     if (fs.existsSync(file)) onDisk.push(file);
   }
 
-  // The macOS manifest is rebuilt from the two architectures before upload, and
-  // checked against the files it names, so a manifest and a disk image can never
-  // disagree on the release.
+  // The macOS manifest is rebuilt before upload and checked against the files
+  // it names, so a manifest and a disk image can never disagree on the release.
   const macManifest = path.join(dir, 'latest-mac.yml');
   const anyMac = MAC_ARCHES.some((arch) => fs.existsSync(path.join(dir, `latest-mac-${arch}.yml`)));
   if (anyMac || (!checkOnly && fs.existsSync(macManifest))) {
@@ -359,7 +353,7 @@ async function publishFromFolder({ tag, dir, token, keepOld = false, checkOnly =
       const { problems } = checkManifestAgainstFiles(fs.readFileSync(macManifest, 'utf8'), dir, version);
       if (problems.length) fail(`the macOS manifest does not match what was built:\n  - ${problems.join('\n  - ')}`);
       if (!onDisk.includes(macManifest)) onDisk.push(macManifest);
-      say('   latest-mac.yml matches the disk images and zips beside it, for both architectures');
+      say('   latest-mac.yml matches the x64 disk image beside it');
     }
   }
 
@@ -461,8 +455,8 @@ async function verifyServed(version, token) {
   const macManifest = parseManifest(macText);
   if (macManifest.version !== version) fail(`${FEED}/latest-mac.yml serves version ${macManifest.version}, not ${version}`);
   for (const arch of MAC_ARCHES) {
-    if (!macManifest.files.some((f) => /\.zip$/i.test(f.url) && (arch === 'arm64' ? f.url.includes('arm64') : !f.url.includes('arm64')))) {
-      fail(`${FEED}/latest-mac.yml offers no ${arch} zip`);
+    if (!macManifest.files.some((f) => /\.dmg$/i.test(f.url) && (arch === 'arm64' ? f.url.includes('arm64') : !f.url.includes('arm64')))) {
+      fail(`${FEED}/latest-mac.yml offers no ${arch} disk image`);
     }
   }
 
@@ -470,7 +464,7 @@ async function verifyServed(version, token) {
     const res = await fetch(`${FEED}/${name}`, { method: 'HEAD', redirect: 'follow' });
     if (!res.ok) fail(`${FEED}/${name} returned HTTP ${res.status}`);
   }
-  say(`   ${FEED} serves ${version} for Windows and for both Mac architectures`);
+  say(`   ${FEED} serves ${version} for Windows and for Mac (x64 disk image)`);
 }
 
 // ---------------------------------------------------------------------------

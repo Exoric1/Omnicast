@@ -30,6 +30,8 @@ let activeBatch = null;
 let settings = settingsStore.defaults();
 let settingsPath = '';
 let settingsLoaded = false;
+/** Result of the startup image-engine probe (sharp / libvips). */
+let sharpState = null;
 
 // Windows uses this to group taskbar entries and show notifications properly.
 app.setAppUserModelId('com.omnicast.app');
@@ -104,6 +106,56 @@ function startBackgroundWork() {
     .init(win)
     .then(() => updater.scheduleAutoCheck())
     .catch(() => {});
+
+  // The image engine is a native binary shipped beside the archive. When a
+  // package is missing it, say so plainly at startup instead of letting every
+  // picture conversion fail one at a time.
+  const images = probeSharp();
+  if (!images.ok) {
+    setTimeout(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      dialog
+        .showMessageBox(mainWindow, {
+          type: 'warning',
+          title: 'Pictures are unavailable',
+          message: 'The image engine (sharp) could not load on this build.',
+          detail: images.detail,
+          buttons: ['OK'],
+          noLink: true,
+        })
+        .catch(() => {});
+    }, 500);
+  }
+}
+
+/** A plain-English explanation for a missing or unloadable sharp binary. */
+function describeSharpFailure(err) {
+  const raw = String((err && err.message) || err || '');
+  if (/could not load the "sharp" module|cannot find module|dlopen|mach-o|sharp-darwin|libvips|incompatible architecture/i.test(raw)) {
+    return (
+      'Pictures are unavailable: this build is missing its image engine (sharp / libvips) for this computer. ' +
+      'On macOS the app must carry the @img/sharp-darwin-x64 and @img/sharp-libvips-darwin-x64 binaries. ' +
+      'Reinstall Omnicast from its installer, or open Settings > Run diagnostics for the full detail. ' +
+      `(${raw})`
+    );
+  }
+  return `Pictures are unavailable: the image engine (sharp) could not load. (${raw})`;
+}
+
+function probeSharp() {
+  if (sharpState) return sharpState;
+  try {
+    const sharp = require('sharp');
+    sharpState = {
+      ok: true,
+      detail: null,
+      version: (sharp.versions && sharp.versions.sharp) || null,
+      vips: (sharp.versions && sharp.versions.vips) || null,
+    };
+  } catch (err) {
+    sharpState = { ok: false, detail: describeSharpFailure(err), error: String((err && err.message) || err) };
+  }
+  return sharpState;
 }
 
 // ---------------------------------------------------------------------------
@@ -165,7 +217,7 @@ async function dependencyStatus() {
     }
   };
 
-  const images = check('sharp');
+  const images = probeSharp();
   const office = check('docx');
   const spreadsheets = check('exceljs');
   const pdf = check('pdf-lib');
@@ -220,8 +272,12 @@ function registerIpc() {
       platform: process.platform,
       ffmpeg: Boolean(bins.ffmpeg),
       ffmpegError: bins.ffmpegError || null,
-      formats: allTargets(),
-      catalog: catalog(),
+      imageEngine: (() => {
+        const s = probeSharp();
+        return { ok: s.ok, detail: s.detail };
+      })(),
+      formats: allTargets(process.platform),
+      catalog: catalog(process.platform),
       engineInfo: ENGINE_INFO,
       encodings: ENCODINGS,
       homeDir: app.getPath('desktop'),

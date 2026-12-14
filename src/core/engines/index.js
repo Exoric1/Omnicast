@@ -40,6 +40,7 @@ const REGISTRY = {
 
   docxread: office.docxread,
   docxwrite: office.docxwrite,
+  pptxread: office.pptxread,
   sheetread: office.sheetread,
   sheetwrite: office.sheetwrite,
   epubread: office.epubread,
@@ -89,6 +90,7 @@ const ENGINE_INFO = {
   cbz2pdf: { label: 'Comic book composer', blurb: 'Lay .cbz pages out as a PDF' },
   docxread: { label: 'Mammoth', blurb: 'Read Word documents' },
   docxwrite: { label: 'docx', blurb: 'Write Word documents' },
+  pptxread: { label: 'PowerPoint reader', blurb: 'Read slides, text, tables and pictures from .pptx' },
   sheetread: { label: 'ExcelJS', blurb: 'Read spreadsheets' },
   sheetwrite: { label: 'ExcelJS', blurb: 'Write spreadsheets' },
   epubread: { label: 'EPUB reader', blurb: 'Unpack EPUB spine' },
