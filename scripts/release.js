@@ -31,6 +31,9 @@
  * stays a draft, and `/releases/latest` does not serve a draft. That is what
  * keeps a half-built release away from every installed copy.
  *
+ * The release is built from the branch that is checked out, for example
+ * `1.3.6-mac-fixes`. No branch name is assumed, and `main` is never required.
+ *
  * The macOS build cannot run on Windows (electron-builder refuses: "Build for
  * macOS is supported only on macOS"), and a Mac build made with Windows binaries
  * in node_modules would be a broken app, so a Mac does the packing. Everything
@@ -279,9 +282,11 @@ async function main() {
     fail('this folder is not a git repository. Run "git init" and add the remote first.');
   }
 
+  // Build and push whatever branch is checked out. Never assume `main`: the fix
+  // branch (for example `1.3.6-mac-fixes`) is a normal release source.
   const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
-  if (branch !== 'main' && !flag('--any-branch') && !FINISH) {
-    fail(`releases are cut from main, and this is "${branch}". Switch to main, or pass --any-branch.`);
+  if (branch === 'HEAD' && !FINISH) {
+    fail('HEAD is detached. Check out the release branch first, for example: git switch 1.3.6-mac-fixes');
   }
   const dirty = git(['status', '--porcelain']);
   if (dirty && !FINISH) {

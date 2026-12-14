@@ -560,7 +560,7 @@ It builds every platform and puts them on one release, in this order:
 3. builds this machine's files — on Windows `dist/Omnicast-Setup-<version>.exe` and
    `dist/latest.yml`
 4. creates the GitHub release for that tag as a **draft**, and attaches those files
-5. pushes the commit and the `v<version>` tag to `main`
+5. pushes the commit and the `v<version>` tag to the checked-out branch (for this fix, `1.3.6-mac-fixes`)
 6. the tag starts `.github/workflows/release.yml`, which builds the Mac app on a Mac
    and attaches `Omnicast-<version>-mac-x64.dmg` and `latest-mac.yml`
 7. when both platforms are attached the release publishes itself, the older
@@ -585,7 +585,7 @@ npm run release -- --finish        # publish the draft now that both platforms a
 npm run release -- --skip-checks   # build and publish without the checks
 ```
 
-It needs a clean tree on `main` and the GitHub credential this machine already
+It needs a clean tree on the branch you are releasing (for example `1.3.6-mac-fixes`) and the GitHub credential this machine already
 uses for `git push`. The token is read from that credential store, never printed
 and never written to a file; inside Actions the workflow uses its own
 `GITHUB_TOKEN`. Release notes come from the commits since the last tag, or from
