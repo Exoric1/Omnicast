@@ -22,7 +22,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
@@ -104,6 +104,37 @@ function main() {
       const app = path.join(mount, 'Omnicast.app');
       check('it holds Omnicast.app', fs.existsSync(app));
 
+      const helper = path.join(mount, 'Install Omnicast.command');
+      check('the disk image holds Install Omnicast.command beside the app', fs.existsSync(helper));
+      if (fs.existsSync(helper)) {
+        check('Install Omnicast.command is executable', Boolean(fs.statSync(helper).mode & 0o111));
+        const helperText = fs.readFileSync(helper, 'utf8');
+        check(
+          'Install Omnicast.command copies the app, clears quarantine and opens it',
+          /\/Applications/.test(helperText) &&
+            /xattr -dr com\.apple\.quarantine/.test(helperText) &&
+            /open "\$DEST"/.test(helperText)
+        );
+      }
+
+      if (fs.existsSync(app)) {
+        const verify = spawnSync('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app], {
+          encoding: 'utf8',
+        });
+        check(
+          'the app has a valid ad-hoc code signature',
+          verify.status === 0,
+          String(verify.stderr || verify.stdout || '').trim().split('\n')[0]
+        );
+        const sigInfo = spawnSync('codesign', ['-dv', '--verbose=2', app], { encoding: 'utf8' });
+        const sigText = `${sigInfo.stdout || ''}${sigInfo.stderr || ''}`;
+        check(
+          'the app is ad-hoc signed (not Developer ID signed)',
+          /Signature=adhoc/i.test(sigText),
+          (sigText.match(/^Signature=.*$/m) || ['no Signature line'])[0]
+        );
+      }
+
       const binary = path.join(app, 'Contents', 'MacOS', 'Omnicast');
       check('the app has its executable', fs.existsSync(binary), path.relative(mount, binary));
       if (fs.existsSync(binary)) {
@@ -148,26 +179,21 @@ function main() {
   }
 
   // --- is it signed? -----------------------------------------------------
-  // Reported, never judged: an unsigned build is what this project ships on
-  // purpose, and it updates by disk image instead of silently. Failing here
+  // Reported, never judged: an ad-hoc signed build is what this project ships
+  // on purpose, and it updates by disk image instead of silently. Failing here
   // would fail every Mac build the release is supposed to produce.
   const bundle = [path.join(DIST, 'mac', 'Omnicast.app'), path.join(DIST, 'mac-x64', 'Omnicast.app')].find((p) =>
     fs.existsSync(p)
   );
   if (bundle) {
-    let signature = 'unsigned';
-    try {
-      const info = sh('codesign', ['-dv', '--verbose=2', bundle], { stdio: ['ignore', 'pipe', 'pipe'] });
-      signature = (info.match(/Authority=(.+)/) || [])[1] || 'signed';
-    } catch (err) {
-      const text = `${err.stdout || ''}${err.stderr || ''}`;
-      signature = text.split('\n').find((l) => l.trim()) || 'unsigned';
-    }
+    const info = spawnSync('codesign', ['-dv', '--verbose=2', bundle], { encoding: 'utf8' });
+    const text = `${info.stdout || ''}${info.stderr || ''}`;
+    const signature = (text.match(/^Signature=([^\n]+)$/m) || [])[1] || 'unsigned';
     console.log(`  note  signature: ${signature.trim()}`);
     console.log(
-      signature === 'unsigned'
-        ? '        this build updates by handing over the disk image, which is expected without an Apple identity'
-        : '        signed: a silent update is possible once the updater trusts this identity'
+      /adhoc/i.test(signature)
+        ? '        ad-hoc signed, not Developer ID signed: the first launch still needs right-click Open, and macOS cannot install a silent self-update'
+        : '        Developer ID signed: silent self-updates are possible once the updater trusts this identity'
     );
   }
 

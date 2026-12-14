@@ -32,7 +32,7 @@
  * keeps a half-built release away from every installed copy.
  *
  * The release is built from the branch that is checked out, for example
- * `1.3.6-mac-fixes`. No branch name is assumed, and `main` is never required.
+ * `main`. No branch name is assumed, and any branch named by the release is valid.
  *
  * The macOS build cannot run on Windows (electron-builder refuses: "Build for
  * macOS is supported only on macOS"), and a Mac build made with Windows binaries
@@ -283,10 +283,10 @@ async function main() {
   }
 
   // Build and push whatever branch is checked out. Never assume `main`: the fix
-  // branch (for example `1.3.6-mac-fixes`) is a normal release source.
+  // branch (for example `main`) is a normal release source.
   const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
   if (branch === 'HEAD' && !FINISH) {
-    fail('HEAD is detached. Check out the release branch first, for example: git switch 1.3.6-mac-fixes');
+    fail('HEAD is detached. Check out the release branch first, for example: git switch main');
   }
   const dirty = git(['status', '--porcelain']);
   if (dirty && !FINISH) {

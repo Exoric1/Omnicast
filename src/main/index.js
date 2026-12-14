@@ -646,8 +646,8 @@ function registerIpc() {
   ipcMain.handle('update:download', () => updater.downloadUpdate());
   ipcMain.handle('update:install', async () => {
     const res = await updater.installUpdate();
-    // macOS hands over a disk image instead of reinstalling in place; say what
-    // the last step is, because macOS will not do it by itself.
+    // macOS hands over a disk image instead of reinstalling in place; the
+    // Install Omnicast.command helper inside it replaces the app.
     if (res && res.manual) await openDownloadedUpdate(res);
     return res;
   });
@@ -719,29 +719,24 @@ function buildMenu() {
 // ---------------------------------------------------------------------------
 
 /**
- * macOS: open the downloaded disk image and say what is left to do.
+ * macOS: open the downloaded disk image.
  *
- * The app cannot replace itself here — macOS applies an automatic update only to
- * a signed app — so the window asks before opening anything, rather than quietly
- * mounting a disk image over whatever the user was doing.
+ * The app cannot replace itself here because these builds are ad-hoc signed,
+ * not Developer ID signed. Opening the disk image puts Install Omnicast.command
+ * in front of the user; that helper replaces the app in Applications.
  */
 async function openDownloadedUpdate(res) {
-  const name = res.version ? `Omnicast ${res.version}` : 'The update';
-  const { response } = await dialog.showMessageBox(mainWindow, {
-    type: 'info',
-    title: 'Install the update',
-    message: `${name} is in your Downloads folder.`,
-    detail:
-      'Drag Omnicast into the Applications folder and choose Replace. macOS will not ' +
-      'replace an unsigned app by itself, so that last step is yours.',
-    buttons: ['Open the disk image', 'Later'],
-    defaultId: 0,
-    cancelId: 1,
+  const err = await shell.openPath(res.path);
+  if (!err) return;
+  shell.showItemInFolder(res.path);
+  await dialog.showMessageBox(mainWindow, {
+    type: 'warning',
+    title: 'Open the installer',
+    message: 'The update disk image could not be opened automatically.',
+    detail: 'It is in your Downloads folder. Open it and double-click Install Omnicast.command.',
+    buttons: ['OK'],
     noLink: true,
   });
-  if (response !== 0) return;
-  const err = await shell.openPath(res.path);
-  if (err) shell.showItemInFolder(res.path);
 }
 
 /** Ask now, and say the answer where the question was asked. */

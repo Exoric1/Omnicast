@@ -179,9 +179,9 @@ async function createDraftRelease(tag, token) {
   const body =
     `Omnicast ${version} for Windows 10 and 11 (x64) and for macOS (Intel x64).\n\n` +
     `**Windows:** \`Omnicast-Setup-${version}.exe\`\n` +
-    `**macOS:** \`Omnicast-${version}-mac-x64.dmg\`\n\n` +
+    `**macOS:** \`Omnicast-${version}-mac-x64.dmg\` — open the disk image and double-click \`Install Omnicast.command\`.\n\n` +
     'The installers and update manifests are attached to this release. ' +
-    'Installed copies update from this release folder by themselves and ask before anything is installed.';
+    'Windows copies install updates themselves. Mac copies download and open the new disk image for the installer helper.';
   const created = await api(`/repos/${OWNER}/${REPO}/releases`, {
     method: 'POST',
     token,

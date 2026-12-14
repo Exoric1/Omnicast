@@ -9,17 +9,23 @@ accounts, no terminal.
 **Installers:** [the latest release](https://github.com/Exoric1/Omnicast/releases/latest) — one release carries both platforms:
 
 - **Windows 10 and 11 (64-bit):** `Omnicast-Setup-<version>.exe` — double-click, install, launch from the Start menu.
-- **macOS:** `Omnicast-<version>-mac-x64.dmg` (one disk image for Intel Macs). Open the disk image, drag
-  Omnicast into Applications, then open it.
+- **macOS:** `Omnicast-<version>-mac-x64.dmg` (one disk image for Intel Macs). Open the disk image
+  and double-click **Install Omnicast.command** next to the app. The helper copies Omnicast.app to
+  `/Applications` (replacing an older copy), removes the download quarantine flag, and opens the app.
+  It asks for the admin password only if `/Applications` needs it, prints plain lines of what it is
+  doing, and keeps its Terminal window open so it does not vanish.
 
-The macOS build is not signed, so the first launch needs one extra step: right-click
-**Omnicast** in Applications and choose **Open**, then **Open** again — or allow it in
-**System Settings → Privacy & Security → Open Anyway**. macOS blocks any unsigned app
-on a double-click; this is the normal way to open one you trust.
+The Mac app is **ad-hoc signed** (`codesign --force --deep --sign -`), not signed with an Apple
+Developer ID and not notarized. Ad-hoc signing seals the app so macOS sees a normal unsigned app
+rather than calling it damaged, but **the warning is not gone**: a plain download without the helper
+still needs one right-click on **Omnicast** in Applications and **Open** on first launch (or allow it
+in **System Settings → Privacy & Security → Open Anyway**). macOS blocks any app that is not
+notarized on a double-click; this is the normal way to open one you trust.
 
 Installed copies keep themselves current: the app checks for a new release when it
-opens, offers it in a popup, downloads it, then restarts into it by itself. See
-[Updates](#updates).
+opens and offers it in a popup. Windows downloads it and restarts into the new
+version by itself. On Mac the app downloads the new disk image and opens it, and
+**Install Omnicast.command** replaces the app. See [Updates](#updates).
 
 ---
 
@@ -528,18 +534,23 @@ stays quiet, while a download you started that fails says why.
 ### On macOS
 
 The Mac app checks the same release folder, offers the same popup and shows the same
-pill. It differs in the last step, for an honest reason: **macOS applies an
-automatic update only to a signed app**, and these builds are not signed. Instead of
-pretending a silent install will work, the **Download update** button fetches the new
-`Omnicast-<version>-mac-<arch>.dmg` into your Downloads folder, and **Open the
-installer** opens it. Drag Omnicast into Applications and choose Replace. That is the
-whole update, and the running version is always in **About** and beside the title.
+pill. It differs in the last step, for an honest reason: **electron-updater's Mac
+updater needs an app signed by an Apple Developer ID to install an update in
+place**, and these builds are ad-hoc signed only. Instead of pretending a silent
+install will work, the **Download update** button fetches the new
+`Omnicast-<version>-mac-x64.dmg` into your Downloads folder and **opens it for you**.
+In the disk image window, double-click **Install Omnicast.command**. It copies the
+new app to Applications, replaces the old copy, clears the download quarantine flag,
+and opens it. **Open the installer** opens the disk image again if it was closed.
+That is the whole update, and the running version is always in **About** and beside
+the title.
 
 Silent, restart-into-it updates on macOS need an Apple Developer ID. Sign the app,
 notarize it, and give the build `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`,
 `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`. `build.mac.identity` is `null`,
-which is how an unsigned build is asked for; remove that one line when there is a
-certificate. No certificate, key or password belongs in this repository.
+which turns off identity signing; `scripts/after-pack.js` still ad-hoc signs the app.
+Remove the `identity: null` line when there is a certificate. No certificate, key or
+password belongs in this repository.
 
 **Settings → Check for updates** runs the same check on demand and reports the
 answer in a dialog, including when the app is running from source and so has no
@@ -560,7 +571,7 @@ It builds every platform and puts them on one release, in this order:
 3. builds this machine's files — on Windows `dist/Omnicast-Setup-<version>.exe` and
    `dist/latest.yml`
 4. creates the GitHub release for that tag as a **draft**, and attaches those files
-5. pushes the commit and the `v<version>` tag to the checked-out branch (for this fix, `1.3.6-mac-fixes`)
+5. pushes the commit and the `v<version>` tag to the checked-out branch (`main`)
 6. the tag starts `.github/workflows/release.yml`, which builds the Mac app on a Mac
    and attaches `Omnicast-<version>-mac-x64.dmg` and `latest-mac.yml`
 7. when both platforms are attached the release publishes itself, the older
@@ -585,7 +596,7 @@ npm run release -- --finish        # publish the draft now that both platforms a
 npm run release -- --skip-checks   # build and publish without the checks
 ```
 
-It needs a clean tree on the branch you are releasing (for example `1.3.6-mac-fixes`) and the GitHub credential this machine already
+It needs a clean tree on the branch you are releasing (for example `main`) and the GitHub credential this machine already
 uses for `git push`. The token is read from that credential store, never printed
 and never written to a file; inside Actions the workflow uses its own
 `GITHUB_TOKEN`. Release notes come from the commits since the last tag, or from
@@ -605,7 +616,8 @@ electron-updater reads for the x64 disk image, refuses to publish while a file i
 missing, and deletes the previous releases' installers. On a Mac,
 `npm run check:mac-artifacts` opens the disk image and checks the app inside it: the
 executable, the bundle version and identity, the unpacked darwin-x64 sharp
-binaries, and each file against the sha512 its manifest claims.
+binaries, the ad-hoc code signature, `Install Omnicast.command` beside the app, and
+each file against the sha512 its manifest claims.
 
 An installer that only exists in `dist/` is invisible to every installed copy, so
 publishing means a release. `dist/` is scratch space and is git-ignored.
@@ -757,10 +769,13 @@ unusable, or an `app-update.yml` missing from the package, is a hard failure.
   (80 MB ffmpeg + 61 MB ffprobe). `ffprobe` is only used for durations and stream
   detection; dropping it in favour of parsing `ffmpeg -i` output would cut roughly
   a third of the download.
-- **macOS builds are unsigned**, so they run but cannot be updated silently: macOS
-  will not let an unsigned app replace itself. The app downloads the new disk image
-  and the user drags it into Applications. Add an Apple Developer ID to make a
-  silent update possible; nothing else in the code needs to change.
+- **macOS builds are ad-hoc signed**, not signed with an Apple Developer ID or
+  notarized. Ad-hoc signing (`scripts/after-pack.js`) avoids the "damaged" report,
+  but the first launch of a plain download still needs right-click Open, and macOS
+  will not let an ad-hoc signed app replace itself. The app downloads and opens the
+  new disk image; `Install Omnicast.command` in the disk image replaces the app.
+  Add an Apple Developer ID to make a silent update possible; nothing else in the
+  code needs to change.
 - Each Mac architecture is packed on a machine of that architecture. The native
   modules (`sharp`, `@napi-rs/canvas`) and the bundled `ffmpeg` are single
   architecture, so an Intel build made on an Apple silicon Mac would be broken on

@@ -1,6 +1,6 @@
 'use strict';
 
-const { app } = require('electron');
+const { app, shell } = require('electron');
 const fsp = require('fs/promises');
 const fs = require('fs');
 const path = require('path');
@@ -30,13 +30,14 @@ const { Readable } = require('stream');
  *
  * - **On macOS the update is handed over, not installed.** macOS applies an
  *   automatic update only to an app signed by a Developer ID the running copy
- *   already trusts. These builds are unsigned (there is no Apple developer
- *   account in this project), so Squirrel would reject the download. The app
- *   downloads the new disk image instead and asks the user to drag Omnicast into
- *   Applications, which is the step that works without a signature. Sign and
- *   notarize the build, and the same download can be installed in place - but
- *   pretending it already does would be a lie the user would find out about
- *   when nothing happened.
+ *   already trusts. These builds are ad-hoc signed only (there is no Apple
+ *   developer account in this project), so Squirrel would reject an in-place
+ *   update. The app downloads the new disk image, opens it, and tells the user
+ *   to double-click `Install Omnicast.command`; the helper replaces the app in
+ *   Applications, clears the quarantine flag, and opens it. Sign and notarize
+ *   the build, and the same download can be installed in place - but pretending
+ *   it already does would be a lie the user would find out about when nothing
+ *   happened.
  *
  * electron-updater is required lazily: a headless `--doctor` run must not load
  * it at all, and a build that somehow ships without it should still start.
@@ -93,6 +94,7 @@ const state = {
   platform: process.platform,
   manualInstall: IS_MAC,
   downloadedPath: null,
+  installerOpened: false,
   // A finished download installs on its own; the window only reports it.
   autoInstall: !IS_MAC,
 };
@@ -360,6 +362,7 @@ function wire() {
 
   u.on('update-available', (info) => {
     const next = { ...describe(info), error: null, checkedAt: Date.now() };
+    if (state.downloadedVersion !== next.latestVersion) state.installerOpened = false;
     // A background re-check must never undo a download that already finished:
     // the installer is on disk, so the honest state is "ready", not "available".
     if (state.downloadedVersion && state.downloadedVersion === next.latestVersion) {
@@ -426,7 +429,7 @@ function wire() {
 
 /** Install a finished download without asking. Waits for a running batch. */
 function autoInstallNow() {
-  if (IS_MAC) return; // macOS needs the drag into Applications; the window says so
+  if (IS_MAC) return; // macOS opens the new disk image; the helper replaces the app
   if (!state.downloadedVersion) return;
   if (conversionBusy) {
     pendingInstall = true;
@@ -551,10 +554,22 @@ async function downloadMacUpdate() {
   set({ status: 'downloading', error: null, percent: 0, transferred: 0, total: state.downloadSize || 0 });
   try {
     const file = await downloadMacDmg(version);
+    // Hand the update over without another click: open the disk image so its
+    // Install Omnicast.command helper is in front of the user straight away.
+    let opened = false;
+    try {
+      const openError = await shell.openPath(file);
+      opened = !openError;
+      if (openError) log('warn', `The downloaded disk image could not be opened: ${redact(openError)}`);
+      else log('info', 'Opened the downloaded disk image for the update.');
+    } catch (err) {
+      log('warn', `The downloaded disk image could not be opened: ${redact((err && err.message) || err)}`);
+    }
     set({
       status: 'ready',
       downloadedVersion: version,
       downloadedPath: file,
+      installerOpened: opened,
       percent: 100,
       canInstall: true,
       canDownload: false,
@@ -604,13 +619,13 @@ async function downloadUpdate() {
  */
 function installUpdate() {
   if (IS_MAC) {
-    // Nothing is installed from here: the caller opens the disk image and says
-    // what the last step is. macOS replaces an app in place only when it is
-    // signed, and these builds are not, so this is the honest hand-off.
+    // Nothing is installed from here: the caller opens the disk image and its
+    // Install Omnicast.command helper replaces the app. macOS replaces an app
+    // in place only when it is Developer ID signed, and these builds are not.
     if (!state.downloadedPath || !fs.existsSync(state.downloadedPath)) {
       return { ok: false, error: 'No update has been downloaded yet.' };
     }
-    log('info', `Handing over ${path.basename(state.downloadedPath)}; the app is dragged into Applications.`);
+    log('info', `Handing over ${path.basename(state.downloadedPath)}; the disk image opens so Install Omnicast.command can replace the app.`);
     return { ok: true, manual: true, path: state.downloadedPath, version: state.downloadedVersion };
   }
 

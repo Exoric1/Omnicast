@@ -2139,8 +2139,9 @@ function wireUpdates() {
     updateState.engaged = true;
     window.omnicast.downloadUpdate().catch(() => {});
   });
-  // Only macOS reaches this: its update is a disk image the user must drag into
-  // Applications. Windows installs by itself the moment the download finishes.
+  // Only macOS reaches this: its update is a disk image. Downloading opens it,
+  // and Install Omnicast.command replaces the app in Applications. Windows
+  // installs by itself the moment the download finishes.
   $('btn-update-install').addEventListener('click', async () => {
     const res = await window.omnicast.installUpdate().catch(() => null);
     if (res && res.ok === false) toast('Cannot open the installer', res.error, 'bad');
@@ -2255,7 +2256,7 @@ function paintUpdate(s) {
       : 'A newer version of Omnicast is ready to download.';
     btnDownload.classList.remove('hidden');
     hint.textContent = s.manualInstall
-      ? 'Omnicast will download the new disk image. Dragging the app into Applications finishes it, because macOS will not replace an unsigned app by itself. Nothing is uploaded.'
+      ? 'Omnicast will download the new disk image and open it. Double-click Install Omnicast.command in the disk image window. It replaces Omnicast in Applications and opens it. Nothing is uploaded.'
       : 'Omnicast will download the update, close itself, install it, and reopen on the new version. Nothing is uploaded.';
   } else if (s.status === 'downloading') {
     $('update-title').textContent = `Downloading${s.latestVersion ? ` v${s.latestVersion}` : ''}…`;
@@ -2269,12 +2270,16 @@ function paintUpdate(s) {
     icon.className = 'update-icon ready';
     $('update-title').textContent = `Omnicast ${s.latestVersion} is ready`;
     $('update-subtitle').textContent = s.manualInstall
-      ? 'The disk image is downloaded and waiting.'
+      ? s.installerOpened
+        ? 'The disk image is open and waiting.'
+        : 'The disk image is ready in Downloads.'
       : 'Installing now.';
     if (s.manualInstall) btnInstall.classList.remove('hidden');
     btnLater.textContent = 'Later';
     hint.textContent = s.manualInstall
-      ? 'The disk image is in your Downloads folder. Drag Omnicast into Applications and choose Replace to finish.'
+      ? s.installerOpened
+        ? 'Double-click Install Omnicast.command in the disk image window. It copies the new app to Applications, clears the download quarantine flag, and opens it.'
+        : 'Open the disk image in your Downloads folder and double-click Install Omnicast.command. It copies the new app to Applications, clears the download quarantine flag, and opens it.'
       : 'Omnicast finishes any running batch, then closes and comes back on the new version by itself.';
   } else if (s.status === 'installing') {
     icon.className = 'update-icon ready';
@@ -2360,7 +2365,7 @@ function openAbout() {
   if (state.info) {
     $('about-platform').textContent =
       state.info.platform === 'darwin'
-        ? 'macOS build. It is not signed, so the first launch needs a right-click and Open.'
+        ? 'macOS build. Use Install Omnicast.command in the disk image, or right-click Open on first launch.'
         : `Windows build · Electron ${state.info.electron}`;
   }
   $('about-modal').classList.remove('hidden');

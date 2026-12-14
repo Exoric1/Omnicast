@@ -1,7 +1,7 @@
 {
   "name": "omnicast",
   "productName": "Omnicast",
-  "version": "1.3.6",
+  "version": "1.3.7",
   "description": "Convert any file to any other file type - offline, on your desktop.",
   "main": "src/main/index.js",
   "repository": {
@@ -44,6 +44,7 @@
       "output": "dist",
       "buildResources": "build"
     },
+    "afterPack": "./scripts/after-pack.js",
     "files": [
       "src/**/*",
       "package.json",
@@ -129,6 +130,32 @@
         "!**/node_modules/@napi-rs/canvas-linux*/**",
         "!**/node_modules/@napi-rs/canvas-freebsd*/**",
         "!**/node_modules/@napi-rs/canvas-wasm32*/**"
+      ]
+    },
+    "dmg": {
+      "window": {
+        "width": 620,
+        "height": 400
+      },
+      "contents": [
+        {
+          "x": 150,
+          "y": 190,
+          "type": "file"
+        },
+        {
+          "x": 470,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        },
+        {
+          "x": 310,
+          "y": 320,
+          "type": "file",
+          "path": "build/Install Omnicast.command",
+          "name": "Install Omnicast.command"
+        }
       ]
     },
     "nsis": {
