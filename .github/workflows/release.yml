@@ -5,9 +5,9 @@ name: Release
 # `npm run release` on Windows bumps the version, builds the installer, creates
 # the release as a draft and attaches the Windows files, then pushes the
 # `v<version>` tag. That tag starts this workflow, which packs the Mac app on a
-# Mac (electron-builder cannot do it anywhere else), attaches the disk images,
-# zips and update manifest, and publishes the release once both platforms are on
-# it. A release therefore cannot become public with only one platform.
+# Mac (electron-builder cannot do it anywhere else), attaches the single Intel
+# disk image and update manifest, and publishes the release once both platforms
+# are on it. A release therefore cannot become public with only one platform.
 #
 # If the tag push did not start it - Actions were off, or a job failed - run it
 # by hand: Actions > Release > Run workflow, and give it the tag.
@@ -32,19 +32,11 @@ concurrency:
 
 jobs:
   mac:
-    name: macOS ${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15-intel
-            arch: x64
-          - runner: macos-15
-            arch: arm64
-    runs-on: ${{ matrix.runner }}
+    name: macOS x64
+    runs-on: macos-15-intel
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
-      ARCH: ${{ matrix.arch }}
+      ARCH: x64
     steps:
       - name: Check out the release's commit
         uses: actions/checkout@v4
@@ -56,12 +48,12 @@ jobs:
           node-version: 22
           cache: npm
 
-      - run: npm ci
+      - run: npm ci --include=optional
 
       - name: Build the Mac app
-        run: npm run dist:mac:${{ matrix.arch }}
+        run: npm run dist:mac
 
-      - name: Keep this architecture's update manifest apart
+      - name: Keep the update manifest under its architecture name
         run: mv dist/latest-mac.yml dist/latest-mac-${ARCH}.yml
 
       - name: Check the app inside the disk image
@@ -69,12 +61,11 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-${{ matrix.arch }}
+          name: mac-x64
           if-no-files-found: error
           path: |
-            dist/Omnicast-*-mac-${{ matrix.arch }}.dmg
-            dist/Omnicast-*-mac-${{ matrix.arch }}.zip
-            dist/latest-mac-${{ matrix.arch }}.yml
+            dist/Omnicast-*-mac-x64.dmg
+            dist/latest-mac-x64.yml
 
   publish:
     name: Attach macOS files and publish
@@ -96,7 +87,7 @@ jobs:
           pattern: mac-*
           merge-multiple: true
 
-      - name: Merge the two manifests, upload, and publish
+      - name: Prepare the manifest, upload, and publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
