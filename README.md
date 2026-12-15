@@ -11,16 +11,21 @@ accounts, no terminal.
 - **Windows 10 and 11 (64-bit):** `Omnicast-Setup-<version>.exe` — double-click, install, launch from the Start menu.
 - **macOS:** `Omnicast-<version>-mac-x64.dmg` (one disk image for Intel Macs). Open the disk image
   and double-click **Install Omnicast.command** next to the app. The helper copies Omnicast.app to
-  `/Applications` (replacing an older copy), removes the download quarantine flag, and opens the app.
-  It asks for the admin password only if `/Applications` needs it, prints plain lines of what it is
-  doing, and keeps its Terminal window open so it does not vanish.
+  `/Applications` (replacing an older copy), removes the download quarantine flag from the app,
+  checks the app signature, removes the flag again, and opens the app. It asks for the admin password
+  only if `/Applications` needs it, prints plain lines of what it is doing, and keeps its Terminal
+  window open so it does not vanish. On the first download from a browser, macOS can warn that it
+  cannot check the helper for malware. If that happens, follow **READ ME.txt** in the disk image:
+  right-click **Install Omnicast.command**, choose **Open**, then choose **Open** again.
 
 The Mac app is **ad-hoc signed** (`codesign --force --deep --sign -`), not signed with an Apple
 Developer ID and not notarized. Ad-hoc signing seals the app so macOS sees a normal unsigned app
-rather than calling it damaged, but **the warning is not gone**: a plain download without the helper
-still needs one right-click on **Omnicast** in Applications and **Open** on first launch (or allow it
-in **System Settings → Privacy & Security → Open Anyway**). macOS blocks any app that is not
-notarized on a double-click; this is the normal way to open one you trust.
+rather than calling it damaged, but **the first browser download can still show the warning**: the
+browser puts the quarantine flag on the disk image, and macOS asks one right-click Open for a file
+it did not download from the app. A plain download without the helper still needs one right-click on
+**Omnicast** in Applications and **Open** on first launch (or allow it in
+**System Settings → Privacy & Security → Open Anyway**). Updates made from inside the app are
+warning-free: the app removes the download flag from its own disk image before it opens it.
 
 Installed copies keep themselves current: the app checks for a new release when it
 opens and offers it in a popup. Windows downloads it and restarts into the new
@@ -538,12 +543,15 @@ pill. It differs in the last step, for an honest reason: **electron-updater's Ma
 updater needs an app signed by an Apple Developer ID to install an update in
 place**, and these builds are ad-hoc signed only. Instead of pretending a silent
 install will work, the **Download update** button fetches the new
-`Omnicast-<version>-mac-x64.dmg` into your Downloads folder and **opens it for you**.
-In the disk image window, double-click **Install Omnicast.command**. It copies the
-new app to Applications, replaces the old copy, clears the download quarantine flag,
-and opens it. **Open the installer** opens the disk image again if it was closed.
-That is the whole update, and the running version is always in **About** and beside
-the title.
+`Omnicast-<version>-mac-x64.dmg` into your Downloads folder. Before it opens the
+disk image, the app runs `xattr -dr com.apple.quarantine` on that `.dmg` with a child
+process. This needs no admin rights and makes the disk image and
+**Install Omnicast.command** open **without a malware warning**. **Open the
+installer** clears the flag and opens the disk image again if it was closed. In the
+disk image window, double-click **Install Omnicast.command**. It copies the new app
+to Applications, replaces the old copy, checks the ad-hoc signature, clears the
+download quarantine flag again, and opens it. That is the whole update, and the
+running version is always in **About** and beside the title.
 
 Silent, restart-into-it updates on macOS need an Apple Developer ID. Sign the app,
 notarize it, and give the build `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`,
@@ -616,8 +624,8 @@ electron-updater reads for the x64 disk image, refuses to publish while a file i
 missing, and deletes the previous releases' installers. On a Mac,
 `npm run check:mac-artifacts` opens the disk image and checks the app inside it: the
 executable, the bundle version and identity, the unpacked darwin-x64 sharp
-binaries, the ad-hoc code signature, `Install Omnicast.command` beside the app, and
-each file against the sha512 its manifest claims.
+binaries, the ad-hoc code signature, `Install Omnicast.command` and `READ ME.txt`
+beside the app, and each file against the sha512 its manifest claims.
 
 An installer that only exists in `dist/` is invisible to every installed copy, so
 publishing means a release. `dist/` is scratch space and is git-ignored.
@@ -771,11 +779,12 @@ unusable, or an `app-update.yml` missing from the package, is a hard failure.
   a third of the download.
 - **macOS builds are ad-hoc signed**, not signed with an Apple Developer ID or
   notarized. Ad-hoc signing (`scripts/after-pack.js`) avoids the "damaged" report,
-  but the first launch of a plain download still needs right-click Open, and macOS
-  will not let an ad-hoc signed app replace itself. The app downloads and opens the
-  new disk image; `Install Omnicast.command` in the disk image replaces the app.
-  Add an Apple Developer ID to make a silent update possible; nothing else in the
-  code needs to change.
+  but the first browser download still needs right-click Open, and macOS will not
+  let an ad-hoc signed app replace itself. For in-app updates, the app clears the
+  download quarantine flag from the new `.dmg` before opening it; the helper in the
+  disk image clears the flag from itself and from the installed app, checks the
+  signature, and clears the app flag again. Add an Apple Developer ID to make a
+  silent update possible; nothing else in the code needs to change.
 - Each Mac architecture is packed on a machine of that architecture. The native
   modules (`sharp`, `@napi-rs/canvas`) and the bundled `ffmpeg` are single
   architecture, so an Intel build made on an Apple silicon Mac would be broken on

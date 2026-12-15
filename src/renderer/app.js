@@ -2256,7 +2256,7 @@ function paintUpdate(s) {
       : 'A newer version of Omnicast is ready to download.';
     btnDownload.classList.remove('hidden');
     hint.textContent = s.manualInstall
-      ? 'Omnicast will download the new disk image and open it. Double-click Install Omnicast.command in the disk image window. It replaces Omnicast in Applications and opens it. Nothing is uploaded.'
+      ? 'Omnicast will download the new disk image, clear its download flag, and open it. Double-click Install Omnicast.command in the disk image window. It replaces Omnicast in Applications and opens it. Nothing is uploaded.'
       : 'Omnicast will download the update, close itself, install it, and reopen on the new version. Nothing is uploaded.';
   } else if (s.status === 'downloading') {
     $('update-title').textContent = `Downloading${s.latestVersion ? ` v${s.latestVersion}` : ''}…`;
@@ -2278,8 +2278,8 @@ function paintUpdate(s) {
     btnLater.textContent = 'Later';
     hint.textContent = s.manualInstall
       ? s.installerOpened
-        ? 'Double-click Install Omnicast.command in the disk image window. It copies the new app to Applications, clears the download quarantine flag, and opens it.'
-        : 'Open the disk image in your Downloads folder and double-click Install Omnicast.command. It copies the new app to Applications, clears the download quarantine flag, and opens it.'
+        ? 'Double-click Install Omnicast.command in the disk image window. It copies the new app to Applications, clears the download quarantine flag, checks the signature, and opens it.'
+        : 'Click Open the installer so Omnicast can clear the download flag and open the disk image without a warning. Then double-click Install Omnicast.command.'
       : 'Omnicast finishes any running batch, then closes and comes back on the new version by itself.';
   } else if (s.status === 'installing') {
     icon.className = 'update-icon ready';

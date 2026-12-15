@@ -5,6 +5,7 @@ const fsp = require('fs/promises');
 const fs = require('fs');
 const path = require('path');
 const { Readable } = require('stream');
+const { execFile } = require('child_process');
 
 /**
  * In-app updates.
@@ -484,6 +485,32 @@ async function checkForUpdates({ trigger = 'manual' } = {}) {
 // macOS: hand over the disk image
 // ---------------------------------------------------------------------------
 
+/**
+ * Remove the browser download quarantine flag from a file this app saved.
+ *
+ * The flag lives on the disk image. While it is there, macOS blocks the disk
+ * image and every file inside it, including Install Omnicast.command. Clearing
+ * it needs no admin rights because the app owns the file it downloaded.
+ */
+function stripQuarantine(filePath) {
+  if (process.platform !== 'darwin') return Promise.resolve({ ok: true, skipped: true });
+  return new Promise((resolve) => {
+    execFile('xattr', ['-dr', 'com.apple.quarantine', filePath], { timeout: 15000 }, (err, _stdout, stderr) => {
+      if (!err) {
+        log('info', `Cleared the download quarantine flag on ${path.basename(filePath)}.`);
+        resolve({ ok: true });
+        return;
+      }
+      const detail = String(stderr || (err && err.message) || err).trim();
+      // xattr exits non-zero when there is no flag to remove; that is not a fault.
+      if (!/no such xattr|attribute not found/i.test(detail)) {
+        log('warn', `Could not clear the download quarantine flag on ${path.basename(filePath)}: ${redact(detail)}`);
+      }
+      resolve({ ok: false, error: detail });
+    });
+  });
+}
+
 /** The disk image for a version, named the way the release names it. */
 function macDmgUrl(version) {
   const base = activeFeed.url.endsWith('/') ? activeFeed.url : `${activeFeed.url}/`;
@@ -554,6 +581,9 @@ async function downloadMacUpdate() {
   set({ status: 'downloading', error: null, percent: 0, transferred: 0, total: state.downloadSize || 0 });
   try {
     const file = await downloadMacDmg(version);
+    // Clear the disk image's download flag before opening it, so macOS does not
+    // block the disk image or Install Omnicast.command with a malware warning.
+    await stripQuarantine(file);
     // Hand the update over without another click: open the disk image so its
     // Install Omnicast.command helper is in front of the user straight away.
     let opened = false;
@@ -738,4 +768,5 @@ module.exports = {
   getState,
   getLog,
   inspectUpdater,
+  stripQuarantine,
 };

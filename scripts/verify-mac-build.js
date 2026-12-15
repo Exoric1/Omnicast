@@ -110,10 +110,24 @@ function main() {
         check('Install Omnicast.command is executable', Boolean(fs.statSync(helper).mode & 0o111));
         const helperText = fs.readFileSync(helper, 'utf8');
         check(
-          'Install Omnicast.command copies the app, clears quarantine and opens it',
+          'Install Omnicast.command copies the app, clears quarantine from itself and the app, checks the signature, clears again and opens it',
           /\/Applications/.test(helperText) &&
-            /xattr -dr com\.apple\.quarantine/.test(helperText) &&
+            helperText.includes('xattr -dr com.apple.quarantine "$0"') &&
+            (helperText.match(/xattr -dr com\.apple\.quarantine "\$DEST"/g) || []).length >= 2 &&
+            helperText.includes('codesign --verify --deep --strict "$DEST"') &&
             /open "\$DEST"/.test(helperText)
+        );
+      }
+
+      const readme = path.join(mount, 'READ ME.txt');
+      check('the disk image holds READ ME.txt beside the app', fs.existsSync(readme));
+      if (fs.existsSync(readme)) {
+        const readmeText = fs.readFileSync(readme, 'utf8');
+        check(
+          'READ ME.txt gives the right-click Open steps for the first download',
+          /cannot check this file for malware/i.test(readmeText) &&
+            /right-click it and choose Open/i.test(readmeText) &&
+            /choose Open again/i.test(readmeText)
         );
       }
 

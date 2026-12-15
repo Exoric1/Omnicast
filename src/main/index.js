@@ -722,10 +722,12 @@ function buildMenu() {
  * macOS: open the downloaded disk image.
  *
  * The app cannot replace itself here because these builds are ad-hoc signed,
- * not Developer ID signed. Opening the disk image puts Install Omnicast.command
- * in front of the user; that helper replaces the app in Applications.
+ * not Developer ID signed. Clear the disk image's download flag before opening
+ * it; then Install Omnicast.command can run without a malware warning and
+ * replace the app in Applications.
  */
 async function openDownloadedUpdate(res) {
+  await updater.stripQuarantine(res.path);
   const err = await shell.openPath(res.path);
   if (!err) return;
   shell.showItemInFolder(res.path);

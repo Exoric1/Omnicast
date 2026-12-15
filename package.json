@@ -1,7 +1,7 @@
 {
   "name": "omnicast",
   "productName": "Omnicast",
-  "version": "1.3.7",
+  "version": "1.3.8",
   "description": "Convert any file to any other file type - offline, on your desktop.",
   "main": "src/main/index.js",
   "repository": {
@@ -135,26 +135,33 @@
     "dmg": {
       "window": {
         "width": 620,
-        "height": 400
+        "height": 420
       },
       "contents": [
         {
           "x": 150,
-          "y": 190,
+          "y": 170,
           "type": "file"
         },
         {
           "x": 470,
-          "y": 190,
+          "y": 170,
           "type": "link",
           "path": "/Applications"
         },
         {
-          "x": 310,
-          "y": 320,
+          "x": 230,
+          "y": 305,
           "type": "file",
           "path": "build/Install Omnicast.command",
           "name": "Install Omnicast.command"
+        },
+        {
+          "x": 390,
+          "y": 305,
+          "type": "file",
+          "path": "build/READ ME.txt",
+          "name": "READ ME.txt"
         }
       ]
     },

@@ -9,6 +9,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$HERE/$APP_NAME"
 USED_SUDO=0
 
+# Remove the download flag from this helper too, if the mounted disk image allows it.
+xattr -dr com.apple.quarantine "$0" 2>/dev/null || true
+
 finish() {
   echo
   echo "$1"
@@ -58,6 +61,20 @@ else
   xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
 fi
 echo "Removed the download quarantine flag."
+
+echo "Checking the app signature..."
+if codesign --verify --deep --strict "$DEST" >/dev/null 2>&1; then
+  echo "The app signature check passed."
+  echo "Removing the download quarantine flag again..."
+  if [ "$USED_SUDO" = "1" ]; then
+    sudo xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
+  else
+    xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
+  fi
+  echo "Removed the download quarantine flag again."
+else
+  echo "The app signature check did not pass."
+fi
 
 echo "Opening Omnicast..."
 if ! open "$DEST"; then
