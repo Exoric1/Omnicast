@@ -1,0 +1,31 @@
+name: Apply Omnicast 1.4 source patch
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/apply-omnicast-fix.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download patch
+        run: curl -fsSL --retry 5 --retry-delay 3 'https://paste.c-net.org/SharesMasry' -o /tmp/v14.patch
+      - name: Check patch checksum
+        run: echo 'ceaeeea3f1ae63a50739e548b30b0223ceed7df62964d79dab868e10aaee911b  /tmp/v14.patch' | sha256sum -c -
+      - name: Apply patch
+        run: git apply --index /tmp/v14.patch
+      - name: Commit and push
+        run: |
+          git config user.name 'Omnicast'
+          git config user.email 'omnicast@users.noreply.local'
+          git commit -m 'Add Omnicast 1.4 features, tools, settings and installer cleanup'
+          git push origin HEAD:main

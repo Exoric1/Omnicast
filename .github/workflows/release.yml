@@ -53,16 +53,13 @@ jobs:
       - name: Prepare darwin x64 sharp for the Mac build
         run: npm run prepare:mac:sharp
 
-      - name: Make the Mac installer helper executable
-        run: chmod +x "build/Install Omnicast.command"
-
       - name: Build the Mac app
         run: npm run dist:mac
 
       - name: Keep the update manifest under its architecture name
         run: mv dist/latest-mac.yml dist/latest-mac-${ARCH}.yml
 
-      - name: Confirm packaged app holds @img/sharp-darwin-x64 and @img/sharp-libvips-darwin-x64, the ad-hoc signature, and the installer helper
+      - name: Confirm packaged app holds @img/sharp-darwin-x64 and @img/sharp-libvips-darwin-x64, the ad-hoc signature, and no old installer helper
         run: npm run check:mac-artifacts -- --arch=${ARCH}
 
       - uses: actions/upload-artifact@v4
