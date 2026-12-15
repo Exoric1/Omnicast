@@ -33,12 +33,11 @@ const { execFile } = require('child_process');
  *   automatic update only to an app signed by a Developer ID the running copy
  *   already trusts. These builds are ad-hoc signed only (there is no Apple
  *   developer account in this project), so Squirrel would reject an in-place
- *   update. The app downloads the new disk image, opens it, and tells the user
- *   to double-click `Install Omnicast.command`; the helper replaces the app in
- *   Applications, clears the quarantine flag, and opens it. Sign and notarize
- *   the build, and the same download can be installed in place - but pretending
- *   it already does would be a lie the user would find out about when nothing
- *   happened.
+ *   update. The app downloads the new disk image, clears its download flag,
+ *   opens it, and tells the user the new version is opening now so they can
+ *   drag the new app to Applications. Sign and notarize the build, and the same
+ *   download can be installed in place - but pretending it already does would
+ *   be a lie the user would find out about when nothing happened.
  *
  * electron-updater is required lazily: a headless `--doctor` run must not load
  * it at all, and a build that somehow ships without it should still start.
@@ -430,7 +429,7 @@ function wire() {
 
 /** Install a finished download without asking. Waits for a running batch. */
 function autoInstallNow() {
-  if (IS_MAC) return; // macOS opens the new disk image; the helper replaces the app
+  if (IS_MAC) return; // macOS opens the new disk image so the new app can be dragged to Applications
   if (!state.downloadedVersion) return;
   if (conversionBusy) {
     pendingInstall = true;
@@ -489,8 +488,8 @@ async function checkForUpdates({ trigger = 'manual' } = {}) {
  * Remove the browser download quarantine flag from a file this app saved.
  *
  * The flag lives on the disk image. While it is there, macOS blocks the disk
- * image and every file inside it, including Install Omnicast.command. Clearing
- * it needs no admin rights because the app owns the file it downloaded.
+ * image and the app inside it. Clearing it needs no admin rights because the
+ * app owns the file it downloaded.
  */
 function stripQuarantine(filePath) {
   if (process.platform !== 'darwin') return Promise.resolve({ ok: true, skipped: true });
@@ -581,11 +580,11 @@ async function downloadMacUpdate() {
   set({ status: 'downloading', error: null, percent: 0, transferred: 0, total: state.downloadSize || 0 });
   try {
     const file = await downloadMacDmg(version);
-    // Clear the disk image's download flag before opening it, so macOS does not
-    // block the disk image or Install Omnicast.command with a malware warning.
+    // Clear the disk image's download flag before opening it, so macOS opens
+    // the new version without a malware warning.
     await stripQuarantine(file);
-    // Hand the update over without another click: open the disk image so its
-    // Install Omnicast.command helper is in front of the user straight away.
+    // Open the new disk image straight away so the new app is ready to drag to
+    // Applications.
     let opened = false;
     try {
       const openError = await shell.openPath(file);
@@ -649,13 +648,13 @@ async function downloadUpdate() {
  */
 function installUpdate() {
   if (IS_MAC) {
-    // Nothing is installed from here: the caller opens the disk image and its
-    // Install Omnicast.command helper replaces the app. macOS replaces an app
-    // in place only when it is Developer ID signed, and these builds are not.
+    // Nothing is installed from here: the caller opens the disk image so the
+    // new app can be dragged to Applications. macOS replaces an app in place
+    // only when it is Developer ID signed, and these builds are not.
     if (!state.downloadedPath || !fs.existsSync(state.downloadedPath)) {
       return { ok: false, error: 'No update has been downloaded yet.' };
     }
-    log('info', `Handing over ${path.basename(state.downloadedPath)}; the disk image opens so Install Omnicast.command can replace the app.`);
+    log('info', `Opening ${path.basename(state.downloadedPath)}; drag the new Omnicast to Applications.`);
     return { ok: true, manual: true, path: state.downloadedPath, version: state.downloadedVersion };
   }
 

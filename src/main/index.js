@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage } = require('electron');
 const path = require('path');
 const fsp = require('fs/promises');
 const os = require('os');
@@ -32,6 +32,9 @@ let settingsPath = '';
 let settingsLoaded = false;
 /** Result of the startup image-engine probe (sharp / libvips). */
 let sharpState = null;
+/** The tray icon, created only when minimise-to-tray is on. */
+let tray = null;
+let quitting = false;
 
 // Windows uses this to group taskbar entries and show notifications properly.
 app.setAppUserModelId('com.omnicast.app');
@@ -75,6 +78,19 @@ function createWindow() {
     },
   });
 
+  mainWindow.on('minimize', (event) => {
+    if (settings.minimizeToTray) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
+  mainWindow.on('close', (event) => {
+    if (settings.minimizeToTray && !quitting) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
+
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   mainWindow.once('ready-to-show', () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
@@ -96,9 +112,58 @@ function createWindow() {
  * Everything after the first paint: saved settings, recent files, the update
  * check. Each one pushes its result at the window when it arrives.
  */
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    if (app.isReady()) createWindow();
+    return;
+  }
+  mainWindow.show();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+}
+
+/** Create or remove the tray icon to match the saved window setting. */
+function applyWindowBehavior() {
+  if (settings.minimizeToTray) {
+    if (tray) return;
+    try {
+      const iconPath = path.join(__dirname, '..', 'assets', 'tray.png');
+      const icon = nativeImage.createFromPath(iconPath);
+      tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
+      tray.setToolTip('Omnicast');
+      tray.setContextMenu(
+        Menu.buildFromTemplate([
+          { label: 'Show Omnicast', click: showMainWindow },
+          { type: 'separator' },
+          {
+            label: 'Quit Omnicast',
+            click: () => {
+              quitting = true;
+              app.quit();
+            },
+          },
+        ])
+      );
+      tray.on('click', showMainWindow);
+    } catch {
+      tray = null;
+    }
+  } else if (tray) {
+    try {
+      tray.destroy();
+    } catch {
+      /* already gone */
+    }
+    tray = null;
+  }
+}
+
 function startBackgroundWork() {
   loadSettings()
-    .then(() => broadcastSettings())
+    .then(() => {
+      applyWindowBehavior();
+      broadcastSettings();
+    })
     .catch(() => {});
 
   const win = mainWindow;
@@ -162,7 +227,24 @@ function probeSharp() {
 // IPC
 // ---------------------------------------------------------------------------
 
-const host = { renderHtmlToPdf };
+/** Ask the user what to do when a result file already exists. */
+async function askConflict({ inputPath, candidate }) {
+  const res = await dialog.showMessageBox(mainWindow, {
+    type: 'question',
+    title: 'A file already exists',
+    message: `${path.basename(candidate)} is already in this folder.`,
+    detail: `Omnicast is converting ${path.basename(inputPath)}. Choose what to do with the existing file.`,
+    buttons: ['Keep both (add a number)', 'Overwrite', 'Skip this file'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true,
+  });
+  if (res.response === 1) return 'overwrite';
+  if (res.response === 2) return 'skip';
+  return 'keep-both';
+}
+
+const host = { renderHtmlToPdf, resolveConflict: askConflict };
 
 /** Read the settings once, then keep the cache and the file in step. */
 async function loadSettings() {
@@ -247,7 +329,7 @@ async function dependencyStatus() {
     {
       id: 'pdf',
       label: 'PDF pages',
-      purpose: 'Assembles images, text and databases into PDF, reads a PDF back as text or pictures, and builds kneeboards.',
+      purpose: 'Assembles images, text and databases into PDF, reads a PDF back as text or pictures, and edits PDF pages.',
       ok: pdf.ok,
       detail: pdf.ok ? 'Ready.' : pdf.detail,
     },
@@ -497,9 +579,33 @@ function registerIpc() {
     const next = {};
     if (patch && Number.isFinite(Number(patch.concurrency))) next.concurrency = Number(patch.concurrency);
     if (patch && typeof patch.lastOutputDir === 'string') next.lastOutputDir = patch.lastOutputDir;
+    if (patch && typeof patch.defaultOutputDir === 'string') next.defaultOutputDir = patch.defaultOutputDir;
     if (patch && typeof patch.textEncoding === 'string') next.textEncoding = patch.textEncoding;
     if (patch && typeof patch.lineEnding === 'string') next.lineEnding = patch.lineEnding;
-    if (Object.keys(next).length) await saveSettings(next);
+    if (patch && typeof patch.askWhereToSave === 'boolean') next.askWhereToSave = patch.askWhereToSave;
+    if (patch && ['rename', 'overwrite', 'ask'].includes(patch.conflictBehavior)) next.conflictBehavior = patch.conflictBehavior;
+    if (patch && Number.isFinite(Number(patch.imageQuality))) next.imageQuality = Number(patch.imageQuality);
+    if (patch && ['high', 'balanced', 'small'].includes(patch.pdfCompression)) next.pdfCompression = patch.pdfCompression;
+    if (patch && typeof patch.keepExif === 'boolean') next.keepExif = patch.keepExif;
+    if (patch && typeof patch.minimizeToTray === 'boolean') next.minimizeToTray = patch.minimizeToTray;
+    if (patch && typeof patch.showUpdatePrompt === 'boolean') next.showUpdatePrompt = patch.showUpdatePrompt;
+    if (Object.keys(next).length) {
+      await saveSettings(next);
+      applyWindowBehavior();
+      broadcastSettings();
+    }
+    return { ...settings, presets: presets.list(settings.presets) };
+  });
+
+  ipcMain.handle('settings:reset', async () => {
+    const base = settingsStore.defaults();
+    settings = await settingsStore.save(settingsPath, {
+      ...base,
+      presets: settings.presets,
+      recent: settings.recent,
+    });
+    applyWindowBehavior();
+    broadcastSettings();
     return { ...settings, presets: presets.list(settings.presets) };
   });
 
@@ -545,27 +651,11 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('tools:scanSim', async (_e, dir) => {
+  ipcMain.handle('tools:preview', async (_e, p) => {
     try {
-      return await tools.scanSimFolder(String(dir || ''));
+      return await tools.previewFile(String(p || ''));
     } catch (err) {
-      return { ok: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle('tools:resize', async (_e, payload) => {
-    try {
-      return await tools.resizeImages(payload || {});
-    } catch (err) {
-      return { ok: false, error: err.message, done: [], failed: [] };
-    }
-  });
-
-  ipcMain.handle('tools:kneeboard', async (_e, payload) => {
-    try {
-      return await tools.buildKneeboard(payload || {});
-    } catch (err) {
-      return { ok: false, error: err.message };
+      return { ok: false, error: err.message, kind: 'none' };
     }
   });
 
@@ -593,23 +683,16 @@ function registerIpc() {
     }
   };
 
-  ipcMain.handle('tools:renamePreview', quick((payload) => everyday.renamePreview(payload)));
-  ipcMain.handle('tools:renameApply', quick((payload) => everyday.renameApply(payload)));
-  ipcMain.handle('tools:renameUndo', quick((payload) => everyday.renameUndo(payload)));
-  ipcMain.handle('tools:duplicates', long((payload, run) => everyday.findDuplicates(payload, run)));
-  ipcMain.handle('tools:duplicatesDelete', quick((payload) => everyday.deleteDuplicates(payload)));
   ipcMain.handle('tools:pdfInfo', quick((payload) => everyday.pdfInfo(payload)));
   ipcMain.handle('tools:pdfMerge', quick((payload) => everyday.pdfMerge(payload)));
   ipcMain.handle('tools:pdfExtract', quick((payload) => everyday.pdfExtract(payload)));
   ipcMain.handle('tools:pdfSplit', quick((payload) => everyday.pdfSplit(payload)));
   ipcMain.handle('tools:pdfRotate', quick((payload) => everyday.pdfRotate(payload)));
+  ipcMain.handle('tools:pdfDelete', quick((payload) => everyday.pdfDeletePages(payload)));
   ipcMain.handle('tools:pdfCompress', quick((payload) => everyday.pdfCompress(payload)));
   ipcMain.handle('tools:images', long((payload, run) => everyday.imageBatch(payload, run)));
-  ipcMain.handle('tools:archiveInspect', quick((payload) => everyday.archiveInspect(payload)));
-  ipcMain.handle('tools:archiveCreate', long((payload, run) => everyday.archiveCreate(payload, run)));
-  ipcMain.handle('tools:archiveList', quick((payload) => everyday.archiveList(payload)));
-  ipcMain.handle('tools:archiveExtract', long((payload, run) => everyday.archiveExtract(payload, run)));
-  ipcMain.handle('tools:checksums', long((payload, run) => everyday.checksums(payload, run)));
+  ipcMain.handle('tools:makeBundle', long((payload, run) => everyday.makeBundle(payload, run, { host })));
+  ipcMain.handle('tools:docsToText', long((payload, run) => everyday.documentsToText(payload, run, { host })));
   ipcMain.handle('tools:cancel', (_e, id) => everyday.cancelRun(id));
 
   ipcMain.handle('tools:pickSave', async (_e, options) => {
@@ -646,8 +729,8 @@ function registerIpc() {
   ipcMain.handle('update:download', () => updater.downloadUpdate());
   ipcMain.handle('update:install', async () => {
     const res = await updater.installUpdate();
-    // macOS hands over a disk image instead of reinstalling in place; the
-    // Install Omnicast.command helper inside it replaces the app.
+    // macOS hands over the downloaded disk image; opening the disk image is
+    // all the update needs, the app is dragged to Applications by the user.
     if (res && res.manual) await openDownloadedUpdate(res);
     return res;
   });
@@ -703,9 +786,8 @@ function buildMenu() {
       label: 'Help',
       submenu: [
         { label: 'Supported Formats', click: () => send('formats') },
-        { label: 'Keyboard Shortcuts', accelerator: 'F1', click: () => send('shortcuts') },
         { label: 'Inspect a File…', click: () => send('inspect') },
-        { label: 'Settings…', accelerator: 'Cmd+,', click: () => send('settings') },
+        { label: 'Settings…', click: () => send('settings') },
         { type: 'separator' },
         { label: 'About Omnicast', click: () => send('about') },
       ],
@@ -723,8 +805,7 @@ function buildMenu() {
  *
  * The app cannot replace itself here because these builds are ad-hoc signed,
  * not Developer ID signed. Clear the disk image's download flag before opening
- * it; then Install Omnicast.command can run without a malware warning and
- * replace the app in Applications.
+ * it, so macOS opens the new disk image without a download warning.
  */
 async function openDownloadedUpdate(res) {
   await updater.stripQuarantine(res.path);
@@ -733,9 +814,9 @@ async function openDownloadedUpdate(res) {
   shell.showItemInFolder(res.path);
   await dialog.showMessageBox(mainWindow, {
     type: 'warning',
-    title: 'Open the installer',
+    title: 'Open the update',
     message: 'The update disk image could not be opened automatically.',
-    detail: 'It is in your Downloads folder. Open it and double-click Install Omnicast.command.',
+    detail: 'It was downloaded to your Downloads folder. Open it from there.',
     buttons: ['OK'],
     noLink: true,
   });
@@ -980,6 +1061,15 @@ if (!gotLock) {
   });
 
   app.on('before-quit', () => {
+    quitting = true;
+    if (tray) {
+      try {
+        tray.destroy();
+      } catch {
+        /* already gone */
+      }
+      tray = null;
+    }
     cleanupTemp();
   });
 }

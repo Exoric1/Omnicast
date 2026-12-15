@@ -179,9 +179,15 @@ async function createDraftRelease(tag, token) {
   const body =
     `Omnicast ${version} for Windows 10 and 11 (x64) and for macOS (Intel x64).\n\n` +
     `**Windows:** \`Omnicast-Setup-${version}.exe\`\n` +
-    `**macOS:** \`Omnicast-${version}-mac-x64.dmg\` — open the disk image and double-click \`Install Omnicast.command\`.\n\n` +
+    `**macOS:** \`Omnicast-${version}-mac-x64.dmg\` — open the disk image and drag Omnicast to Applications.\n\n` +
+    '**First run on Windows:** if a blue screen says "Windows protected your PC", click **More info**, then **Run anyway**. ' +
+    'This happens because the app is new and not yet widely downloaded.\n\n' +
+    '**First download on macOS:** open the disk image and drag Omnicast to Applications. ' +
+    'The first time you open it, macOS may say it cannot check the app for malware. ' +
+    'Right-click (or Control-click) Omnicast and choose **Open**, then choose **Open** again. ' +
+    'If you do not see that choice, open System Settings, go to Privacy & Security, and click **Open Anyway**.\n\n' +
     'The installers and update manifests are attached to this release. ' +
-    'Windows copies install updates themselves. Mac copies download and open the new disk image for the installer helper.';
+    'Windows and Mac copies download updates themselves; on Mac the new disk image opens for you to drag the new app to Applications.';
   const created = await api(`/repos/${OWNER}/${REPO}/releases`, {
     method: 'POST',
     token,

@@ -2,7 +2,7 @@
 
 /**
  * Everything that has to survive a restart: presets, how many files may run at
- * once, the recent files, and the text defaults.
+ * once, the recent files, and the user's preferences.
  *
  * Kept deliberately dumb — one JSON file in the user's app-data folder, written
  * atomically. A corrupt or hand-edited file falls back to the defaults instead
@@ -17,7 +17,7 @@ const FILE = 'settings.json';
 
 function defaults() {
   return {
-    version: 1,
+    version: 2,
     presets: [],
     concurrency: 2,
     lastOutputDir: '',
@@ -25,8 +25,22 @@ function defaults() {
     recent: [],
     textEncoding: 'utf8',
     lineEnding: 'lf',
+    // --- preferences the UI changes ---------------------------------------
+    defaultOutputDir: '',
+    askWhereToSave: false,
+    // rename = add a number, overwrite = replace, ask = ask per file.
+    conflictBehavior: 'rename',
+    imageQuality: 90,
+    // high, balanced or small — used when pictures become PDF pages.
+    pdfCompression: 'high',
+    keepExif: false,
+    minimizeToTray: false,
+    showUpdatePrompt: true,
   };
 }
+
+const CONFLICT = ['rename', 'overwrite', 'ask'];
+const PDF_COMPRESSION = ['high', 'balanced', 'small'];
 
 /** Merge what was stored over the defaults, keeping only known shapes. */
 function sanitise(raw) {
@@ -39,6 +53,15 @@ function sanitise(raw) {
   const n = Number(raw.concurrency);
   if (Number.isFinite(n)) base.concurrency = Math.min(8, Math.max(1, Math.round(n)));
   if (typeof raw.lastOutputDir === 'string') base.lastOutputDir = raw.lastOutputDir;
+  if (typeof raw.defaultOutputDir === 'string') base.defaultOutputDir = raw.defaultOutputDir;
+  if (typeof raw.askWhereToSave === 'boolean') base.askWhereToSave = raw.askWhereToSave;
+  if (CONFLICT.includes(raw.conflictBehavior)) base.conflictBehavior = raw.conflictBehavior;
+  const q = Number(raw.imageQuality);
+  if (Number.isFinite(q)) base.imageQuality = Math.min(100, Math.max(50, Math.round(q)));
+  if (PDF_COMPRESSION.includes(raw.pdfCompression)) base.pdfCompression = raw.pdfCompression;
+  if (typeof raw.keepExif === 'boolean') base.keepExif = raw.keepExif;
+  if (typeof raw.minimizeToTray === 'boolean') base.minimizeToTray = raw.minimizeToTray;
+  if (typeof raw.showUpdatePrompt === 'boolean') base.showUpdatePrompt = raw.showUpdatePrompt;
 
   if (Array.isArray(raw.recent)) {
     base.recent = raw.recent

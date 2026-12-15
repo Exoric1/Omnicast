@@ -160,13 +160,22 @@ async function main() {
   const targeting = await win.webContents.executeJavaScript(`(() => {
     const select = document.getElementById('target');
     const before = select.options.length;
-    select.value = 'jpg';
-    select.dispatchEvent(new Event('change'));
+    const offered = [...select.options].filter((o) => o.value).map((o) => o.value);
+    // Work the intersection out independently from the page helpers.
+    const first = state.items[0].targets.map((t) => t.ext);
+    const common = first.filter((ext) => state.items.every((i) => i.targets.some((t) => t.ext === ext)));
+    const chosen = offered.includes('jpg') ? 'jpg' : offered[0] || '';
+    if (chosen) {
+      select.value = chosen;
+      select.dispatchEvent(new Event('change'));
+    }
     return {
       before,
-      after: select.options.length,
+      offered,
+      common,
+      chosen,
       hint: document.getElementById('common-hint').textContent,
-      assigned: state.items.filter((i) => i.target === 'jpg').length,
+      assigned: state.items.filter((i) => i.target === chosen).length,
       convertEnabled: !document.getElementById('btn-convert').disabled,
       optionRows: document.querySelectorAll('#options [data-opt]').length,
       wavTargets: (state.items.find((i) => i.name === 'tone.wav') || {}).targets?.map((t) => t.ext) || [],
@@ -174,9 +183,12 @@ async function main() {
     };
   })()`);
 
-  // Collectively the queue spans every format the app knows, because chaining
-  // reaches through intermediate formats (wav -> mp4 -> jpg, md -> pdf -> jpg).
-  check('global target offers the union of everything reachable', targeting.after === targeting.before, `${targeting.after} formats`);
+  check(
+    'global target offers only the formats every queued file can reach',
+    JSON.stringify(targeting.offered) === JSON.stringify(targeting.common) && targeting.common.length > 0,
+    `${targeting.offered.length} common formats of "${targeting.chosen}"`
+  );
+  check('a mixed selection never leaves a file out', targeting.assigned === 6, `${targeting.assigned} assigned of 6; hint: "${targeting.hint}"`);
   check(
     'chained reach really is offered for non-obvious pairs (md -> jpg via pdf)',
     targeting.mdJpgPlan.length === 2 && targeting.mdJpgPlan.includes('html2pdf') && targeting.mdJpgPlan.includes('pdfimage'),
@@ -186,11 +198,6 @@ async function main() {
     'per-file targets are still filtered (audio cannot become a spreadsheet)',
     targeting.wavTargets.includes('mp3') && !targeting.wavTargets.includes('xlsx') && !targeting.wavTargets.includes('csv'),
     `${targeting.wavTargets.length} targets for tone.wav`
-  );
-  check(
-    'a jpg batch claims every file that can really reach jpg',
-    targeting.assigned === 6,
-    `${targeting.assigned} assigned of 6; hint: "${targeting.hint}"`
   );
   check('Convert button enables once a target is set', targeting.convertEnabled === true);
 

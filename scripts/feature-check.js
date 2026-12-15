@@ -277,16 +277,12 @@ async function main() {
     `${reorder.ids.join(',')} → ${reorder.after.join(',')}`
   );
 
-  // --- shortcuts sheet ---------------------------------------------------
-  const sheet = await js(`(() => {
-    document.getElementById('btn-shortcuts').click();
-    const open = !document.getElementById('shortcuts-modal').classList.contains('hidden');
-    const rows = document.querySelectorAll('#shortcuts-modal .shortcut-table tr').length;
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    const closed = document.getElementById('shortcuts-modal').classList.contains('hidden');
-    return { open, rows, closed };
+  // --- removed tools stay gone --------------------------------------------
+  const removedUi = await js(`(() => {
+    const ids = ['btn-shortcuts', 'shortcuts-modal', 'sim-modal', 'resize-modal', 'kneeboard-modal', 'rename-modal', 'dup-modal', 'archive-modal', 'checksum-modal', 'dep-list'];
+    return ids.filter((id) => document.getElementById(id));
   })()`);
-  check('the shortcut sheet opens, lists the keys and closes', sheet.open && sheet.rows >= 6 && sheet.closed, `${sheet.rows} rows`);
+  check('removed tools, shortcuts and the status block are gone from the window', removedUi.length === 0, removedUi.join(', ') || 'none left');
 
   // --- quality controls are offered and honoured -------------------------
   const options = await js(`(async () => {
@@ -521,42 +517,26 @@ async function main() {
   const ddsPng = await fsp.stat(path.join(simDir, 'livery.png')).catch(() => null);
   check('a DDS livery is decoded into a real PNG', ddsRun.status === 'done' && Boolean(ddsPng && ddsPng.size > 50), ddsRun.error || `${ddsPng && ddsPng.size} bytes`);
 
-  // --- the tools ----------------------------------------------------------
+  // --- inspect and the tool list ------------------------------------------
   const inspected = await js(`window.omnicast.inspectFile(${JSON.stringify(planPath)})`);
   check(
-    'the inspector says what a file is and what it can become',
-    inspected.ok && inspected.info.format === 'pln' && inspected.info.targets.length > 5 && inspected.info.plan && inspected.info.plan.waypoints === 3,
-    `${inspected.info && inspected.info.format}, ${inspected.info && inspected.info.targets.length} targets, ${inspected.info && inspected.info.plan && inspected.info.plan.waypoints} waypoints`
+    'the inspector scans the file, its safety and what it can become',
+    inspected.ok &&
+      inspected.info.trueFormat === 'pln' &&
+      inspected.info.targets.length > 5 &&
+      inspected.info.foundBy &&
+      inspected.info.trueType &&
+      inspected.info.safety &&
+      inspected.info.safety.level === 'clear',
+    `${inspected.info && inspected.info.trueFormat}, ${inspected.info && inspected.info.targets.length} targets, ${inspected.info && inspected.info.foundBy}`
   );
 
-  const scan = await js(`window.omnicast.scanSim(${JSON.stringify(simDir)})`);
-  check(
-    'the sim toolkit counts what a package folder holds',
-    scan.ok && scan.total >= 4 && scan.aircraft.length === 1 && scan.plans.length === 1 && scan.textures.length === 1,
-    `${scan.total} files, ${scan.aircraft.length} aircraft, ${scan.plans.length} plans, ${scan.textures.length} textures`
-  );
-  check('the sim toolkit reads the livery title out of aircraft.cfg', /Omnicast Test Livery/.test(JSON.stringify(scan.aircraft)), JSON.stringify(scan.aircraft[0] && scan.aircraft[0].entries));
-
-  const resized = await js(`window.omnicast.resizeImages({ paths: [${JSON.stringify(ddsPath)}], size: 64, format: 'png', outputDir: ${JSON.stringify(simDir)} })`);
-  const resizedStat = await fsp.stat(path.join(simDir, 'livery_64.png')).catch(() => null);
-  const originalKept = await fsp.stat(ddsPath).catch(() => null);
-  check(
-    'the livery resizer writes a new picture and keeps the original',
-    resized.done && resized.done.length === 1 && /livery_64\.png$/.test(resized.done[0].output) && Boolean(resizedStat) && Boolean(originalKept),
-    resized.error || JSON.stringify(resized.failed)
-  );
-
-  const kneeboardPath = path.join(simDir, 'kneeboard.pdf');
-  const kneeboard = await js(`window.omnicast.buildKneeboard({ paths: ${JSON.stringify([
-    planPath,
-    path.join(FIX, 'sample.png'),
-  ])}, output: ${JSON.stringify(kneeboardPath)}, title: 'KSEA kneeboard', pageSize: 'a4' })`);
-  const kneeboardStat = await fsp.stat(kneeboardPath).catch(() => null);
-  check(
-    'the kneeboard builder puts a plan and a picture into one PDF',
-    kneeboard.ok && kneeboard.pages >= 3 && Boolean(kneeboardStat && kneeboardStat.size > 1000),
-    kneeboard.error || `${kneeboard.pages} pages, ${kneeboardStat && kneeboardStat.size} bytes`
-  );
+  const bridge = await js(`(() => ({
+    old: ['scanSim', 'resizeImages', 'buildKneeboard', 'renamePreview', 'findDuplicates', 'archiveCreate', 'checksums', 'shortcuts'].filter((k) => typeof window.omnicast[k] === 'function'),
+    next: ['pdfDelete', 'makeBundle', 'docsToText', 'previewFile', 'resetSettings'].filter((k) => typeof window.omnicast[k] === 'function'),
+  }))()`);
+  check('the removed tools are gone from the app bridge', bridge.old.length === 0, bridge.old.join(', ') || 'none');
+  check('the new PDF, bundle, text and preview calls are on the bridge', bridge.next.length === 5, bridge.next.join(', '));
 
   // --- text output: encoding and line endings ------------------------------
   const textOut = path.join(OUT, 'text');
@@ -588,13 +568,31 @@ async function main() {
   // --- settings, about and the recent bar ---------------------------------
   const settingsView = await js(`(() => {
     openSettings();
-    const deps = [...document.querySelectorAll('#dep-list .dep')].map((d) => d.textContent.replace(/\\s+/g, ' ').trim());
-    return { open: !document.getElementById('settings-modal').classList.contains('hidden'), deps };
+    const ids = ['set-default-outdir', 'set-ask-save', 'set-conflict', 'set-image-quality', 'set-pdf-compression', 'set-keep-exif', 'set-minimize-tray', 'set-show-update', 'btn-settings-reset', 'btn-settings-diagnostics'];
+    const present = ids.filter((id) => document.getElementById(id));
+    return {
+      open: !document.getElementById('settings-modal').classList.contains('hidden'),
+      present,
+      statusBlock: Boolean(document.getElementById('dep-list')),
+    };
   })()`);
   check(
-    'Settings explains each part in words and says whether it works',
-    settingsView.open && settingsView.deps.length >= 4 && settingsView.deps.every((d) => /Working/.test(d)) && /Audio and video/.test(settingsView.deps.join(' ')),
-    `${settingsView.deps.length} entries`
+    'Settings offers the real preferences, keeps Run diagnostics and has no status block',
+    settingsView.open && settingsView.present.length === 11 && settingsView.statusBlock === false,
+    `${settingsView.present.length} controls`
+  );
+  const persisted = await js(`(async () => {
+    document.getElementById('set-image-quality').value = '73';
+    document.getElementById('set-image-quality').dispatchEvent(new Event('change'));
+    document.getElementById('set-pdf-compression').value = 'small';
+    document.getElementById('set-pdf-compression').dispatchEvent(new Event('change'));
+    await new Promise((r) => setTimeout(r, 250));
+    return await window.omnicast.settings();
+  })()`);
+  check(
+    'a changed setting saves at once',
+    persisted.imageQuality === 73 && persisted.pdfCompression === 'small',
+    `quality ${persisted.imageQuality}, pdf ${persisted.pdfCompression}`
   );
   check('no unexplained status dots are left on the main screen', await js('document.querySelectorAll(".pill, #engine-pills").length === 0'));
   check('the watch folder is gone from the window', await js('!document.getElementById("watch-toggle") && !document.getElementById("panel-watch")'));
@@ -607,8 +605,14 @@ async function main() {
     version: (state.info && state.info.version) || '',
   }))()`);
   check(
-    'About names the version and never the update source',
-    about.open && Boolean(about.version) && about.text.includes(about.version) && !/https?:\/\//.test(about.text) && !/github/i.test(about.text),
+    'About names the version, hides the update source, and has no Windows build or Electron line',
+    about.open &&
+      Boolean(about.version) &&
+      about.text.includes(about.version) &&
+      !/https?:\/\//.test(about.text) &&
+      !/github/i.test(about.text) &&
+      !/electron/i.test(about.text) &&
+      !/windows build/i.test(about.text),
     about.text.includes(about.version) ? `version ${about.version} shown` : 'no version'
   );
   await js('document.getElementById("btn-about-close").click()');
@@ -648,18 +652,16 @@ async function main() {
   );
   check('the app has its own menu instead of the system one', Boolean(layout.nav) && layout.nav.w > 100, `${layout.nav && layout.nav.w}px wide`);
 
-  // --- the six everyday tools ---------------------------------------------
+  // --- the everyday tools --------------------------------------------------
   const toolModals = [
-    ['rename', 'rename-modal'],
-    ['duplicates', 'dup-modal'],
-    ['pdf', 'pdf-modal'],
-    ['images', 'images-modal'],
-    ['archive', 'archive-modal'],
-    ['checksum', 'checksum-modal'],
+    ['pdf', 'pdf-modal', 'openPdf'],
+    ['images', 'images-modal', 'openImages'],
+    ['bundle', 'bundle-modal', 'openBundle'],
+    ['totext', 'text-modal', 'openTextTool'],
   ];
 
   const opened = [];
-  for (const [action, modal] of toolModals) {
+  for (const [action, modal, opener] of toolModals) {
     win.webContents.send('menu:action', action);
     const visible = await until(
       `!document.getElementById('${modal}').classList.contains('hidden')`,
@@ -670,16 +672,16 @@ async function main() {
     await js(`document.getElementById('${modal}').classList.add('hidden')`);
   }
   check(
-    'every everyday tool opens its own panel from the Tools menu',
+    'every kept everyday tool opens its own panel from the Tools menu',
     opened.every((o) => o.visible),
-    opened.filter((o) => !o.visible).map((o) => o.action).join(', ') || 'all six'
+    opened.filter((o) => !o.visible).map((o) => o.action).join(', ') || 'all four'
   );
 
   const pdfRows = await js(`(async () => {
     document.getElementById('pdf-modal').classList.remove('hidden');
     const pick = document.getElementById('pdf-mode');
     const seen = {};
-    for (const mode of ['merge', 'split', 'extract', 'rotate', 'compress']) {
+    for (const mode of ['merge', 'split', 'extract', 'rotate', 'delete', 'compress']) {
       pick.value = mode;
       pick.dispatchEvent(new Event('change'));
       await new Promise((r) => setTimeout(r, 60));
@@ -692,10 +694,12 @@ async function main() {
     return seen;
   })()`);
   check(
-    'the PDF panel shows only the controls the chosen job needs',
+    'the PDF panel shows only the controls the chosen job needs, including delete pages',
     pdfRows.extract.range === true &&
       pdfRows.rotate.range === true &&
       pdfRows.rotate.degrees === true &&
+      pdfRows.delete.range === true &&
+      pdfRows.delete.degrees === false &&
       pdfRows.merge.range === false &&
       pdfRows.compress.degrees === false &&
       pdfRows.split.range === false,
@@ -706,47 +710,33 @@ async function main() {
     const before = document.querySelectorAll('.toast').length;
     document.getElementById('images-modal').classList.remove('hidden');
     document.getElementById('btn-images-run').click();
-    document.getElementById('btn-checksum-run').click();
+    document.getElementById('bundle-modal').classList.remove('hidden');
+    document.getElementById('btn-bundle-run').click();
+    document.getElementById('text-modal').classList.remove('hidden');
+    document.getElementById('btn-text-run').click();
     await new Promise((r) => setTimeout(r, 250));
     const texts = [...document.querySelectorAll('.toast .t-title')].map((t) => t.textContent);
-    document.getElementById('images-modal').classList.add('hidden');
-    document.getElementById('checksum-modal').classList.add('hidden');
+    for (const id of ['images-modal', 'bundle-modal', 'text-modal']) document.getElementById(id).classList.add('hidden');
     return { before, texts };
   })()`);
   check(
     'a tool with nothing chosen says what is missing instead of doing nothing',
-    refusals.texts.some((t) => /No pictures/i.test(t)) && refusals.texts.some((t) => /No file/i.test(t)),
+    refusals.texts.some((t) => /No pictures/i.test(t)) &&
+      refusals.texts.some((t) => /Nothing to bundle/i.test(t)) &&
+      refusals.texts.some((t) => /No documents/i.test(t)),
     refusals.texts.slice(-3).join(' | ')
-  );
-
-  // The hash the tool reports has to be the hash of the file, through the real
-  // bridge: a wrong one is worse than no tool at all.
-  const hashCheck = await js(`(async () => {
-    const res = await window.omnicast.checksums({ paths: [${JSON.stringify(path.join(FIX, 'notes.txt'))}], algorithms: ['sha256'] });
-    return res;
-  })()`);
-  const expectedHash = require('crypto')
-    .createHash('sha256')
-    .update(await fsp.readFile(path.join(FIX, 'notes.txt')))
-    .digest('hex');
-  check(
-    'the checksum tool returns the real SHA-256 through the app bridge',
-    hashCheck.ok === true && hashCheck.files[0].sha256 === expectedHash,
-    hashCheck.files && hashCheck.files[0] && hashCheck.files[0].sha256
   );
 
   const noSimWording = await js(`(() => {
     const text = [
-      document.getElementById('rename-modal').textContent,
-      document.getElementById('dup-modal').textContent,
       document.getElementById('pdf-modal').textContent,
       document.getElementById('images-modal').textContent,
-      document.getElementById('archive-modal').textContent,
-      document.getElementById('checksum-modal').textContent,
+      document.getElementById('bundle-modal').textContent,
+      document.getElementById('text-modal').textContent,
     ].join(' ');
     return /flight|sim|aircraft|livery|kneeboard|msfs/i.test(text) ? text.match(/flight|sim|aircraft|livery|kneeboard|msfs/i)[0] : '';
   })()`);
-  check('the six everyday tools never mention flight simulation', noSimWording === '', noSimWording || 'clean');
+  check('the kept everyday tools never mention flight simulation', noSimWording === '', noSimWording || 'clean');
 
   const shot = await win.webContents.capturePage();
   await fsp.writeFile(path.join(SHOTS, 'features.png'), shot.toPNG());

@@ -10,27 +10,21 @@ accounts, no terminal.
 
 - **Windows 10 and 11 (64-bit):** `Omnicast-Setup-<version>.exe` — double-click, install, launch from the Start menu.
 - **macOS:** `Omnicast-<version>-mac-x64.dmg` (one disk image for Intel Macs). Open the disk image
-  and double-click **Install Omnicast.command** next to the app. The helper copies Omnicast.app to
-  `/Applications` (replacing an older copy), removes the download quarantine flag from the app,
-  checks the app signature, removes the flag again, and opens the app. It asks for the admin password
-  only if `/Applications` needs it, prints plain lines of what it is doing, and keeps its Terminal
-  window open so it does not vanish. On the first download from a browser, macOS can warn that it
-  cannot check the helper for malware. If that happens, follow **READ ME.txt** in the disk image:
-  right-click **Install Omnicast.command**, choose **Open**, then choose **Open** again.
+  and drag **Omnicast** into **Applications**. On the first download from a browser, macOS may say
+  it cannot check the app for malware: right-click (or Control-click) **Omnicast**, choose
+  **Open**, then choose **Open** again. You can also allow it in **System Settings → Privacy &
+  Security → Open Anyway**.
 
 The Mac app is **ad-hoc signed** (`codesign --force --deep --sign -`), not signed with an Apple
 Developer ID and not notarized. Ad-hoc signing seals the app so macOS sees a normal unsigned app
-rather than calling it damaged, but **the first browser download can still show the warning**: the
-browser puts the quarantine flag on the disk image, and macOS asks one right-click Open for a file
-it did not download from the app. A plain download without the helper still needs one right-click on
-**Omnicast** in Applications and **Open** on first launch (or allow it in
-**System Settings → Privacy & Security → Open Anyway**). Updates made from inside the app are
-warning-free: the app removes the download flag from its own disk image before it opens it.
+rather than calling it damaged, but **the first browser download can still show the warning**.
+Updates made from inside the app are warning-free: the app removes the download flag from its own
+disk image before it opens the new version.
 
 Installed copies keep themselves current: the app checks for a new release when it
 opens and offers it in a popup. Windows downloads it and restarts into the new
-version by itself. On Mac the app downloads the new disk image and opens it, and
-**Install Omnicast.command** replaces the app. See [Updates](#updates).
+version by itself. On Mac the app downloads the new disk image, clears its download
+flag and opens it, so the new app can be dragged to Applications. See [Updates](#updates).
 
 ---
 
@@ -338,19 +332,21 @@ long it took — and, when something failed, a button that opens
 ### The window's own menu
 
 The system menu bar is gone. **File**, **Tools** and **View** sit in the app's own
-header, in the same theme as everything else, and carry the actions people use:
-add files, add a folder, choose the output folder, start, clear the queue, quit,
-inspect a file, the three simulator and livery tools, supported formats, keyboard
-shortcuts, zoom in and out, actual size and full screen. **Settings** and **About**
-are buttons beside them.
+header, in the same theme as everything else. **File** carries add a folder, choose
+an output folder, clear the queue and quit, plus a **Files** tab that shows each
+loaded file's real name, size, type, a preview or thumbnail where possible, and a
+short list of what it can become. **Tools** carries Inspect a file, the PDF toolkit,
+the Picture toolkit, Many files → PDF or images, and Documents → text. **View**
+carries zoom and full screen; **Formats** stays a button on the top bar, and
+**Settings** and **About** are buttons beside it.
 
 On macOS the platform menu bar stays, because that is where a Mac user looks for
 those. The two menus drive the same functions.
 
-Shortcuts work either way: <kbd>Ctrl</kbd>+<kbd>O</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>,
+Hotkeys still work: <kbd>Ctrl</kbd>+<kbd>O</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>,
 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>,
-<kbd>Ctrl</kbd>+<kbd>I</kbd> to inspect the focused file, <kbd>Ctrl</kbd>+<kbd>+</kbd> /
-<kbd>Ctrl</kbd>+<kbd>−</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> to zoom, <kbd>F1</kbd> for the sheet.
+<kbd>Ctrl</kbd>+<kbd>I</kbd> to inspect the focused file, and <kbd>Ctrl</kbd>+<kbd>+</kbd> /
+<kbd>Ctrl</kbd>+<kbd>−</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> to zoom.
 
 ### Folders and presets
 
@@ -365,85 +361,65 @@ Shortcuts work either way: <kbd>Ctrl</kbd>+<kbd>O</kbd>, <kbd>Ctrl</kbd>+<kbd>Sh
   the queue with that format already chosen; a file that has since moved is shown
   struck through, and *Clear* forgets the list.
 
-### Settings, About and the dependency status
+### Settings and About
 
-The row of green dots that used to sit at the top of the window is gone. What each
-part is for now appears in **Settings**, in words, each with whether it is working:
-video and sound (ffmpeg), pictures (libvips), PDF pages (Chromium printing) and
-Office documents (LibreOffice, which is found on the machine or not at all). A
-short line above them says whether anything is missing.
+**Settings** holds the preferences the app actually obeys, saved between launches
+and applied as soon as they change: default output folder, ask where to save before
+a batch, what to do when a file already exists (add a number, overwrite, or ask),
+image quality, PDF compression (high, balanced or smallest), keep photo metadata
+(EXIF and GPS), text encoding and line endings, minimise to the tray, and whether
+to show the update prompt. **Reset to defaults** puts them all back. **Check for
+updates** and **Run diagnostics** stay; the old dependency status block is gone.
+When something is really missing, one warning still appears above the queue naming
+what is affected.
 
-When something really is missing, one warning appears above the queue naming the
-feature that goes with it — pictures, say, or Office documents — and a link to
-Settings. When everything works, the main screen shows no status marks at all.
+**About** carries the app name, version and platform, plus the update note. It no
+longer shows a Windows build number or an Electron version.
 
-**About** carries the version, the format and engine counts, links to this file,
-and the same plain-language summary, plus a **Check for updates** button.
+### File tab and conversion choices
 
-### The five tools
+**File → Files** shows every loaded file with its real name, size, true type, a
+thumbnail for pictures or a text snippet where possible, and a short list of what it
+can become. It does not repeat the main Add files or Convert buttons.
 
-These are for the work around converting, and each one is finished — no button
-that only looks ready.
+When files are loaded, the format lists offer only targets those files can really
+reach. A mixed selection offers only formats every file in it supports, and never
+leaves a file out or offers a target that would fail.
 
-1. **File inspector** (*Tools → Inspect a file…*, or the `i` on any row). It says
-   what a file really is: the format and whether that was found from its bytes or
-   its name, the size and date, the pixels of a texture (and its mip levels), the
-   route of a flight plan, the first bytes, a preview of the text inside, and every
-   format it can become — with the engine chain that gets there. For a `.bgl` it
-   says why it cannot.
-2. **Sim toolkit** (*Tools → Sim toolkit…*). Point it at a Community folder, an
-   aircraft package or a flight-plan folder. It counts what is inside by type, reads
-   the livery titles out of every `aircraft.cfg`, and lists plans, saved flights,
-   textures and kneeboards. Three buttons then queue the plans, queue the textures
-   to become PNG, or queue everything convertible.
-3. **Livery resizer** (*Tools → Livery resizer…*). Resize the queue's pictures, or
-   files you choose, to 512, 1024, 2048 or 4096 on the long side, keeping the shape.
-   DDS is read directly. A new file is written beside the original (`livery_2048.png`);
-   nothing is overwritten.
-4. **Kneeboard builder** (*Tools → Kneeboard builder…*). Put a flight plan, plates,
-   checklists, pictures and whole PDFs into one PDF in page order. Text is typeset,
-   PDFs keep their pages, pictures are fitted to A4, Letter or A5, and a cover page
-   names the kneeboard.
-5. **Recent files bar** (above). The fastest way back to the last thing you were
-   working on, with the format you used for it.
+### Inspect
 
-### Everyday tools
+* **Inspect a file** (*Tools → Inspect a file…*, or the `i` on any row) scans the
+  file itself: magic bytes and structure, plus embedded metadata where useful. It
+  says the true type even when the extension lies, how that was found, the program
+  that wrote it when recorded, size and dates, resolution or length or page count,
+  whether it has text or layers, and a plain safety line from the scan — macros,
+  scripts, embedded programs or links, or none. Raw first bytes are kept only in a
+  collapsed detail, not shown as the main answer. Every format it can become is
+  listed with the engine chain.
 
-Six tools for the ordinary jobs around converting. Each one has its own panel in
-**Tools**, and none of them needs anything else installed.
+### Tools
 
-* **Rename files** (*Tools → Rename files…*). Pick a folder or a list of files and
-  rename with a pattern — `{name}`, `{n}`, `{date}`, `{ext}` — plus a prefix, a
-  suffix, find-and-replace, a case change and number padding. **Preview** shows a
-  table of the name now and the name after; **Apply** does it; **Undo last rename**
-  puts every name back. A name that already exists is skipped and said so, so a
-  file is never overwritten.
-* **Find duplicates** (*Tools → Find duplicates…*). Pick a folder, include subfolders
-  or not, and scan. Files are grouped by their contents, not their names, and each
-  group shows its wasted space. Choose the copy to keep, press delete, and read the
-  confirmation list before anything goes. Nothing is deleted before that.
-* **PDF toolkit** (*Tools → PDF toolkit…*). Merge in a chosen order, split into one
-  file per page or per range, extract a range, turn pages by 90, 180 or 270 degrees,
-  or shrink a file by rebuilding it. Page count and file size are shown before you
-  run, and every result is a new file.
+Five tools stay in **Tools**, each in its own panel. Removed tools are gone
+completely: rename, find duplicates, sim toolkit, livery resizer, kneeboard builder,
+supported formats in Tools, keyboard shortcuts sheet, checksum checker and archive tool.
+
+* **PDF toolkit** (*Tools → PDF toolkit…*). Merge in order, split into one file per
+  page or range, extract a range, rotate pages by 90, 180 or 270 degrees, delete
+  pages, or shrink a file by rebuilding it. Page count and file size are shown before
+  you run, and every result is a new file.
 * **Picture toolkit** (*Tools → Picture toolkit…*). Resize by pixels or percent,
-  compress to a quality or to a target file size, remove camera data (EXIF and GPS),
-  add a text watermark in a chosen corner, and change the format (including HEIC
-  and AVIF where the build has the codec). Run it over a whole batch; the table
-  shows the size before and after each file.
-* **Archive tool** (*Tools → Archive tool…*). Make a zip from files or folders, with
-  a password when 7-Zip is on the computer, and unpack zip, tar, tar.gz and 7z.
-  The file count and total size are shown before packing. Unpacking leaves an
-  existing file alone unless you tick **Replace**, and says how many it left.
-  A `.7z` file or a password needs 7-Zip; without it the panel says so instead of
-  failing quietly.
-* **Checksum checker** (*Tools → Checksum checker…*). MD5, SHA-1 and SHA-256 for one
-  file or many, copied with one click. Paste the hash a download page gave you and
-  **Compare** says **matches** or **does not match**.
+  compress to a quality or a target file size, remove camera data (EXIF and GPS),
+  add a text watermark in a chosen corner, and change the format. The table shows the
+  size before and after each file.
+* **Many files → PDF or images** (*Tools → Many files → PDF or images…*). Mix
+  pictures, PDFs, text and documents in one list. Make one PDF in page order (A4,
+  Letter or fit to content), or write one image per page or file.
+* **Documents → text** (*Tools → Documents → text…*). Pull readable text out of PDFs,
+  Word files, slides, ebooks, spreadsheets, OpenDocument files and plain text,
+  written as `.txt` or `.md` into a folder you choose.
 
-Long jobs (scanning for duplicates, a picture batch, packing or unpacking, hashing
-many files) report progress in the panel and have a **Stop** button that cancels
-the work at once, so the window never freezes.
+Long jobs report progress in the panel and have a **Stop** button that cancels the
+work at once, so the window never freezes.
 
 ### Text files: encoding and line endings
 
@@ -492,8 +468,8 @@ of 125% and 150%: the queue rows, toolbar and side panels re-flow at narrower
 widths instead of clipping, and a short window hides the drop zone's prose rather
 than its buttons.
 
-The shortcut list is also in **Tools → Keyboard shortcuts** on Windows, and in
-**Help** on macOS.
+Hotkeys are handled directly by the window and the macOS menu bar; the old
+Keyboard shortcuts sheet and its Tools entry are gone.
 
 ---
 
@@ -521,9 +497,9 @@ The only override is `OMNICAST_UPDATE_FEED`, which exists for the release tests 
 point a build at a local server. It is never set on a user's machine.
 
 Once the download finishes — and its checksum matches the one the release published
-— **it installs by itself**. There is no restart question: Omnicast closes, runs the
-installer silently, and comes back on the new version. If a batch is running, the
-install waits for it to finish, so the queue is never lost. The top bar carries a
+— **it installs by itself** on Windows. There is no restart question: Omnicast closes,
+runs the installer silently, and comes back on the new version. If a batch is running,
+the install waits for it to finish, so the queue is never lost. The top bar carries a
 small pill while an update is offered or downloading, so a dismissed popup can
 always be found again.
 
@@ -545,13 +521,11 @@ place**, and these builds are ad-hoc signed only. Instead of pretending a silent
 install will work, the **Download update** button fetches the new
 `Omnicast-<version>-mac-x64.dmg` into your Downloads folder. Before it opens the
 disk image, the app runs `xattr -dr com.apple.quarantine` on that `.dmg` with a child
-process. This needs no admin rights and makes the disk image and
-**Install Omnicast.command** open **without a malware warning**. **Open the
-installer** clears the flag and opens the disk image again if it was closed. In the
-disk image window, double-click **Install Omnicast.command**. It copies the new app
-to Applications, replaces the old copy, checks the ad-hoc signature, clears the
-download quarantine flag again, and opens it. That is the whole update, and the
-running version is always in **About** and beside the title.
+process. This needs no admin rights and makes the new disk image open **without a
+malware warning**. The prompt says the new version was downloaded and is opening now;
+**Open the disk image** clears the flag and opens it again if it was closed. Drag the
+new Omnicast to Applications, replacing the old copy. That is the whole update, and
+the running version is always in **About** and beside the title.
 
 Silent, restart-into-it updates on macOS need an Apple Developer ID. Sign the app,
 notarize it, and give the build `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`,
@@ -624,8 +598,9 @@ electron-updater reads for the x64 disk image, refuses to publish while a file i
 missing, and deletes the previous releases' installers. On a Mac,
 `npm run check:mac-artifacts` opens the disk image and checks the app inside it: the
 executable, the bundle version and identity, the unpacked darwin-x64 sharp
-binaries, the ad-hoc code signature, `Install Omnicast.command` and `READ ME.txt`
-beside the app, and each file against the sha512 its manifest claims.
+binaries, the ad-hoc code signature, that the old `Install Omnicast.command` and
+`READ ME.txt` are no longer shipped, and each file against the sha512 its manifest
+claims.
 
 An installer that only exists in `dist/` is invisible to every installed copy, so
 publishing means a release. `dist/` is scratch space and is git-ignored.
@@ -700,7 +675,8 @@ npx electron scripts/layout.js   # the same, with PDFs through Chromium
 npm run check:electron # native modules + Chromium printing under Electron
 npm run check:ui       # drives the real window end to end
 npm run check:features # batches, presets, sim files, the tools, cancel, 200 files
-npm run check:tools    # rename, duplicates, PDFs, pictures, archives, checksums
+npm run check:tools    # PDFs, pictures, bundles, documents-to-text, cancel
+npm run check:1.4      # conversion targets, inspect scan, settings persistence
 npm run check:update   # the in-app updater, against a local feed
 npm run check:scale    # the window at 100%, 125% and 150% display scaling
 npm run check          # smoke, electron, ui, features and update
@@ -781,10 +757,9 @@ unusable, or an `app-update.yml` missing from the package, is a hard failure.
   notarized. Ad-hoc signing (`scripts/after-pack.js`) avoids the "damaged" report,
   but the first browser download still needs right-click Open, and macOS will not
   let an ad-hoc signed app replace itself. For in-app updates, the app clears the
-  download quarantine flag from the new `.dmg` before opening it; the helper in the
-  disk image clears the flag from itself and from the installed app, checks the
-  signature, and clears the app flag again. Add an Apple Developer ID to make a
-  silent update possible; nothing else in the code needs to change.
+  download quarantine flag from the new `.dmg` before opening it, and the user drags
+  the new app to Applications. Add an Apple Developer ID to make a silent update
+  possible; nothing else in the code needs to change.
 - Each Mac architecture is packed on a machine of that architecture. The native
   modules (`sharp`, `@napi-rs/canvas`) and the bundled `ffmpeg` are single
   architecture, so an Intel build made on an Apple silicon Mac would be broken on

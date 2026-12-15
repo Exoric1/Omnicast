@@ -89,10 +89,20 @@ async function img2pdf(input, inFmt, output, outFmt, opts, ctx) {
   const margin = Number(opts?.margin ?? 24);
 
   // pdf-lib only embeds PNG and JPEG directly; anything else goes through sharp.
+  // The PDF compression setting decides how hard pictures are re-encoded; on
+  // "high" a JPEG stays untouched and other pictures stay lossless PNG.
   let embedBuffer = await fsp.readFile(input);
   let kind = inFmt === 'jpg' ? 'jpg' : inFmt === 'png' ? 'png' : null;
+  const compression = ['high', 'balanced', 'small'].includes(opts?.pdfCompression) ? opts.pdfCompression : 'high';
 
-  if (!kind) {
+  if (kind && compression !== 'high') {
+    const jpegQuality = compression === 'small' ? 60 : 80;
+    embedBuffer = await sharp(input, { density: 384, failOn: 'none' })
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality: jpegQuality, mozjpeg: true })
+      .toBuffer();
+    kind = 'jpg';
+  } else if (!kind) {
     embedBuffer = await sharp(input, { density: 384, failOn: 'none' })
       .flatten({ background: '#ffffff' })
       .png({ compressionLevel: 9 })

@@ -135,6 +135,17 @@ async function run(input, inFmt, output, outFmt, opts, ctx = {}) {
     });
   }
 
+  // sharp drops EXIF, GPS and the rest unless it is asked to keep them. The
+  // keepExif setting asks for that on purpose; otherwise the old behaviour of
+  // stripping camera data stays.
+  if (opts?.keepMetadata === true) {
+    try {
+      pipeline = pipeline.withMetadata();
+    } catch {
+      /* some output formats cannot carry EXIF; the picture itself still writes */
+    }
+  }
+
   const q = qualityOf(opts, 90);
 
   switch (outFmt) {

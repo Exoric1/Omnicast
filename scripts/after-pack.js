@@ -19,13 +19,6 @@ const { execFileSync } = require('child_process');
 module.exports = async function afterPack(context) {
   if (context.electronPlatformName !== 'darwin') return;
 
-  const projectDir = context.packager.projectDir;
-  const helper = path.join(projectDir, 'build', 'Install Omnicast.command');
-  if (!fs.existsSync(helper)) {
-    throw new Error('build/Install Omnicast.command is missing; the Mac disk image needs it');
-  }
-  fs.chmodSync(helper, 0o755);
-
   const appName = `${context.packager.appInfo.productFilename}.app`;
   const appPath = path.join(context.appOutDir, appName);
   if (!fs.existsSync(appPath)) {

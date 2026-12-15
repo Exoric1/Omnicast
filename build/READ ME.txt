@@ -1,2 +1,0 @@
-If macOS says it cannot check this file for malware,
-right-click it and choose Open, then choose Open again.

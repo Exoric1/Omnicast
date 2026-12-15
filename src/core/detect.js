@@ -180,6 +180,27 @@ function sniffBytes(buf) {
   return null;
 }
 
+/** Formats whose contents must be binary; plain text under one of these names lies. */
+const BINARY_FORMATS = new Set([
+  'png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff', 'ico', 'icns', 'dds', 'exr', 'hdr',
+  'mp3', 'wav', 'flac', 'ogg', 'opus', 'aac', 'm4a', 'wma', 'aiff', 'amr', 'mp2', 'ac3', 'eac3', 'au', 'm4b', 'wv', 'tta', 'caf', 'spx', 'dsf',
+  'mp4', 'webm', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'm4v', 'ogv', 'ts', 'mpg', '3gp', '3g2', 'vob', 'f4v', 'm2ts', 'divx', 'rm', 'asf', 'dv', 'mxf', 'wtv', 'y4m', 'm2v', 'h264', 'hevc', 'av1', 'vp9',
+  'pdf', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'epub', 'mobi', 'azw3', 'azw', 'cbz', 'mappack',
+]);
+
+/** True when the bytes are mostly readable text, not a binary container. */
+function looksLikeText(buf) {
+  if (!buf || !buf.length) return false;
+  const sample = buf.subarray(0, 4096);
+  if (sample.includes(0)) return false;
+  let bad = 0;
+  for (const b of sample) {
+    if (b === 9 || b === 10 || b === 13) continue;
+    if (b < 32 || b === 127) bad += 1;
+  }
+  return bad / sample.length < 0.05;
+}
+
 /** Bytes are inconclusive: guess from the extension. */
 function guessFromExtension(filePath) {
   const ext = path.extname(filePath);
@@ -299,9 +320,15 @@ function detect(filePath) {
   if (/^<(!doctype|html)/i.test(text)) return { format: 'html', source: 'magic', ext };
 
   const byExt = guessFromExtension(filePath);
+  // A text file with a binary extension (.pdf, .png, .docx) is still text.
+  // An extension can name a container, but it cannot turn readable words into
+  // one; reporting the real type keeps the inspector and the target list honest.
+  if (byExt && looksLikeText(buf) && BINARY_FORMATS.has(byExt)) {
+    return { format: 'txt', source: 'magic', ext };
+  }
   if (byExt) return { format: byExt, source: 'extension', ext };
   // Give up but call it plain text if it is printable.
-  if (buf.length && !buf.includes(0)) return { format: 'txt', source: 'unknown', ext: ext || 'bin' };
+  if (buf.length && looksLikeText(buf)) return { format: 'txt', source: 'unknown', ext: ext || 'bin' };
   return { format: null, source: 'unknown', ext };
 }
 

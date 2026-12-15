@@ -29,15 +29,18 @@
       <nav class="appnav" aria-label="Omnicast menu">
         <div class="nav-item">
           <button class="nav-btn" id="nav-file" aria-haspopup="true" aria-expanded="false">File <span class="caret" aria-hidden="true">▾</span></button>
-          <div class="nav-pop hidden" id="nav-file-menu" role="menu">
-            <button role="menuitem" data-action="add-files">Add files… <kbd>Ctrl O</kbd></button>
-            <button role="menuitem" data-action="add-folder">Add a folder… <kbd>Ctrl ⇧ F</kbd></button>
-            <button role="menuitem" data-action="choose-output">Choose output folder… <kbd>Ctrl ⇧ O</kbd></button>
-            <div class="nav-sep"></div>
-            <button role="menuitem" data-action="start">Start converting <kbd>Ctrl ↵</kbd></button>
-            <button role="menuitem" data-action="clear">Clear the queue</button>
-            <div class="nav-sep"></div>
-            <button role="menuitem" data-action="quit">Quit Omnicast</button>
+          <div class="nav-pop file-pop hidden" id="nav-file-menu" role="menu">
+            <div class="file-pop-actions">
+              <button role="menuitem" data-action="add-folder">Add a folder…</button>
+              <button role="menuitem" data-action="choose-output">Choose output folder…</button>
+              <button role="menuitem" data-action="clear">Clear the queue</button>
+              <button role="menuitem" data-action="quit">Quit Omnicast</button>
+            </div>
+            <div class="file-pop-head">
+              <b>Files</b>
+              <span class="hint" id="file-tab-count"></span>
+            </div>
+            <div class="file-tab-list" id="file-tab-list"></div>
           </div>
         </div>
 
@@ -46,19 +49,10 @@
           <div class="nav-pop hidden" id="nav-tools-menu" role="menu">
             <button role="menuitem" data-action="inspect">Inspect a file…</button>
             <div class="nav-sep"></div>
-            <button role="menuitem" data-action="rename">Rename files…</button>
-            <button role="menuitem" data-action="duplicates">Find duplicates…</button>
             <button role="menuitem" data-action="pdf">PDF toolkit…</button>
             <button role="menuitem" data-action="images">Picture toolkit…</button>
-            <button role="menuitem" data-action="archive">Archive tool…</button>
-            <button role="menuitem" data-action="checksum">Checksum checker…</button>
-            <div class="nav-sep"></div>
-            <button role="menuitem" data-action="sim">Sim toolkit…</button>
-            <button role="menuitem" data-action="resize">Livery resizer…</button>
-            <button role="menuitem" data-action="kneeboard">Kneeboard builder…</button>
-            <div class="nav-sep"></div>
-            <button role="menuitem" data-action="formats">Supported formats…</button>
-            <button role="menuitem" data-action="shortcuts">Keyboard shortcuts <kbd>F1</kbd></button>
+            <button role="menuitem" data-action="bundle">Many files → PDF or images…</button>
+            <button role="menuitem" data-action="totext">Documents → text…</button>
           </div>
         </div>
 
@@ -290,12 +284,6 @@
     <footer class="statusbar">
       <span id="status-text">Ready.</span>
       <span class="spacer"></span>
-      <div class="shortcuts">
-        <span class="kbd-hint"><b>Ctrl</b>+<b>O</b> add</span>
-        <span class="kbd-hint"><b>Ctrl</b>+<b>Enter</b> convert</span>
-        <span class="kbd-hint"><b>Esc</b> cancel</span>
-        <button class="btn ghost small" id="btn-shortcuts" title="Every keyboard shortcut (F1)">Keys</button>
-      </div>
       <span id="status-detail"></span>
     </footer>
   </div>
@@ -366,9 +354,35 @@
       </div>
       <div class="modal-body">
         <section class="settings-section">
-          <h4>What powers Omnicast</h4>
-          <p class="hint">Each part does one job. Everything runs on this computer.</p>
-          <ul class="dep-list" id="dep-list"></ul>
+          <h4>Saving files</h4>
+          <div class="settings-row">
+            <label for="set-default-outdir">Default output folder</label>
+            <input class="input" id="set-default-outdir" type="text" placeholder="Same folder as each original file" spellcheck="false" />
+            <button class="btn" id="btn-set-default-outdir">Choose…</button>
+          </div>
+          <label class="check settings-check"><input type="checkbox" id="set-ask-save" /> Ask where to save before each batch</label>
+          <div class="settings-row">
+            <label for="set-conflict">If a file already exists</label>
+            <select class="select" id="set-conflict">
+              <option value="rename">Add a number</option>
+              <option value="overwrite">Overwrite it</option>
+              <option value="ask">Ask me each time</option>
+            </select>
+          </div>
+          <div class="settings-row">
+            <label for="set-image-quality">Image quality</label>
+            <input class="input" id="set-image-quality" type="number" min="50" max="100" step="1" />
+            <span class="hint">50–100</span>
+          </div>
+          <div class="settings-row">
+            <label for="set-pdf-compression">PDF compression</label>
+            <select class="select" id="set-pdf-compression">
+              <option value="high">High quality (larger file)</option>
+              <option value="balanced">Balanced</option>
+              <option value="small">Smallest file</option>
+            </select>
+          </div>
+          <label class="check settings-check"><input type="checkbox" id="set-keep-exif" /> Keep photo metadata (EXIF and GPS) in image output</label>
         </section>
 
         <section class="settings-section">
@@ -389,11 +403,18 @@
         </section>
 
         <section class="settings-section">
+          <h4>Window and updates</h4>
+          <label class="check settings-check"><input type="checkbox" id="set-minimize-tray" /> Minimise to the tray (hides the window instead of closing it)</label>
+          <label class="check settings-check"><input type="checkbox" id="set-show-update" checked /> Show the update prompt when a new version is available</label>
+        </section>
+
+        <section class="settings-section">
           <h4>Updates and checks</h4>
           <p class="hint" id="settings-update-hint">Omnicast updates itself and comes back by itself when an update is installed.</p>
           <div class="settings-actions">
             <button class="btn" id="btn-settings-update">Check for updates</button>
             <button class="btn ghost" id="btn-settings-diagnostics">Run diagnostics</button>
+            <button class="btn ghost" id="btn-settings-reset">Reset to defaults</button>
           </div>
         </section>
       </div>
@@ -425,7 +446,7 @@
         <p class="hint" id="about-platform"></p>
         <p class="hint">
           Runs on FFmpeg, libvips, Chromium's print engine and a set of document readers. The DDS texture
-          reader is built in. See Settings for what each part does and whether it is working.
+          reader is built in.
         </p>
         <p class="hint" id="about-update">Updates are built in. When an update installs, Omnicast restarts itself.</p>
       </div>
@@ -440,166 +461,6 @@
         <button class="btn ghost" id="btn-inspect-close">Close</button>
       </div>
       <div class="modal-body" id="inspect-body"></div>
-    </div>
-  </div>
-
-  <!-- ================= sim toolkit ================= -->
-  <div class="modal hidden" id="sim-modal">
-    <div class="modal-card wide-card">
-      <div class="modal-head">
-        <h2>Sim toolkit</h2>
-        <button class="btn ghost" id="btn-sim-close">Close</button>
-      </div>
-      <div class="modal-body">
-        <p class="hint">Point this at an MSFS Community folder, an aircraft package or a flight-plan folder. It counts what is inside, reads aircraft.cfg titles and finds textures, plans and kneeboards.</p>
-        <div class="modal-actions left">
-          <button class="btn" id="btn-sim-choose">Choose a folder…</button>
-          <span class="hint" id="sim-path">No folder chosen.</span>
-        </div>
-        <div id="sim-body"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ================= livery resizer ================= -->
-  <div class="modal hidden" id="resize-modal">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h2>Livery resizer</h2>
-        <button class="btn ghost" id="btn-resize-close">Close</button>
-      </div>
-      <div class="modal-body">
-        <p class="hint">Resize textures and livery pictures to a size the simulator likes. DDS files are read directly. Shapes are kept, and nothing is overwritten: a new file is written beside the original.</p>
-        <div class="settings-row">
-          <label for="resize-size">Longest side</label>
-          <select class="select" id="resize-size">
-            <option value="512">512 px</option>
-            <option value="1024">1024 px</option>
-            <option value="2048" selected>2048 px</option>
-            <option value="4096">4096 px</option>
-          </select>
-        </div>
-        <div class="settings-row">
-          <label for="resize-format">Save as</label>
-          <select class="select" id="resize-format">
-            <option value="png" selected>PNG</option>
-            <option value="jpg">JPEG</option>
-            <option value="webp">WebP</option>
-            <option value="tiff">TIFF</option>
-          </select>
-        </div>
-        <div class="settings-row">
-          <label for="resize-scope">Pictures</label>
-          <select class="select" id="resize-scope">
-            <option value="queue" selected>Everything picture-like in the queue</option>
-            <option value="choose">Choose files…</option>
-          </select>
-        </div>
-        <div class="modal-actions">
-          <span class="hint" id="resize-hint"></span>
-          <button class="btn primary" id="btn-resize-run">Resize</button>
-        </div>
-        <div id="resize-result"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ================= kneeboard builder ================= -->
-  <div class="modal hidden" id="kneeboard-modal">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h2>Kneeboard builder</h2>
-        <button class="btn ghost" id="btn-kneeboard-close">Close</button>
-      </div>
-      <div class="modal-body">
-        <p class="hint">Put the flight plan, the plates, the checklists and the pictures into one PDF, in page order. Text files are typeset; PDFs keep their pages.</p>
-        <div class="settings-row">
-          <label for="kneeboard-title">Title</label>
-          <input class="input" id="kneeboard-title" type="text" value="Flight kneeboard" maxlength="120" />
-        </div>
-        <div class="settings-row">
-          <label for="kneeboard-page">Page size</label>
-          <select class="select" id="kneeboard-page">
-            <option value="a4" selected>A4</option>
-            <option value="letter">Letter</option>
-            <option value="a5">A5</option>
-          </select>
-        </div>
-        <div class="settings-row">
-          <label>Pages</label>
-          <div class="kneeboard-items" id="kneeboard-items"></div>
-        </div>
-        <div class="modal-actions left">
-          <button class="btn" id="btn-kneeboard-add">Add files…</button>
-          <button class="btn ghost" id="btn-kneeboard-queue">Use the queue</button>
-        </div>
-        <div class="modal-actions">
-          <span class="hint" id="kneeboard-hint"></span>
-          <button class="btn primary" id="btn-kneeboard-build">Build the PDF</button>
-        </div>
-        <div id="kneeboard-result"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ================= rename files ================= -->
-  <div class="modal hidden" id="rename-modal">
-    <div class="modal-card wide-card">
-      <div class="modal-head">
-        <h2>Rename files</h2>
-        <button class="btn ghost" id="btn-rename-close">Close</button>
-      </div>
-      <div class="modal-body">
-        <p class="hint">Rename a folder or a list of files with a pattern. Nothing moves until you press Apply, and Apply never overwrites a file.</p>
-        <div class="modal-actions left">
-          <button class="btn" id="btn-rename-folder">Choose a folder…</button>
-          <button class="btn ghost" id="btn-rename-files">Choose files…</button>
-          <label class="check"><input type="checkbox" id="rename-subfolders" /> Include subfolders</label>
-        </div>
-        <p class="hint" id="rename-source">No files chosen.</p>
-        <div class="tool-grid">
-          <div class="settings-row"><label for="rename-pattern">Pattern</label><input class="input" id="rename-pattern" type="text" value="{name}" spellcheck="false" /></div>
-          <div class="settings-row"><label for="rename-prefix">Prefix</label><input class="input" id="rename-prefix" type="text" spellcheck="false" /></div>
-          <div class="settings-row"><label for="rename-suffix">Suffix</label><input class="input" id="rename-suffix" type="text" spellcheck="false" /></div>
-          <div class="settings-row"><label for="rename-find">Find</label><input class="input" id="rename-find" type="text" spellcheck="false" /></div>
-          <div class="settings-row"><label for="rename-replace">Replace with</label><input class="input" id="rename-replace" type="text" spellcheck="false" /></div>
-          <div class="settings-row"><label for="rename-case">Letter case</label><select class="select" id="rename-case"><option value="">Leave as it is</option><option value="lower">lowercase</option><option value="upper">UPPERCASE</option><option value="title">Title Case</option></select></div>
-          <div class="settings-row"><label for="rename-padding">Number padding</label><input class="input" id="rename-padding" type="number" min="0" max="8" value="2" /></div>
-          <div class="settings-row"><label for="rename-start">Start at</label><input class="input" id="rename-start" type="number" min="0" value="1" /></div>
-        </div>
-        <p class="hint">{name} {n} {date} {ext} work in the pattern. The extension is kept unless you turn that off.</p>
-        <label class="check"><input type="checkbox" id="rename-keep-ext" checked /> Keep the extension</label>
-        <div class="modal-actions">
-          <span class="hint" id="rename-hint"></span>
-          <button class="btn" id="btn-rename-preview">Preview</button>
-          <button class="btn primary" id="btn-rename-apply">Apply</button>
-          <button class="btn ghost" id="btn-rename-undo">Undo last rename</button>
-        </div>
-        <div class="tool-progress hidden" id="rename-progress"><div class="tool-bar"><i></i></div><span></span></div>
-        <div id="rename-result"></div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ================= duplicate finder ================= -->
-  <div class="modal hidden" id="dup-modal">
-    <div class="modal-card wide-card">
-      <div class="modal-head">
-        <h2>Find duplicates</h2>
-        <button class="btn ghost" id="btn-dup-close">Close</button>
-      </div>
-      <div class="modal-body">
-        <p class="hint">Files are compared by their contents, not their names. Nothing is deleted without a confirmation that lists every file.</p>
-        <div class="modal-actions left">
-          <button class="btn" id="btn-dup-scan">Choose a folder and scan…</button>
-          <button class="btn ghost hidden" id="btn-dup-cancel">Stop</button>
-          <label class="check"><input type="checkbox" id="dup-subfolders" checked /> Include subfolders</label>
-        </div>
-        <p class="hint" id="dup-path">No folder scanned yet.</p>
-        <div class="tool-progress hidden" id="dup-progress"><div class="tool-bar"><i></i></div><span></span></div>
-        <div id="dup-result"></div>
-        <div id="dup-confirm" class="tool-confirm hidden"></div>
-      </div>
     </div>
   </div>
 
@@ -619,6 +480,7 @@
             <option value="split">Split into pages</option>
             <option value="extract">Extract a page range</option>
             <option value="rotate">Rotate pages</option>
+            <option value="delete">Delete pages</option>
             <option value="compress">Shrink the file</option>
           </select>
         </div>
@@ -678,76 +540,91 @@
     </div>
   </div>
 
-  <!-- ================= archive tool ================= -->
-  <div class="modal hidden" id="archive-modal">
+  <!-- ================= many files -> PDF or images ================= -->
+  <div class="modal hidden" id="bundle-modal">
     <div class="modal-card wide-card">
       <div class="modal-head">
-        <h2>Archive tool</h2>
-        <button class="btn ghost" id="btn-archive-close">Close</button>
+        <h2>Many files → PDF or images</h2>
+        <button class="btn ghost" id="btn-bundle-close">Close</button>
       </div>
       <div class="modal-body">
-        <h4>Make an archive</h4>
+        <p class="hint">Mix pictures, PDFs, text and documents in one list. Make one PDF in page order, or write a picture for every page or file. New files are written beside the originals or in the folder you choose.</p>
         <div class="modal-actions left">
-          <button class="btn" id="btn-archive-add-files">Add files…</button>
-          <button class="btn ghost" id="btn-archive-add-folder">Add a folder…</button>
-          <button class="btn ghost" id="btn-archive-clear">Clear</button>
+          <button class="btn" id="btn-bundle-add">Add files…</button>
+          <button class="btn ghost" id="btn-bundle-queue">Use the queue</button>
+          <button class="btn ghost" id="btn-bundle-clear">Clear the list</button>
+          <button class="btn ghost hidden" id="btn-bundle-cancel">Stop</button>
         </div>
-        <p class="hint" id="archive-source">Nothing to pack yet.</p>
-        <div class="settings-row"><label for="archive-password">Password</label><input class="input" id="archive-password" type="password" placeholder="optional" /></div>
+        <div class="settings-row"><label>Files and pages</label><div class="kneeboard-items" id="bundle-items"></div></div>
+        <div class="tool-grid">
+          <div class="settings-row">
+            <label for="bundle-mode">Make</label>
+            <select class="select" id="bundle-mode">
+              <option value="pdf" selected>One PDF</option>
+              <option value="images">Images, one per page or file</option>
+            </select>
+          </div>
+          <div class="settings-row" id="bundle-format-row">
+            <label for="bundle-format">Image format</label>
+            <select class="select" id="bundle-format">
+              <option value="png" selected>PNG</option>
+              <option value="jpg">JPEG</option>
+            </select>
+          </div>
+          <div class="settings-row">
+            <label for="bundle-page">PDF page size</label>
+            <select class="select" id="bundle-page">
+              <option value="a4" selected>A4</option>
+              <option value="letter">Letter</option>
+              <option value="fit">Fit the content</option>
+            </select>
+          </div>
+        </div>
+        <p class="hint" id="bundle-hint"></p>
         <div class="modal-actions">
-          <span class="hint" id="archive-hint"></span>
-          <button class="btn primary" id="btn-archive-create">Create a zip…</button>
+          <span class="hint" id="bundle-status"></span>
+          <button class="btn primary" id="btn-bundle-run">Run</button>
         </div>
-        <div class="tool-progress hidden" id="archive-progress"><div class="tool-bar"><i></i></div><span></span></div>
-        <div id="archive-result"></div>
-
-        <h4>Open an archive</h4>
-        <div class="modal-actions left">
-          <button class="btn" id="btn-archive-pick">Choose a zip, tar, tar.gz or 7z…</button>
-          <button class="btn ghost hidden" id="btn-archive-stop">Stop</button>
-        </div>
-        <p class="hint" id="archive-open-info">No archive chosen.</p>
-        <label class="check"><input type="checkbox" id="archive-overwrite" /> Replace files that are already there</label>
-        <div class="modal-actions">
-          <span class="hint" id="archive-open-hint"></span>
-          <button class="btn" id="btn-archive-extract">Extract to a folder…</button>
-        </div>
-        <div id="archive-open-result"></div>
+        <div class="tool-progress hidden" id="bundle-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="bundle-result"></div>
       </div>
     </div>
   </div>
 
-  <!-- ================= checksum checker ================= -->
-  <div class="modal hidden" id="checksum-modal">
-    <div class="modal-card wide-card">
+  <!-- ================= documents -> text ================= -->
+  <div class="modal hidden" id="text-modal">
+    <div class="modal-card">
       <div class="modal-head">
-        <h2>Checksum checker</h2>
-        <button class="btn ghost" id="btn-checksum-close">Close</button>
+        <h2>Documents → text</h2>
+        <button class="btn ghost" id="btn-text-close">Close</button>
       </div>
       <div class="modal-body">
-        <p class="hint">Check that a download is intact. Paste the hash the download page gave you and compare.</p>
+        <p class="hint">Pull the readable text out of PDFs, Word files, slides, ebooks, spreadsheets, OpenDocument files and plain text. A scanned PDF with no text layer is reported, not written as an empty file.</p>
         <div class="modal-actions left">
-          <button class="btn" id="btn-checksum-add">Add a file…</button>
-          <button class="btn ghost hidden" id="btn-checksum-stop">Stop</button>
-          <button class="btn ghost" id="btn-checksum-clear">Clear</button>
+          <button class="btn" id="btn-text-add">Add documents…</button>
+          <button class="btn ghost hidden" id="btn-text-cancel">Stop</button>
         </div>
-        <div class="modal-actions left">
-          <label class="check"><input type="checkbox" id="checksum-md5" /> MD5</label>
-          <label class="check"><input type="checkbox" id="checksum-sha1" /> SHA-1</label>
-          <label class="check"><input type="checkbox" id="checksum-sha256" checked /> SHA-256</label>
+        <p class="hint" id="text-source">No documents chosen.</p>
+        <div class="tool-grid">
+          <div class="settings-row">
+            <label for="text-format">Save as</label>
+            <select class="select" id="text-format">
+              <option value="txt" selected>Plain text (.txt)</option>
+              <option value="md">Markdown (.md)</option>
+            </select>
+          </div>
+          <div class="settings-row">
+            <label for="text-outdir">Save to</label>
+            <input class="input" id="text-outdir" type="text" placeholder="Same folder as each document" spellcheck="false" />
+            <button class="btn" id="btn-text-choose">Choose…</button>
+          </div>
         </div>
-        <p class="hint" id="checksum-source">No file chosen.</p>
         <div class="modal-actions">
-          <span class="hint" id="checksum-hint"></span>
-          <button class="btn primary" id="btn-checksum-run">Compute</button>
+          <span class="hint" id="text-hint"></span>
+          <button class="btn primary" id="btn-text-run">Extract text</button>
         </div>
-        <div class="tool-progress hidden" id="checksum-progress"><div class="tool-bar"><i></i></div><span></span></div>
-        <div id="checksum-result"></div>
-        <div class="settings-row"><label for="checksum-expected">Expected hash</label><input class="input" id="checksum-expected" type="text" placeholder="paste a hash to compare" spellcheck="false" /></div>
-        <div class="modal-actions">
-          <span class="hint" id="checksum-compare-result"></span>
-          <button class="btn" id="btn-checksum-compare">Compare</button>
-        </div>
+        <div class="tool-progress hidden" id="text-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="text-result"></div>
       </div>
     </div>
   </div>
@@ -773,32 +650,6 @@
         <button class="btn ghost" id="btn-picker-close">Close</button>
       </div>
       <div class="modal-body" id="picker-body"></div>
-    </div>
-  </div>
-
-  <!-- ================= keyboard shortcuts ================= -->
-  <div class="modal hidden" id="shortcuts-modal">
-    <div class="modal-card shortcuts-card">
-      <div class="modal-head">
-        <h2>Keyboard shortcuts</h2>
-        <button class="btn ghost" id="btn-shortcuts-close">Close</button>
-      </div>
-      <div class="modal-body">
-        <table class="shortcut-table">
-          <tbody>
-            <tr><td><b>Ctrl</b>+<b>O</b></td><td>Add files</td></tr>
-            <tr><td><b>Ctrl</b>+<b>Shift</b>+<b>F</b></td><td>Add a folder</td></tr>
-            <tr><td><b>Ctrl</b>+<b>Shift</b>+<b>O</b></td><td>Choose the output folder</td></tr>
-            <tr><td><b>Ctrl</b>+<b>Enter</b></td><td>Start converting</td></tr>
-            <tr><td><b>Esc</b></td><td>Cancel a batch, or close the open panel</td></tr>
-            <tr><td><b>Ctrl</b>+<b>↑</b> / <b>Ctrl</b>+<b>↓</b></td><td>Move the focused file up or down the queue</td></tr>
-            <tr><td><b>Ctrl</b>+<b>I</b></td><td>Inspect the focused file</td></tr>
-            <tr><td><b>Ctrl</b>+<b>+</b> / <b>Ctrl</b>+<b>−</b> / <b>Ctrl</b>+<b>0</b></td><td>Zoom in, out, or back to actual size</td></tr>
-            <tr><td><b>F1</b></td><td>This sheet</td></tr>
-          </tbody>
-        </table>
-        <p class="hint">Drag a row by its handle to reorder the queue too.</p>
-      </div>
     </div>
   </div>
 

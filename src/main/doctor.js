@@ -259,8 +259,8 @@ async function runDoctor(ctx = {}) {
           styles: getComputedStyle(document.querySelector('.topbar')).display,
           presets: presetSelect ? Math.max(0, presetSelect.options.length - 1) : 0,
           concurrency: document.querySelectorAll('#concurrency option').length,
-          shortcuts: Boolean(document.getElementById('shortcuts-modal')),
-          tools: Boolean(document.getElementById('sim-modal') && document.getElementById('resize-modal') && document.getElementById('kneeboard-modal')),
+          removed: ['shortcuts-modal', 'sim-modal', 'resize-modal', 'kneeboard-modal', 'rename-modal', 'dup-modal', 'archive-modal', 'checksum-modal', 'dep-list'].some((id) => document.getElementById(id)),
+          tools: Boolean(document.getElementById('inspect-modal') && document.getElementById('pdf-modal') && document.getElementById('images-modal') && document.getElementById('bundle-modal') && document.getElementById('text-modal')),
         };
       })()`;
 
@@ -278,8 +278,9 @@ async function runDoctor(ctx = {}) {
       if (!result.presets) throw new Error('the preset list is empty');
       if (result.dots) throw new Error(`the main screen still shows ${result.dots} status dots`);
       if (result.nav < 3) throw new Error(`the header has only ${result.nav} menus`);
-      if (!result.tools) throw new Error('the file inspector is missing');
-      return `version ${result.version}, ${result.formats} formats, ${result.options} dropdown options, ${result.presets} presets, ${result.nav} header menus, no status dots, tools${result.shortcuts ? ' and keys sheet' : ''}`;
+      if (!result.tools) throw new Error('a tool panel is missing');
+      if (result.removed) throw new Error('a removed tool panel or the status block is still present');
+      return `version ${result.version}, ${result.formats} formats, ${result.options} dropdown options, ${result.presets} presets, ${result.nav} header menus, no status dots, tools present and removed tools gone`;
     } finally {
       if (!win.isDestroyed()) win.destroy();
     }

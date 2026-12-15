@@ -189,7 +189,18 @@ async function resolveOutputPath(inputPath, targetExt, opts = {}) {
 
   // Never write over the file being read: "overwrite" is about a previous
   // result, not about the source of this very conversion.
-  if (policy === 'overwrite' && path.resolve(candidate) !== path.resolve(inputPath)) return candidate;
+  if (path.resolve(candidate) !== path.resolve(inputPath)) {
+    if (policy === 'overwrite') return candidate;
+    if (policy === 'ask' && typeof opts.onConflict === 'function') {
+      const choice = await opts.onConflict({ inputPath, candidate, targetExt });
+      if (choice === 'overwrite') return candidate;
+      if (choice === 'skip') {
+        const skipped = new Error('Skipped — a file with that name already exists.');
+        skipped.code = 'SKIP_EXISTING';
+        throw skipped;
+      }
+    }
+  }
 
   for (let i = 1; i < 1000; i += 1) {
     candidate = path.join(dir, `${base} (${i}).${targetExt}`);
@@ -248,7 +259,10 @@ async function convertJob(job, ctx = {}) {
     throw skipped;
   }
 
-  const outputPath = await resolveOutputPath(inputPath, targetFormat, job);
+  const outputPath = await resolveOutputPath(inputPath, targetFormat, {
+    ...job,
+    onConflict: job.onConflict || ctx.host?.resolveConflict,
+  });
   const options = { ...(job.options || {}), inputPath, targetFormat };
   // A queued run of frames is one conversion, not one per picture: the engine
   // needs the whole ordered list to build a clip from it.
