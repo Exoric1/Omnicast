@@ -64,6 +64,17 @@ contextBridge.exposeInMainWorld('omnicast', {
   recentRemember: (entry) => ipcRenderer.invoke('recent:remember', entry),
   recentClear: () => ipcRenderer.invoke('recent:clear'),
 
+  // --- local data, logs and errors ----------------------------------------
+  logInfo: () => ipcRenderer.invoke('log:info'),
+  openLog: () => ipcRenderer.invoke('log:open'),
+  openLogFolder: () => ipcRenderer.invoke('log:openFolder'),
+  clearLogs: () => ipcRenderer.invoke('log:clear'),
+  openDataFolder: () => ipcRenderer.invoke('data:openFolder'),
+  clearCache: () => ipcRenderer.invoke('data:clearCache'),
+  eraseAllData: (payload) => ipcRenderer.invoke('data:eraseAll', payload),
+  dataInfo: () => ipcRenderer.invoke('data:info'),
+  reportError: (info) => ipcRenderer.invoke('log:renderer', info),
+
   // --- updates ---
   updateState: () => ipcRenderer.invoke('update:state'),
   downloadUpdate: () => ipcRenderer.invoke('update:download'),
@@ -86,4 +97,5 @@ contextBridge.exposeInMainWorld('omnicast', {
   onUpdateState: subscribe('update:state'),
   onSettings: subscribe('settings:state'),
   onSettingsProblem: subscribe('settings:problem'),
+  onFatal: subscribe('app:fatal'),
 });

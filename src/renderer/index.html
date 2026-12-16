@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self';" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; media-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none';" />
 <title>Omnicast</title>
 <link rel="stylesheet" href="styles.css" />
+<link rel="stylesheet" href="accessibility.css" />
 </head>
 <body>
   <div class="app">
@@ -167,7 +168,7 @@
       </div>
     </div>
 
-    <div class="progress-wrap hidden" id="progress-wrap">
+    <div class="progress-wrap hidden" id="progress-wrap" role="progressbar" aria-label="Conversion progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
       <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
       <div class="progress-row">
         <div class="progress-label" id="progress-label">Working…</div>
@@ -178,6 +179,10 @@
     <!-- ================= queue + panels ================= -->
     <main class="content">
       <section class="queue-pane">
+        <div class="loading-state hidden" id="loading-state" role="status" aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span><span id="loading-text">Reading files…</span>
+        </div>
+        <div class="queue-notice hidden" id="queue-notice" role="status" aria-live="polite"></div>
         <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Add files to convert">
           <div class="dropzone-inner">
             <div class="drop-icon" aria-hidden="true">
@@ -281,7 +286,7 @@
       </aside>
     </main>
 
-    <footer class="statusbar">
+    <footer class="statusbar" role="status" aria-live="polite">
       <span id="status-text">Ready.</span>
       <span class="spacer"></span>
       <span id="status-detail"></span>
@@ -289,7 +294,7 @@
   </div>
 
   <!-- ================= update prompt ================= -->
-  <div class="modal hidden" id="update-modal">
+  <div class="modal hidden" id="update-modal" role="dialog" aria-modal="true" aria-label="Update available">
     <div class="modal-card update-card">
       <div class="update-head">
         <div class="update-icon" id="update-icon" aria-hidden="true">
@@ -302,7 +307,7 @@
           <h2 id="update-title">Update available</h2>
           <p id="update-subtitle" class="update-sub">—</p>
         </div>
-        <button class="btn ghost small" id="btn-update-close" title="Not now">✕</button>
+        <button class="btn ghost small" id="btn-update-close" title="Not now" aria-label="Close update dialog">✕</button>
       </div>
 
       <div class="update-body">
@@ -346,7 +351,7 @@
   </div>
 
   <!-- ================= settings ================= -->
-  <div class="modal hidden" id="settings-modal">
+  <div class="modal hidden" id="settings-modal" role="dialog" aria-modal="true" aria-label="Settings">
     <div class="modal-card settings-card">
       <div class="modal-head">
         <h2>Settings</h2>
@@ -409,6 +414,19 @@
         </section>
 
         <section class="settings-section">
+          <h4>Storage and privacy</h4>
+          <p class="hint">Files are processed on this computer. Nothing is uploaded, and no account or analytics data is collected.</p>
+          <div class="settings-data" id="settings-data-info">Loading storage locations…</div>
+          <div class="settings-actions">
+            <button class="btn ghost" id="btn-data-open">Open app data folder</button>
+            <button class="btn ghost" id="btn-data-logs">Open error log</button>
+            <button class="btn ghost" id="btn-data-clear-cache">Clear cache</button>
+            <button class="btn ghost" id="btn-data-clear-logs">Clear logs</button>
+            <button class="btn danger" id="btn-data-erase">Erase app data…</button>
+          </div>
+        </section>
+
+        <section class="settings-section">
           <h4>Updates and checks</h4>
           <p class="hint" id="settings-update-hint">Omnicast updates itself and comes back by itself when an update is installed.</p>
           <div class="settings-actions">
@@ -422,7 +440,7 @@
   </div>
 
   <!-- ================= about ================= -->
-  <div class="modal hidden" id="about-modal">
+  <div class="modal hidden" id="about-modal" role="dialog" aria-modal="true" aria-label="About Omnicast">
     <div class="modal-card about-card">
       <div class="modal-head">
         <h2>About Omnicast</h2>
@@ -449,12 +467,13 @@
           reader is built in.
         </p>
         <p class="hint" id="about-update">Updates are built in. When an update installs, Omnicast restarts itself.</p>
+        <p class="hint" id="about-privacy"><strong>Privacy:</strong> Every file is converted on this computer and nothing is uploaded. There are no accounts, analytics or tracking. The only network connection is the update check (and an update you ask to download), made over HTTPS. Settings, presets, recent files and local error logs stay on this computer and can be cleared from Settings.</p>
       </div>
     </div>
   </div>
 
   <!-- ================= file inspector ================= -->
-  <div class="modal hidden" id="inspect-modal">
+  <div class="modal hidden" id="inspect-modal" role="dialog" aria-modal="true" aria-label="File inspector">
     <div class="modal-card inspect-card">
       <div class="modal-head">
         <h2 id="inspect-title">Inspect a file</h2>
@@ -465,7 +484,7 @@
   </div>
 
   <!-- ================= PDF toolkit ================= -->
-  <div class="modal hidden" id="pdf-modal">
+  <div class="modal hidden" id="pdf-modal" role="dialog" aria-modal="true" aria-label="PDF toolkit">
     <div class="modal-card wide-card">
       <div class="modal-head">
         <h2>PDF toolkit</h2>
@@ -504,7 +523,7 @@
   </div>
 
   <!-- ================= picture toolkit ================= -->
-  <div class="modal hidden" id="images-modal">
+  <div class="modal hidden" id="images-modal" role="dialog" aria-modal="true" aria-label="Picture toolkit">
     <div class="modal-card wide-card">
       <div class="modal-head">
         <h2>Picture toolkit</h2>
@@ -541,7 +560,7 @@
   </div>
 
   <!-- ================= many files -> PDF or images ================= -->
-  <div class="modal hidden" id="bundle-modal">
+  <div class="modal hidden" id="bundle-modal" role="dialog" aria-modal="true" aria-label="Many files to PDF or images">
     <div class="modal-card wide-card">
       <div class="modal-head">
         <h2>Many files → PDF or images</h2>
@@ -592,7 +611,7 @@
   </div>
 
   <!-- ================= documents -> text ================= -->
-  <div class="modal hidden" id="text-modal">
+  <div class="modal hidden" id="text-modal" role="dialog" aria-modal="true" aria-label="Documents to text">
     <div class="modal-card">
       <div class="modal-head">
         <h2>Documents → text</h2>
@@ -630,11 +649,11 @@
   </div>
 
   <!-- ================= format reference ================= -->
-  <div class="modal hidden" id="formats-modal">
+  <div class="modal hidden" id="formats-modal" role="dialog" aria-modal="true" aria-label="Supported formats">
     <div class="modal-card">
       <div class="modal-head">
         <h2>Supported formats</h2>
-        <input class="input" id="formats-search" type="search" placeholder="Filter formats…" spellcheck="false" />
+        <input class="input" id="formats-search" type="search" placeholder="Filter formats…" spellcheck="false" aria-label="Filter formats" />
         <button class="btn ghost" id="btn-formats-close">Close</button>
       </div>
       <div class="modal-body" id="formats-body"></div>
@@ -642,11 +661,11 @@
   </div>
 
   <!-- ================= format picker ================= -->
-  <div class="modal hidden" id="picker-modal">
+  <div class="modal hidden" id="picker-modal" role="dialog" aria-modal="true" aria-label="Choose a format">
     <div class="modal-card picker-card">
       <div class="modal-head">
         <h2>Choose a format</h2>
-        <input class="input" id="picker-search" type="search" placeholder="Search by name or extension…" spellcheck="false" />
+        <input class="input" id="picker-search" type="search" placeholder="Search by name or extension…" spellcheck="false" aria-label="Search formats" />
         <button class="btn ghost" id="btn-picker-close">Close</button>
       </div>
       <div class="modal-body" id="picker-body"></div>
@@ -654,7 +673,7 @@
   </div>
 
   <!-- ================= save a preset ================= -->
-  <div class="modal hidden" id="preset-modal">
+  <div class="modal hidden" id="preset-modal" role="dialog" aria-modal="true" aria-label="Save a preset">
     <div class="modal-card preset-card">
       <div class="modal-head">
         <h2>Save a preset</h2>
@@ -662,10 +681,29 @@
       </div>
       <div class="modal-body">
         <p class="hint" id="preset-what">The format and options in the queue right now.</p>
-        <input class="input" id="preset-name" type="text" maxlength="60" placeholder="Preset name, e.g. Web hero image" />
+        <input class="input" id="preset-name" type="text" maxlength="60" placeholder="Preset name, e.g. Web hero image" aria-label="Preset name" />
         <div class="hint" id="preset-error"></div>
         <div class="modal-actions">
           <button class="btn primary" id="btn-preset-ok">Save preset</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= error screen ================= -->
+  <div class="modal hidden" id="error-modal" role="dialog" aria-modal="true" aria-labelledby="error-title">
+    <div class="modal-card error-card">
+      <div class="modal-head">
+        <h2 id="error-title">Something went wrong</h2>
+        <button class="btn ghost" id="btn-error-close" aria-label="Close error dialog">Close</button>
+      </div>
+      <div class="modal-body">
+        <p id="error-message">Omnicast could not finish that action.</p>
+        <p class="hint">Details are in the local error log on this computer. No file contents are written to it.</p>
+        <code class="log-path" id="error-log-path">—</code>
+        <div class="modal-actions">
+          <button class="btn ghost" id="btn-error-open-log">Open log file</button>
+          <button class="btn ghost" id="btn-error-open-folder">Show log folder</button>
         </div>
       </div>
     </div>
@@ -682,7 +720,7 @@
     </div>
   </div>
 
-  <div class="toasts" id="toasts"></div>
+  <div class="toasts" id="toasts" role="status" aria-live="polite" aria-atomic="false"></div>
 
   <script src="app.js"></script>
 </body>

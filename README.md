@@ -1,10 +1,12 @@
 # Omnicast
 
-Omnicast file converter - releases and auto-update feed
+**Omnicast file converter** is an offline desktop app for Windows and macOS that
+converts 100+ file formats — images, audio, video, PDFs, Office documents,
+subtitles, ebooks, data files and flight-sim files — by chaining small bundled
+engines. Drop in any mix of files, pick what you want them to become, and convert.
+Everything runs locally: no uploads, no accounts, no API keys and no terminal.
 
-A desktop file converter for Windows and macOS. Drop in any mix of files, pick what
-you want them to become, and convert. Everything runs locally — no uploads, no
-accounts, no terminal.
+![Omnicast main window showing the queue, target picker and options](docs/preview.png)
 
 **Installers:** [the latest release](https://github.com/Exoric1/Omnicast/releases/latest) — one release carries both platforms:
 
@@ -25,6 +27,95 @@ Installed copies keep themselves current: the app checks for a new release when 
 opens and offers it in a popup. Windows downloads it and restarts into the new
 version by itself. On Mac the app downloads the new disk image, clears its download
 flag and opens it, so the new app can be dragged to Applications. See [Updates](#updates).
+
+---
+
+## Quick start
+
+### Use the app
+
+1. Download the installer for your platform from [the latest release](https://github.com/Exoric1/Omnicast/releases/latest).
+   Windows uses `Omnicast-Setup-<version>.exe`; Intel Macs use
+   `Omnicast-<version>-mac-x64.dmg`.
+2. Install it: run the Windows setup, or open the Mac disk image and drag
+   **Omnicast** into **Applications**. The first launch may need **More info → Run
+   anyway** on Windows or right-click **Open** on macOS because the builds are not
+   signed with a paid certificate.
+3. Drop files into the window, choose a target format and output folder, then press
+   **Convert**. See [Using it](#using-it) for the full tour.
+
+Installed copies update themselves from the release channel. Nothing else needs
+to be installed or configured.
+
+### Run from source
+
+Requirements: Node.js 22 or newer (Node 24 is what the checks run on) and npm.
+No account, key or paid service is needed.
+
+```bash
+git clone https://github.com/Exoric1/Omnicast.git
+cd Omnicast
+npm ci --include=optional
+npm start
+```
+
+`npm start` opens the app; `npm run dev` opens it with developer tools. The first
+launch downloads the Electron binary; after that everything except the update
+check works with no network connection.
+
+---
+
+## Privacy, local data and the error log
+
+**Files are processed locally.** Omnicast converts on this computer and does not
+upload file contents, names, previews or metadata anywhere. There are no accounts,
+no analytics, no tracking and no cookies in the desktop app. The only network
+request the app makes is the update check over HTTPS (and the update download you
+explicitly ask for). The update source address is compiled into the build and is
+never shown in the window or logs.
+
+**No personal data is collected by the project.** Terms: the app is provided as-is
+under the [MIT licence](#licence); bundled third-party engines keep their own terms.
+
+### Where data is stored
+
+| What | Where |
+| --- | --- |
+| Settings, presets, recent files | `settings.json` in the app data folder: `%APPDATA%\Omnicast` on Windows, `~/Library/Application Support/Omnicast` on macOS |
+| Error and timing log | `logs/omnicast.log` in the app data folder, rotated at 512 KB with three old generations kept |
+| Caches | Inspect results and temporary conversion files in the app's cache and temp folders |
+| Your files | Wherever you keep them; Omnicast writes converted files to the folder you choose |
+
+**Settings → Storage and privacy** shows the exact folders on this computer and has
+buttons to **Open app data folder**, **Open error log**, **Clear cache**, **Clear logs**
+and **Erase app data…**. Erasing asks for confirmation first and clears settings,
+presets, recent files, caches and logs; it never touches your source files or
+converted outputs. The CLI has the same writable state in the same app data folder.
+
+### Error log and error screen
+
+The app writes a small local rotating log (`omnicast.log`, 512 KB × 3 files) with
+startup timings, window-ready timing, conversion timings and failures. Lines are
+redacted before writing: URLs, absolute paths, e-mail addresses, tokens and the
+publisher name are replaced, and file contents are never logged. There is no
+external error service and no telemetry.
+
+When something fails, the window shows an error screen naming what failed, the
+local log path, and buttons to **Open error log**, **Show log folder** and **Close**.
+Failed conversion rows keep their plain-language reason and the batch summary links
+to the same local log (and to `omnicast-failures.txt` beside the results when a batch
+has failures). Queue-level states cover missing or moved files, unreadable files,
+empty folders, failed rows, a loading indicator while files are read, and live
+progress with Stop for long jobs. Nothing is sent anywhere automatically.
+
+### Accessibility
+
+The window is keyboard usable: every control can be reached with Tab, dialogs trap
+focus and return it when closed, Escape closes the top dialog, menus support arrow
+keys, icon buttons carry text labels for screen readers, progress exposes an ARIA
+value, and both themes keep a visible focus ring and readable contrast. The layout
+is checked at 880×620, 1180×780 and 1600×1000 windows and at 125%/150% display
+scaling.
 
 ---
 
@@ -53,14 +144,13 @@ waypoints.
 MSFS, FSX and Prepar3D users get their own family:
 
 * **`.pln` flight plans** are read by their XML, not their name. A plan becomes a
-  waypoint table (CSV, TSV, JSON), a document (MD, HTML, TXT, PDF) or a new `.pln`
+  waypoint table (CSV, TSV, JSON), a document (MD, HTML, TXT, PDF) or   a new `.pln`
   with the same route. The coordinates are converted between the sim's
   `N47° 26' 56.00"` form and decimal degrees.
 * **`.flt` and `.fxml` saved flights** are read as section files; a position in one
   becomes a one-waypoint flight plan.
 * **`.cfg` files**, `aircraft.cfg` included, are read as sections and written as
-  INI, JSON, XML, YAML, CSV or text. Livery titles and `atc_id` are understood by
-  the sim toolkit.
+  INI, JSON, XML, YAML, CSV or text. Livery titles and `atc_id` are understood.
 * **`.locPak` localisation packs** are JSON, and become CSV, JSON, YAML or text.
   **`.kneeboard`** indexes are read as JSON or as sections.
 * **`.dds` textures** are decoded by a reader built into the app (DXT1, DXT3,
@@ -251,6 +341,14 @@ src/
     plan.js           the capability graph + shortest-path route finder
     disc.js           finds the feature clip inside a Blu-ray/DVD folder
     convert.js        orchestrator: plan, run engines, resolve output paths
+    inspect.js        content scan: true type, metadata, safety line, preview
+    targets.js        shared reachable targets and compatibility checks
+    presets.js        built-in and saved presets
+    settings.js       settings defaults, validation and atomic save/load
+    log.js            local rotating redacted log and timing entries
+    cache.js          stat-keyed LRU inspect cache (never caches missing/changed files)
+    validate.js       IPC payload validation and path checks
+    feed-policy.js    HTTPS-only update feed policy (loopback HTTP for tests only)
     bins.js           locates bundled ffmpeg/ffprobe, asar-aware
     util.js           temp space, child processes, progress parsing
     engines/
@@ -270,7 +368,10 @@ src/
     doctor.js         diagnostics
     preload.js        the (deliberately small) bridge to the renderer
   renderer/
-    index.html, styles.css, app.js
+    index.html, styles.css, accessibility.css, app.js
+scripts/              checks, fixtures, icons, preview and release tooling
+test/                 node:test unit tests for formats, routing, conversion, validation and support modules
+.github/workflows/    ci.yml (tests + builds on push/PR) and release.yml (publishes a tag)
 ```
 
 The interface is plain DOM with no framework: the whole UI is one state object
@@ -368,13 +469,16 @@ and applied as soon as they change: default output folder, ask where to save bef
 a batch, what to do when a file already exists (add a number, overwrite, or ask),
 image quality, PDF compression (high, balanced or smallest), keep photo metadata
 (EXIF and GPS), text encoding and line endings, minimise to the tray, and whether
-to show the update prompt. **Reset to defaults** puts them all back. **Check for
-updates** and **Run diagnostics** stay; the old dependency status block is gone.
-When something is really missing, one warning still appears above the queue naming
-what is affected.
+to show the update prompt. **Storage and privacy** shows where local data lives and
+lets you open or clear it (see [Privacy, local data and the error log](#privacy-local-data-and-the-error-log)).
+**Reset to defaults** puts preferences back. **Check for updates** and **Run
+diagnostics** stay; the old dependency status block is gone. When something is
+really missing, one warning still appears above the queue naming what is affected.
 
-**About** carries the app name, version and platform, plus the update note. It no
-longer shows a Windows build number or an Electron version.
+**About** carries the app name, version and platform, the update note and a short
+privacy statement: files are converted on this computer, nothing is uploaded, and
+no accounts, analytics or personal data are collected. It no longer shows a
+Windows build number or an Electron version.
 
 ### File tab and conversion choices
 
@@ -446,7 +550,8 @@ the result back to see the shorter clip, the 64-pixel width and the missing titl
 
 Writing a file in the format it already has is now offered too, named
 `MP4 (re-encode)` and so on, which is what a trim or a resize of a single movie
-needs. It never writes over the source file.
+needs. It never writes over the source file. SVG is the exception: it is a vector
+source that is not re-encoded in place.
 
 ### The command line
 
@@ -494,7 +599,10 @@ build's own `resources/app-update.yml`. That file is the one place to change it,
 a build made from this repository updates itself with nothing to configure.
 
 The only override is `OMNICAST_UPDATE_FEED`, which exists for the release tests to
-point a build at a local server. It is never set on a user's machine.
+point a build at a local server. It is never set on a user's machine. Every feed
+must be HTTPS; the updater refuses plain HTTP except the loopback test server
+(`127.0.0.1` or `localhost`), and redirects are checked by the same HTTPS policy.
+Release builds and the default code path only ever use the HTTPS feed.
 
 Once the download finishes — and its checksum matches the one the release published
 — **it installs by itself** on Windows. There is no restart question: Omnicast closes,
@@ -598,9 +706,9 @@ electron-updater reads for the x64 disk image, refuses to publish while a file i
 missing, and deletes the previous releases' installers. On a Mac,
 `npm run check:mac-artifacts` opens the disk image and checks the app inside it: the
 executable, the bundle version and identity, the unpacked darwin-x64 sharp
-binaries, the ad-hoc code signature, that the old `Install Omnicast.command` and
-`READ ME.txt` are no longer shipped, and each file against the sha512 its manifest
-claims.
+binaries, the ad-hoc code signature, that the old `Install Omnicast.command`,
+`README.txt` and `READ ME.txt` helpers are not shipped, and each file against the
+sha512 its manifest claims.
 
 An installer that only exists in `dist/` is invisible to every installed copy, so
 publishing means a release. `dist/` is scratch space and is git-ignored.
@@ -612,9 +720,11 @@ the test suite exercises it:
 OMNICAST_UPDATE_FEED=http://127.0.0.1:8973/ npm start
 ```
 
-That escape hatch wins over both the saved setting and the build's own address,
-which is what makes a staging feed reachable without touching anything else.
-The ordinary way to move a feed is the in-app setting, not this.
+That test-only escape hatch wins over the build's own address; an HTTP override is
+accepted only for loopback, so a real staging feed must be an HTTPS URL. There is
+no in-app setting, field or button to change the feed: the ordinary way to move it
+is `build.publish` in `package.json` (and the `app-update.yml` electron-builder
+writes into the build).
 
 ### Verifying it
 
@@ -622,15 +732,17 @@ The ordinary way to move a feed is the in-app setting, not this.
 npx electron scripts/update-check.js
 ```
 
-This serves a fake release from a local HTTP server, boots the real app with a
-profile of its own, and drives the whole feature through the app's own controls:
-the address built into the code is checked first, it is then typed into the app's
-own field and saved, the local release is found from that setting, the notes
-render, the download is fetched and checksum-verified on disk, the button becomes
-*Restart and install*, a running conversion blocks the restart, and the hand-off to
-the installer carries `isSilent=true, isForceRunAfter=true` — the arguments that
-make it install quietly and come back up on the new version. The stub installer
-means the real app is never replaced.
+This serves a fake release from a local HTTP loopback server, boots the real app
+with a profile of its own, and drives the whole feature through the app's own
+controls: it checks that the updater works with the source built into the build,
+that there is no field, button or bridge to change the source, and that no window
+text names the source, repository or account. The test-only `OMNICAST_UPDATE_FEED`
+variable points the harness at the local release, the notes render, the download is
+fetched and checksum-verified on disk, the button becomes *Restart and install*, a
+running conversion blocks the restart, and the hand-off to the installer carries
+`isSilent=true, isForceRunAfter=true` — the arguments that make it install quietly
+and come back up on the new version. The stub installer means the real app is never
+replaced.
 
 ```bash
 npm run check:packaged
@@ -640,23 +752,67 @@ The suite above runs from source, which cannot answer whether the *shipped*
 binary behaves the same way. This one first checks that the package really
 contains the source as edited — an installer built before the fix passes every
 other check in this file — and then launches the packaged app twice, each time in
-a profile of its own: once with no source saved, where the test server must see no
-traffic at all (the app's own address is a release folder on the web, not this
-server), and once with the source set the way the app sets it, where the server
-must see the manifest request. That request can only come from the saved setting, and nothing is
-downloaded until the user asks.
+a profile of its own: once with only the source compiled into the build, where the
+test server must see no traffic at all (the app's own address is a release folder
+on the web, not this server), and once pointed at the local test server with the
+test-only `OMNICAST_UPDATE_FEED` override, where the server must see the manifest
+request. Nothing is downloaded until the user asks.
 
 ```bash
 npm run check:update-read
 ```
 
 This is the only check that uses the real address. It runs the *shipped* app's
-`--check-update` with nothing saved, so the app reads
+`--check-update` using only the feed compiled into the build, so the app reads
 `https://github.com/Exoric1/Omnicast/releases/latest/download/latest.yml` and
 reports `current` when the published release is the version it is running. It then
-points the app at a local feed that offers a higher version, and checks that the
-version is offered and that nothing is downloaded. Run it after a release: it fails
-until that release's manifest is live.
+uses the test-only `OMNICAST_UPDATE_FEED` loopback override to point the app at a
+local feed that offers a higher version, and checks that the version is offered and
+that nothing is downloaded. Run it after a release: it fails until that release's
+manifest is live.
+
+### Rolling back a bad release
+
+Tags and release assets are immutable once users have them: never move a tag or
+overwrite the files of a release people already installed. Installed copies compare
+versions and only update upward, so rolling back means publishing a **new higher
+patch version built from good code**, with matching installers and update manifests.
+
+1. Pick the last good tag (for example `v1.4.0`) and note the release commit to undo
+   (`git log --oneline --decorate`). If the bad release is still a draft or was never
+   published, delete the draft instead — no installed copy has seen it.
+2. Starting from the good code, create a rollback version higher than the bad one
+   (for example `1.4.2` after a bad `1.4.1`):
+
+   ```bash
+   git checkout -b rollback/v1.4.2 v1.4.0
+   npm version 1.4.2 --no-git-tag-version   # must be higher than the bad version
+   git commit -am "Prepare rollback release 1.4.2"
+   npm run release -- --current             # builds, tags, publishes on GitHub
+   ```
+
+   On `main`, also revert the bad change (`git revert <bad-release-commit>`) so the
+   next normal release includes the fix. `npm run release -- --current` rebuilds the
+   Windows installer and `latest.yml`, pushes the new tag, creates the draft release
+   and lets `.github/workflows/release.yml` build the Mac dmg and `latest-mac.yml`.
+   The publish job only makes the release public when both platforms' installers and
+   manifests are attached, then it checks that `/releases/latest/download/` serves the
+   new version. Existing installs of the bad version are offered this higher version
+   and move off it; older installs see the same new version.
+3. If the bad release is public and you need the channel pointed at older code
+   immediately, mark the bad GitHub Release as a **prerelease** (or draft) so
+   `/releases/latest` falls back, then publish the rollback release from step 2. Do
+   not rely on the older release still having its installers: publishing removes old
+   releases' installers to save space, so the rollback release must carry freshly
+   built `Omnicast-Setup-<version>.exe`, `latest.yml`, `Omnicast-<version>-mac-x64.dmg`
+   and `latest-mac.yml` for the higher rollback version.
+4. Check the result: `npm run check:update-read` reads the live latest manifests and
+   must report the rollback version as current/served; `npm run check:mac-artifacts`
+   on a Mac confirms the dmg matches its `latest-mac.yml` sha512 and size.
+
+If only one platform is wrong, the same flow applies: fix the code, bump the patch
+version, and publish a complete release for both platforms. A release stays a draft
+(and serves nothing) until both are present.
 
 ---
 
@@ -667,6 +823,13 @@ npm install
 npm start          # run the app
 npm run dev        # run with devtools
 
+npm test               # unit tests (node:test): formats, routing, conversion,
+                       # settings, presets, validation, caching, feed policy, log
+npm run check:app-smoke # boots main+window, opens a file list, converts, checks log timings
+npm run check:regression # opening/saving, Inspect+safety, settings, updater, data controls
+npm run check:window   # 880/1180/1600 widths, loading/empty states, slow-job progress
+npm run icon           # regenerate build/icon.png (512) and build/icon.ico (7 sizes)
+npm run check:icon     # icon sizes, tray icon and README preview image
 npm run smoke          # 235 cases across every engine, plus the batch and CLI features
 npm run matrix         # every target the planner offers, from every fixture
 npm run matrix -- --source=clip.mp4 --target=mkv,webm --concurrency=4
@@ -679,16 +842,78 @@ npm run check:tools    # PDFs, pictures, bundles, documents-to-text, cancel
 npm run check:1.4      # conversion targets, inspect scan, settings persistence
 npm run check:update   # the in-app updater, against a local feed
 npm run check:scale    # the window at 100%, 125% and 150% display scaling
-npm run check          # smoke, electron, ui, features and update
+npm run check          # smoke, electron, tools, ui, features and update
+npm run check:packaged # packaged source matches + packaged update check
 npm run check:update-read # the shipped app against the published release
 
 npm run preview:ui     # design harness: real UI in a browser, stubbed file IO
-npm run dist           # build dist/Omnicast-Setup-<version>.exe (Windows)
-npm run dist:mac       # build the macOS x64 dmg (macOS only)
+npm run dist           # build dist/Omnicast-Setup-<version>.exe and latest.yml (Windows)
+npm run dist:mac       # build the macOS x64 dmg and latest-mac.yml (macOS only)
 npm run dist:mac:x64   # the same, for an Intel Mac
 npm run check:mac-artifacts  # is the app inside the disk image real, with sharp unpacked? (macOS only)
 npm run release        # bump, check, build, publish the release and the tag
 ```
+
+The new app checks (`check:app-smoke`, `check:regression`, `check:window`) each use a
+private profile folder under `.smoke/`, so they do not read or change your real
+Omnicast settings. The older `check:features` keeps using Electron's test profile
+(`%APPDATA%\Electron` on Windows), as before.
+
+### CI, builds and artifacts
+
+`.github/workflows/ci.yml` runs on every push and pull request (and by hand):
+
+- **Windows:** `npm ci --include=optional`, `npm run icon`, `npm test`,
+  `check:1.4`, `check:tools`, `check:icon`, then `npm run dist`. It verifies that
+  `dist/Omnicast-Setup-<version>.exe` and `dist/latest.yml` exist, agree on the
+  version, and that the manifest sha512 matches the installer. It uploads them as
+  workflow artifacts; it publishes nothing.
+- **macOS (Intel x64 runner):** `npm ci --include=optional`, `npm test`, `check:1.4`,
+  `check:tools`, `npm run dist:mac`, then `check:icon` and
+  `check:mac-artifacts -- --arch=x64` (mounts the dmg, checks the app, sharp
+  binaries, ad-hoc signature, absence of `README.txt`/`Install Omnicast.command`,
+  and the manifest hashes). It uploads the dmg and `latest-mac-x64.yml` as artifacts.
+
+`.github/workflows/release.yml` is unchanged in purpose: pushing a `v<version>` tag
+(or running it by hand with a tag) builds both platforms and calls
+`scripts/release-assets.js` to attach the Windows installer, Mac dmg, `latest.yml`
+and `latest-mac.yml` to the GitHub Release. It publishes the release only when
+every required file for both platforms is present. Secrets stay in GitHub's own
+`GITHUB_TOKEN` for the release job; CI needs no repository secrets.
+
+**Build requirements:** Node 22+ and npm; Windows for the `.exe`, macOS for the
+`.dmg` (electron-builder cannot cross-build Mac without macOS). The Windows build
+runs `npm run icon` first and packs only `src/**/*` plus `package.json`; only the
+`en-US` Electron locale is bundled. The Mac build runs `prepare:mac:sharp` so the
+dmg contains darwin-x64 sharp binaries. Build output goes to `dist/` (git-ignored).
+`docs/preview.png` is a compressed screenshot of the real window (1164×741, 34 KB)
+and is regenerated from `.smoke/shots/ui.png` after `npm run check:ui`.
+
+### What the tests cover
+
+- **Unit (`npm test`):** format registry and platform availability, magic-byte
+  detection (including a lying extension), conversion routing and chain rules,
+  same-format re-encoding, reachable targets, plain and conflict-checked output
+  paths, a real PNG → JPEG conversion, missing/unreadable inputs, batch refusal
+  and retry rules, settings sanitise/save/load, presets, IPC validation, feed
+  HTTPS policy, log redaction/rotation and stat-keyed inspection cache hits/misses.
+- **App smoke (`check:app-smoke`):** boots the real main process and window with a
+  private profile, opens a file list, observes the loading state, converts a file
+  and confirms startup/conversion timing entries in the redacted local log.
+- **Regression (`check:regression`):** locks file opening (including moved-file
+  wording), saving a conversion, format info, Inspect and safety scanning, settings
+  persistence and reset, update state and hidden source, local data clearing.
+- **Window/progress (`check:window`):** three window sizes with no overflow or
+  clipped rows, loading and empty-folder notices, and a slow AV1 conversion while
+  counting animation frames and progress movements before cancelling cleanly.
+- **Existing suites:** `npm run smoke` (235 conversions and CLI cases), matrix,
+  layout, tools, UI, features, 1.4, update and scale checks.
+
+**Dependency audit:** `npm audit fix --no-fund` was applied during the cleanup;
+remaining transitive advisories need semver-major/breaking `--force` downgrades and
+are left alone rather than forcing broken trees. No production secret or token is
+stored in the repository or renderer bundle; update credentials live only in the
+local OS credential store/GitHub Actions token.
 
 The smoke suite checks the conversions we thought of; `npm run matrix` checks the
 ones we did not. It asks the planner what each fixture can become and then

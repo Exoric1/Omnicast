@@ -9,7 +9,13 @@
  */
 
 const fs = require('fs');
-const { inspectFile, previewFile } = require('../core/inspect');
+const { inspectFile: rawInspectFile, previewFile } = require('../core/inspect');
+const { createInspectCache } = require('../core/cache');
+
+// Repeated Inspect scans of the same unchanged file reuse the last result. A
+// changed or missing file never hits this cache (see core/cache.js).
+const inspectCache = createInspectCache(rawInspectFile, { max: 100 });
+const inspectFile = (filePath) => inspectCache.inspectFile(filePath);
 
 const RECENT_LIMIT = 8;
 
@@ -35,4 +41,4 @@ function existsNow(p) {
   }
 }
 
-module.exports = { inspectFile, previewFile, mergeRecent, existsNow };
+module.exports = { inspectFile, inspectCache, previewFile, mergeRecent, existsNow };

@@ -7,6 +7,7 @@ const F = require('./formats');
 const { detect, describe } = require('./detect');
 const { planRoute, reachableTargets, transformEngine } = require('./plan');
 const engines = require('./engines');
+const log = require('./log');
 const { tempFile, ensureDir, safeName } = require('./util');
 
 /**
@@ -22,12 +23,13 @@ function inspect(filePath, platform = process.platform) {
   const info = describe(filePath);
   let size = 0;
   let mtime = 0;
+  let statError = null;
   try {
     const st = fs.statSync(filePath);
     size = st.size;
     mtime = st.mtimeMs;
-  } catch {
-    /* unreadable */
+  } catch (err) {
+    statError = err;
   }
 
   const targets = [];
@@ -83,7 +85,15 @@ function inspect(filePath, platform = process.platform) {
           ? unsupportedReason(info.format, info.ext)
           : null
       : null,
-    error: info.format ? null : unrecognisedMessage(info),
+    missing: Boolean(statError && ['ENOENT', 'ENOTDIR'].includes(statError.code)),
+    unreadable: Boolean(statError && !['ENOENT', 'ENOTDIR'].includes(statError.code)),
+    error: info.format
+      ? null
+      : statError
+        ? ['ENOENT', 'ENOTDIR'].includes(statError.code)
+          ? 'This file is no longer there. It may have been moved or renamed.'
+          : 'This file cannot be read. It may be open in another program, or you may not have permission to read it.'
+        : unrecognisedMessage(info),
   };
 }
 
@@ -233,6 +243,26 @@ async function convertJob(job, ctx = {}) {
   if (!inputPath) throw new Error('No input file given.');
   if (!F.isFormat(targetFormat)) throw new Error(`Unknown target format: ${targetFormat}`);
 
+  try {
+    const st = await fsp.stat(inputPath);
+    if (!st.isFile()) {
+      const err = new Error('That input is not a file. Add the file inside the folder instead.');
+      err.code = 'UNREADABLE';
+      throw err;
+    }
+    await fsp.access(inputPath, fs.constants.R_OK);
+  } catch (err) {
+    if (err.code === 'UNREADABLE') throw err;
+    const missing = ['ENOENT', 'ENOTDIR'].includes(err.code);
+    const problem = new Error(
+      missing
+        ? 'The file is no longer there. It may have been moved, renamed or deleted. Remove it from the queue or put it back.'
+        : 'The file cannot be read. It may be open in another program, or you may not have permission to read it.'
+    );
+    problem.code = missing ? 'MISSING' : 'UNREADABLE';
+    throw problem;
+  }
+
   const platform = job.platform || ctx.platform || process.platform;
   const inputFormat = job.inputFormat || detect(inputPath).format;
   if (!inputFormat) {
@@ -308,7 +338,16 @@ async function convertJob(job, ctx = {}) {
     }
 
     if (!isLast) current = result.outputPath || target;
-    else return finish(result, outputPath, route, started, inputFormat, targetFormat);
+    else {
+      const res = finish(result, outputPath, route, started, inputFormat, targetFormat);
+      log.timing('conversion', res.elapsedMs, {
+        from: inputFormat,
+        to: targetFormat,
+        steps: route.steps.length,
+        ok: true,
+      });
+      return res;
+    }
   }
 
   throw new Error('Conversion produced no output.');

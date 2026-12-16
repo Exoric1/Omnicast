@@ -12,6 +12,15 @@
   "author": "Omnicast",
   "license": "MIT",
   "private": true,
+  "keywords": [
+    "file-converter",
+    "offline",
+    "desktop",
+    "electron",
+    "image-converter",
+    "pdf",
+    "media-converter"
+  ],
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
@@ -34,6 +43,11 @@
     "check:mac-artifacts": "node scripts/verify-mac-build.js",
     "release:assets": "node scripts/release-assets.js",
     "check:features": "electron scripts/feature-check.js",
+    "test": "node --test test/formats.test.js test/convert.test.js test/support.test.js test/settings-presets.test.js",
+    "check:app-smoke": "electron scripts/app-smoke.js",
+    "check:regression": "electron scripts/regression-check.js",
+    "check:window": "electron scripts/window-check.js",
+    "check:icon": "node scripts/icon-check.js",
     "release": "node scripts/release.js",
     "check:update-read": "node scripts/update-read-check.js",
     "check:1.4": "node scripts/v14-check.js"
@@ -46,6 +60,9 @@
       "buildResources": "build"
     },
     "afterPack": "./scripts/after-pack.js",
+    "electronLanguages": [
+      "en-US"
+    ],
     "files": [
       "src/**/*",
       "package.json",
