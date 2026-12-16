@@ -1,0 +1,118 @@
+name: CI
+
+# Tests and builds on every push and pull request. Publishing stays in
+# release.yml, which only runs for version tags or a manual release run.
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-windows:
+    name: Tests and Windows build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies (optional packages included)
+        run: npm ci --include=optional
+
+      - name: Generate icons
+        run: npm run icon
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Conversion and format checks
+        run: |
+          npm run check:1.4
+          npm run check:tools
+          npm run check:icon
+
+      - name: Build the Windows installer
+        run: npm run dist
+
+      - name: Check the Windows installer and update manifest
+        shell: bash
+        run: |
+          node - <<'NODE'
+          const fs = require('fs');
+          const crypto = require('crypto');
+          const version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
+          const exe = `dist/Omnicast-Setup-${version}.exe`;
+          const manifest = 'dist/latest.yml';
+          if (!fs.existsSync(exe)) throw new Error(`${exe} was not built`);
+          if (!fs.existsSync(manifest)) throw new Error(`${manifest} was not built`);
+          const text = fs.readFileSync(manifest, 'utf8');
+          const said = ((text.match(/^version:\s*(.+)$/m) || [])[1] || '').trim();
+          if (said !== version) throw new Error(`latest.yml says ${said}, but package.json says ${version}`);
+          const sha = crypto.createHash('sha512').update(fs.readFileSync(exe)).digest('base64');
+          if (!text.includes(sha)) throw new Error('latest.yml names a sha512 that does not match the installer beside it');
+          console.log(`${exe.split('/').pop()} and latest.yml match version ${version}`);
+          NODE
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-windows-x64
+          if-no-files-found: error
+          path: |
+            dist/Omnicast-Setup-*.exe
+            dist/latest.yml
+
+  test-mac:
+    name: Tests and macOS build
+    runs-on: macos-15-intel
+    env:
+      ARCH: x64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies (optional packages included)
+        run: npm ci --include=optional
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Conversion and format checks
+        run: |
+          npm run check:1.4
+          npm run check:tools
+
+      - name: Build the Mac app
+        run: npm run dist:mac
+
+      - name: Check icons and Mac artifacts
+        run: |
+          npm run check:icon
+          npm run check:mac-artifacts -- --arch=${ARCH}
+
+      - name: Keep the update manifest under its architecture name
+        run: mv dist/latest-mac.yml dist/latest-mac-${ARCH}.yml
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-mac-x64
+          if-no-files-found: error
+          path: |
+            dist/Omnicast-*-mac-x64.dmg
+            dist/latest-mac-x64.yml

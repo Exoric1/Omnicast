@@ -6,6 +6,8 @@ const fs = require('fs');
 const path = require('path');
 const { Readable } = require('stream');
 const { execFile } = require('child_process');
+const { isAllowedFeedUrl, feedPolicyReason } = require('../core/feed-policy');
+const fileLog = require('../core/log');
 
 /**
  * In-app updates.
@@ -104,9 +106,11 @@ const state = {
 // ---------------------------------------------------------------------------
 
 function log(level, message) {
-  const line = `${new Date().toISOString().slice(11, 19)} ${level} ${redact(message)}`;
+  const clean = redact(message);
+  const line = `${new Date().toISOString().slice(11, 19)} ${level} ${clean}`;
   logLines.push(line);
   if (logLines.length > LOG_LIMIT) logLines.shift();
+  fileLog.info('update', { level, message: clean });
 }
 
 /**
@@ -232,11 +236,28 @@ function isReservedAddress(url) {
  */
 async function resolveFeed() {
   const override = feedOverride();
-  if (override) return { url: override, source: 'environment', configured: true };
+  if (override) {
+    // The test override may point at a loopback HTTP server. It is never set in
+    // a shipped app, and any other non-HTTPS address is refused.
+    if (isAllowedFeedUrl(override, { allowLoopbackHttp: true })) {
+      return { url: override, source: 'environment', configured: true };
+    }
+    fileLog.warn('update_source_refused', { reason: feedPolicyReason(override, { allowLoopbackHttp: true }) });
+  }
 
   const built = await readBuildFeed();
-  if (built && !isReservedAddress(built)) return { url: built, source: 'build', configured: true };
+  if (built && !isReservedAddress(built) && isAllowedFeedUrl(built)) {
+    return { url: built, source: 'build', configured: true };
+  }
+  if (built && !isReservedAddress(built)) {
+    // A plain-HTTP or malformed build feed is refused instead of used.
+    fileLog.warn('update_source_refused', { reason: feedPolicyReason(built) });
+  }
 
+  if (!isAllowedFeedUrl(DEFAULT_FEED)) {
+    fileLog.error('update_source_invalid', { reason: feedPolicyReason(DEFAULT_FEED) });
+    return { url: '', source: 'none', configured: false };
+  }
   return { url: DEFAULT_FEED, source: 'default', configured: true };
 }
 
@@ -522,9 +543,21 @@ function macDmgUrl(version) {
  */
 async function downloadMacDmg(version) {
   const url = macDmgUrl(version);
+  const allowLoopbackHttp = activeFeed.source === 'environment';
+  if (!isAllowedFeedUrl(url, { allowLoopbackHttp })) {
+    throw new Error(feedPolicyReason(url, { allowLoopbackHttp }) || 'The update source is not allowed.');
+  }
   const target = path.join(app.getPath('downloads'), `Omnicast-${version}-mac-${MAC_ARCH}.dmg`);
 
   const res = await fetch(url, { redirect: 'follow' });
+  if (!isAllowedFeedUrl(res.url || url, { allowLoopbackHttp })) {
+    try {
+      await res.body?.cancel?.();
+    } catch {
+      /* already closed */
+    }
+    throw new Error('The update download was redirected to an address that is not allowed.');
+  }
   if (!res.ok) throw new Error(`The release server answered HTTP ${res.status} for ${path.basename(target)}.`);
   if (!res.body) throw new Error('The release server sent no file.');
 

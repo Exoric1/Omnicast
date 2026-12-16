@@ -1,0 +1,150 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const fsp = require('fs/promises');
+const os = require('os');
+const path = require('path');
+
+const F = require('../src/core/formats');
+const { detect, describe, sniffBytes } = require('../src/core/detect');
+const { planRoute, reachableTargets, transformEngine, impossibleReason } = require('../src/core/plan');
+const { canConvertTo, commonTargets, targetProblem } = require('../src/core/targets');
+
+async function tmpDir() {
+  return fsp.mkdtemp(path.join(os.tmpdir(), 'omnicast-unit-'));
+}
+
+test('format registry exposes canonical keys and aliases', () => {
+  assert.equal(F.isFormat('png'), true);
+  assert.equal(F.isFormat('not-a-format'), false);
+  assert.equal(F.canon('.JPEG'), 'jpg');
+  assert.equal(F.canon('yml'), 'yaml');
+  assert.equal(F.canon('unknown'), null);
+  assert.equal(F.meta('mp4').cat, 'video');
+  assert.equal(F.categoryOf('csv'), 'data');
+  assert.ok(F.allTargets('win32').some((f) => f.ext === 'ico'));
+  assert.ok(F.allTargets('win32').some((f) => f.ext === 'pln'));
+});
+
+test('platform lists hide unavailable formats without changing the registry', () => {
+  assert.equal(F.isAvailable('ico', 'win32'), true);
+  assert.equal(F.isAvailable('ico', 'darwin'), false);
+  assert.equal(F.isAvailable('icns', 'darwin'), true);
+  assert.equal(F.isAvailable('icns', 'win32'), false);
+  assert.match(F.unavailableReason('ico', 'darwin'), /Windows-only/i);
+  assert.equal(F.isFormat('ico'), true);
+  assert.ok(F.catalog('win32').image.includes('ico'));
+  assert.ok(!F.catalog('darwin').image.includes('ico'));
+});
+
+test('magic-byte sniffing identifies real signatures', () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+  assert.equal(sniffBytes(png), 'png');
+  assert.equal(sniffBytes(Buffer.from('%PDF-1.7\n')), 'pdf');
+  assert.equal(sniffBytes(Buffer.from('GIF89a')), 'gif');
+  assert.equal(sniffBytes(Buffer.from('fLaC\0\0\0')), 'flac');
+  assert.equal(sniffBytes(Buffer.from('not a real signature')), null);
+});
+
+test('detect trusts content over a lying extension', async () => {
+  const dir = await tmpDir();
+  try {
+    const lied = path.join(dir, 'not-really.pdf');
+    await fsp.writeFile(lied, 'Hello plain text\nSecond line\n');
+    const info = detect(lied);
+    assert.equal(info.format, 'txt');
+    assert.equal(info.source, 'magic');
+
+    const html = path.join(dir, 'page.html');
+    await fsp.writeFile(html, '<!doctype html><html><body>Hello</body></html>');
+    assert.equal(detect(html).format, 'html');
+
+    const srt = path.join(dir, 'captions.srt');
+    await fsp.writeFile(srt, '1\n00:00:01,000 --> 00:00:02,000\nHello\n');
+    assert.equal(detect(srt).format, 'srt');
+
+    const json = path.join(dir, 'data.json');
+    await fsp.writeFile(json, '{"hello":"world"}');
+    assert.equal(detect(json).format, 'json');
+    assert.equal(describe(json).label, 'JSON');
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('map packs are authoritative by extension', async () => {
+  const dir = await tmpDir();
+  try {
+    const pack = path.join(dir, 'map.mappack');
+    await fsp.writeFile(pack, Buffer.from('opaque-pack-bytes'));
+    assert.equal(detect(pack).format, 'mappack');
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('planner finds direct and chained routes', () => {
+  const mp3 = planRoute('wav', 'mp3', { platform: 'win32' });
+  assert.equal(mp3.ok, true);
+  assert.deepEqual(mp3.steps.map((s) => s.engine), ['ffmpeg']);
+
+  const chain = planRoute('csv', 'jpg', { platform: 'win32' });
+  assert.equal(chain.ok, true);
+  assert.ok(chain.steps.length >= 2);
+  assert.ok(chain.steps.some((s) => s.engine === 'html2pdf'));
+  assert.ok(chain.steps.some((s) => s.engine === 'pdfimage'));
+
+  const doc = planRoute('docx', 'pdf', { platform: 'win32' });
+  assert.equal(doc.ok, true);
+  assert.ok(doc.steps.some((s) => s.engine === 'docxread'));
+  assert.ok(doc.steps.some((s) => s.engine === 'html2pdf'));
+});
+
+test('planner refuses impossible pairs and unavailable platform formats', () => {
+  const imageToAudio = planRoute('png', 'mp3', { platform: 'win32' });
+  assert.equal(imageToAudio.ok, false);
+  assert.match(imageToAudio.reason, /no audio/i);
+  assert.match(impossibleReason('png', 'txt'), /no text layer/i);
+
+  const icoOnMac = planRoute('png', 'ico', { platform: 'darwin' });
+  assert.equal(icoOnMac.ok, false);
+  assert.match(icoOnMac.reason, /Windows-only/i);
+
+  const same = planRoute('png', 'png', { platform: 'win32' });
+  assert.equal(same.ok, false);
+  const reencode = planRoute('png', 'png', { platform: 'win32', transform: true });
+  assert.equal(reencode.ok, true);
+  assert.equal(reencode.steps[0].engine, 'sharp');
+  assert.equal(transformEngine('svg', 'win32'), null);
+  assert.equal(transformEngine('dsf', 'win32'), null);
+  assert.equal(transformEngine('png', 'win32'), 'sharp');
+  assert.equal(transformEngine('mp4', 'win32'), 'ffmpeg');
+});
+
+test('reachable targets include chained formats and exclude nonsense', () => {
+  const reach = reachableTargets('csv', 'win32');
+  assert.ok(reach.has('json'));
+  assert.ok(reach.has('pdf'));
+  assert.ok(reach.has('jpg'));
+  assert.ok(reach.has('mappack'));
+  assert.ok(!reach.has('mp3'));
+  const imageReach = reachableTargets('png', 'win32');
+  assert.ok(imageReach.has('jpg'));
+  assert.ok(!imageReach.has('mp3'));
+  assert.ok(!imageReach.has('txt'));
+});
+
+test('target helpers keep only shared reachable formats', () => {
+  const a = { name: 'a.png', targets: [{ ext: 'jpg' }, { ext: 'pdf' }, { ext: 'webp' }] };
+  const b = { name: 'b.txt', targets: [{ ext: 'pdf' }, { ext: 'md' }] };
+  assert.equal(canConvertTo(a, 'jpg'), true);
+  assert.equal(canConvertTo(a, 'md'), false);
+  assert.equal(canConvertTo(null, 'jpg'), false);
+  assert.deepEqual(commonTargets([a, b]).map((t) => t.ext), ['pdf']);
+  assert.match(targetProblem([a, b], 'jpg'), /b\.txt/);
+  assert.equal(targetProblem([a, b], 'pdf'), '');
+  assert.match(targetProblem([], ''), /no files/i);
+  assert.match(targetProblem([a], ''), /choose a format/i);
+});

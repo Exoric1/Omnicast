@@ -568,7 +568,7 @@ async function main() {
   // --- settings, about and the recent bar ---------------------------------
   const settingsView = await js(`(() => {
     openSettings();
-    const ids = ['set-default-outdir', 'set-ask-save', 'set-conflict', 'set-image-quality', 'set-pdf-compression', 'set-keep-exif', 'set-minimize-tray', 'set-show-update', 'btn-settings-reset', 'btn-settings-diagnostics'];
+    const ids = ['set-default-outdir', 'set-ask-save', 'set-conflict', 'set-image-quality', 'set-pdf-compression', 'set-keep-exif', 'set-minimize-tray', 'set-show-update', 'set-encoding', 'set-eol', 'btn-settings-reset', 'btn-settings-diagnostics'];
     const present = ids.filter((id) => document.getElementById(id));
     return {
       open: !document.getElementById('settings-modal').classList.contains('hidden'),
@@ -578,7 +578,7 @@ async function main() {
   })()`);
   check(
     'Settings offers the real preferences, keeps Run diagnostics and has no status block',
-    settingsView.open && settingsView.present.length === 11 && settingsView.statusBlock === false,
+    settingsView.open && settingsView.present.length === 12 && settingsView.statusBlock === false,
     `${settingsView.present.length} controls`
   );
   const persisted = await js(`(async () => {

@@ -1,9 +1,11 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, nativeImage, session } = require('electron');
 const path = require('path');
 const fsp = require('fs/promises');
+const fs = require('fs');
 const os = require('os');
+const { pathToFileURL, fileURLToPath } = require('url');
 
 const { inspect } = require('../core/convert');
 const { resolveDiscPath } = require('../core/disc');
@@ -21,6 +23,20 @@ const { renderHtmlToPdf } = require('./printer');
 const { runDoctor, formatReport } = require('./doctor');
 const cli = require('./cli');
 const updater = require('./update');
+const log = require('../core/log');
+const {
+  isPlainObject,
+  cleanString,
+  cleanPath,
+  cleanPathList,
+  validateJobsPayload,
+  validateToolPayload,
+  validateScanFolderPayload,
+} = require('../core/validate');
+
+const PROCESS_STARTED = Date.now();
+let readyAt = 0;
+const RENDERER_PATH = path.join(__dirname, '..', 'renderer', 'index.html');
 
 /** @type {BrowserWindow|null} */
 let mainWindow = null;
@@ -38,6 +54,113 @@ let quitting = false;
 
 // Windows uses this to group taskbar entries and show notifications properly.
 app.setAppUserModelId('com.omnicast.app');
+
+// ---------------------------------------------------------------------------
+// local logging and error reporting
+// ---------------------------------------------------------------------------
+
+/** Keep the rotating log inside this app's own user-data folder. */
+function initLogger() {
+  try {
+    log.configure({ dir: path.join(app.getPath('userData'), 'logs') });
+  } catch {
+    /* logging unavailable: the app still runs */
+  }
+  log.timing('startup_begin', 0, { platform: process.platform, version: app.getVersion() });
+}
+
+function dataInfo() {
+  const userDataDir = app.getPath('userData');
+  return {
+    userDataDir,
+    logsDir: log.getDir() || path.join(userDataDir, 'logs'),
+    logFile: log.getFile() || path.join(userDataDir, 'logs', log.FILE_NAME),
+    settingsFile: settingsStore.settingsPath(userDataDir),
+    cache: 'File inspections are cached in memory only; no inspection cache is written to disk.',
+    inspectCache: tools.inspectCache.stats(),
+  };
+}
+
+/** True only for a file:// URL that points at this app's own renderer. */
+function isAppFileUrl(raw) {
+  try {
+    const u = new URL(String(raw || ''));
+    if (u.protocol !== 'file:') return false;
+    return path.resolve(fileURLToPath(u)) === path.resolve(RENDERER_PATH);
+  } catch {
+    return false;
+  }
+}
+
+/** The app opens external links in the system browser only over HTTPS. */
+function isSafeExternalUrl(raw) {
+  try {
+    const u = new URL(String(raw || ''));
+    return u.protocol === 'https:' && Boolean(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** IPC messages are accepted only from this app's own top-level renderer. */
+function isTrustedSender(event) {
+  try {
+    const frame = event.senderFrame;
+    if (!frame || frame !== event.sender.mainFrame) return false;
+    return isAppFileUrl(frame.url);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Wrap an IPC handler with the sender guard and a safe failure value. Every
+ * handler in the app goes through this one door.
+ */
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    if (!isTrustedSender(event)) {
+      log.warn('ipc_blocked', { channel });
+      return { ok: false, error: 'Request blocked: it did not come from the Omnicast window.' };
+    }
+    try {
+      return await fn(event, ...args);
+    } catch (err) {
+      log.warn('ipc_error', { channel, error: (err && err.message) || String(err) });
+      return { ok: false, error: (err && err.message) || 'The request could not be completed.' };
+    }
+  });
+}
+
+/** Keep the log openable even before the first error line is written. */
+function ensureLogFile() {
+  const file = log.getFile();
+  if (!file) return null;
+  try {
+    if (!fs.existsSync(file)) log.info('log_started', {});
+  } catch {
+    /* ignore */
+  }
+  return file;
+}
+
+function notifyFatal(title, message) {
+  log.error('fatal_error', { title, message });
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
+    try {
+      mainWindow.webContents.send('app:fatal', { title, message });
+    } catch {
+      /* the window is going away */
+    }
+  }
+}
+
+process.on('uncaughtException', (err) => {
+  notifyFatal('The main process hit an error', (err && err.message) || String(err));
+});
+process.on('unhandledRejection', (reason) => {
+  notifyFatal('A background action failed', (reason && reason.message) || String(reason));
+});
 
 // ---------------------------------------------------------------------------
 // window
@@ -91,14 +214,26 @@ function createWindow() {
     }
   });
 
-  mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  mainWindow.loadFile(RENDERER_PATH);
   mainWindow.once('ready-to-show', () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
+    log.timing('startup_window_ready', Date.now() - PROCESS_STARTED, {
+      sinceReady: readyAt ? Date.now() - readyAt : 0,
+    });
   });
 
+  // Opening a link is allowed only over HTTPS and outside the app. Navigation
+  // away from the app's own page is refused outright.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    if (isSafeExternalUrl(url)) shell.openExternal(url).catch(() => {});
+    else log.warn('navigation_blocked', { reason: 'window open' });
     return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (isAppFileUrl(url)) return;
+    event.preventDefault();
+    if (isSafeExternalUrl(url)) shell.openExternal(url).catch(() => {});
+    else log.warn('navigation_blocked', { reason: 'will-navigate' });
   });
 
   if (process.argv.includes('--dev')) mainWindow.webContents.openDevTools({ mode: 'detach' });
@@ -159,18 +294,24 @@ function applyWindowBehavior() {
 }
 
 function startBackgroundWork() {
+  const settingsStarted = Date.now();
   loadSettings()
     .then(() => {
       applyWindowBehavior();
       broadcastSettings();
+      log.timing('settings_load', Date.now() - settingsStarted, {});
     })
-    .catch(() => {});
+    .catch((err) => log.warn('settings_load_failed', { error: (err && err.message) || String(err) }));
 
   const win = mainWindow;
+  const updateStarted = Date.now();
   updater
     .init(win)
-    .then(() => updater.scheduleAutoCheck())
-    .catch(() => {});
+    .then(() => {
+      updater.scheduleAutoCheck();
+      log.timing('updater_init', Date.now() - updateStarted, {});
+    })
+    .catch((err) => log.warn('updater_init_failed', { error: (err && err.message) || String(err) }));
 
   // The image engine is a native binary shipped beside the archive. When a
   // package is missing it, say so plainly at startup instead of letting every
@@ -344,9 +485,11 @@ async function dependencyStatus() {
 }
 
 function registerIpc() {
-  ipcMain.handle('app:info', () => {
+  handle('app:info', () => {
     const bins = resolveBins();
     return {
+      logPath: log.getFile() || '',
+      logsDir: log.getDir() || '',
       version: app.getVersion(),
       electron: process.versions.electron,
       chrome: process.versions.chrome,
@@ -371,10 +514,12 @@ function registerIpc() {
     };
   });
 
-  ipcMain.handle('app:deps', () => dependencyStatus());
+  handle('app:deps', () => dependencyStatus());
 
   // --- window chrome the in-app header drives ------------------------------
-  ipcMain.handle('app:zoom', (_e, action) => {
+  handle('app:zoom', (_e, action) => {
+    const allowed = new Set(['in', 'out', 'reset', 'fullscreen']);
+    if (!allowed.has(action)) throw new Error('Unknown window action.');
     const win = BrowserWindow.getFocusedWindow() || mainWindow;
     if (!win || win.isDestroyed()) return 0;
     const wc = win.webContents;
@@ -385,16 +530,19 @@ function registerIpc() {
     return wc.getZoomLevel();
   });
 
-  ipcMain.handle('app:quit', () => {
+  handle('app:quit', () => {
     app.quit();
     return true;
   });
 
-  ipcMain.handle('files:add', async (_e, paths) => {
-    const list = Array.isArray(paths) ? paths : [paths];
+  handle('files:add', async (_e, paths) => {
+    const rawList = Array.isArray(paths) ? paths : [paths];
+    const list = cleanPathList(rawList, { field: 'paths', limit: 5000 });
     const out = [];
-    for (const raw of list) {
-      if (!raw) continue;
+    for (let index = 0; index < list.length; index += 1) {
+      const raw = list[index];
+      // Let the window paint its loading state and stay responsive on a big drop.
+      if (index > 0 && index % 25 === 0) await new Promise((resolve) => setImmediate(resolve));
       // A dropped Blu-ray or DVD folder is resolved to the movie inside it, so
       // the queue holds a real file instead of an unreadable directory.
       const discClip = resolveDiscPath(raw);
@@ -420,7 +568,7 @@ function registerIpc() {
     return out;
   });
 
-  ipcMain.handle('dialog:files', async () => {
+  handle('dialog:files', async () => {
     const res = await dialog.showOpenDialog(mainWindow, {
       title: 'Add files to convert',
       properties: ['openFile', 'multiSelections'],
@@ -432,10 +580,13 @@ function registerIpc() {
     return items;
   });
 
-  ipcMain.handle('dialog:folder', async (_e, defaultPath) => {
+  handle('dialog:folder', async (_e, defaultPath) => {
+    const start = defaultPath
+      ? cleanPath(defaultPath, { field: 'defaultPath' })
+      : app.getPath('downloads');
     const res = await dialog.showOpenDialog(mainWindow, {
       title: 'Choose an output folder',
-      defaultPath: defaultPath || app.getPath('downloads'),
+      defaultPath: start,
       properties: ['openDirectory', 'createDirectory'],
       buttonLabel: 'Use this folder',
     });
@@ -451,7 +602,8 @@ function registerIpc() {
    * actually moving, and a file that finishes early does not have to wait for
    * the one before it.
    */
-  ipcMain.handle('convert:start', async (event, payload) => {
+  handle('convert:start', async (event, rawPayload) => {
+    const payload = validateJobsPayload(rawPayload);
     const controller = new AbortController();
     activeBatch = controller;
     // An update must not replace the app mid-batch; the updater waits for this
@@ -516,6 +668,7 @@ function registerIpc() {
 
       return { ok: true, results, summary, failureLog };
     } catch (err) {
+      log.error('conversion_batch_failed', { error: err.message });
       return { ok: false, error: err.message, results: [], summary: null };
     } finally {
       activeBatch = null;
@@ -523,32 +676,34 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('convert:cancel', () => {
+  handle('convert:cancel', () => {
     // Aborting the signal kills the ffmpeg child process and stops any engine
     // between steps; no further job is started.
     if (activeBatch) activeBatch.abort();
     return true;
   });
 
-  ipcMain.handle('shell:reveal', (_e, p) => {
-    if (p) shell.showItemInFolder(p);
+  handle('shell:reveal', (_e, p) => {
+    const target = cleanPath(p, { field: 'path' });
+    shell.showItemInFolder(target);
     return true;
   });
 
-  ipcMain.handle('shell:open', async (_e, p) => {
-    if (!p) return false;
-    const err = await shell.openPath(p);
+  handle('shell:open', async (_e, p) => {
+    const target = cleanPath(p, { field: 'path' });
+    const err = await shell.openPath(target);
     return err || true;
   });
 
-  ipcMain.handle('app:tempDir', () => os.tmpdir());
+  handle('app:tempDir', () => os.tmpdir());
 
   // --- presets, settings, folders ------------------------------------------
-  ipcMain.handle('presets:list', () => presets.list(settings.presets));
+  handle('presets:list', () => presets.list(settings.presets));
 
-  ipcMain.handle('presets:save', async (_e, data) => {
+  handle('presets:save', async (_e, rawData) => {
     try {
-      const built = presets.fromCurrent(data?.name, data?.target, data?.options);
+      const data = validateToolPayload(rawData || {});
+      const built = presets.fromCurrent(data.name, data.target, data.options);
       const clash = presets.builtins().find((p) => p.id === built.id || p.name.toLowerCase() === built.name.toLowerCase());
       if (clash) return { ok: false, error: `"${clash.name}" is a built-in preset. Choose another name.` };
       const others = (settings.presets || []).filter(
@@ -562,26 +717,28 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('presets:delete', async (_e, id) => {
-    const next = (settings.presets || []).filter((p) => p.id !== id);
+  handle('presets:delete', async (_e, id) => {
+    const targetId = cleanString(id, { field: 'preset id', max: 80 });
+    const next = (settings.presets || []).filter((p) => p.id !== targetId);
     await saveSettings({ presets: next });
     broadcastSettings();
     return { ok: true, presets: presets.list(settings.presets) };
   });
 
-  ipcMain.handle('settings:get', () => ({
+  handle('settings:get', () => ({
     ...settings,
     presets: presets.list(settings.presets),
     settingsLoaded,
   }));
 
-  ipcMain.handle('settings:set', async (_e, patch) => {
+  handle('settings:set', async (_e, patch) => {
+    if (!isPlainObject(patch)) throw new Error('Settings must be an object.');
     const next = {};
-    if (patch && Number.isFinite(Number(patch.concurrency))) next.concurrency = Number(patch.concurrency);
-    if (patch && typeof patch.lastOutputDir === 'string') next.lastOutputDir = patch.lastOutputDir;
-    if (patch && typeof patch.defaultOutputDir === 'string') next.defaultOutputDir = patch.defaultOutputDir;
-    if (patch && typeof patch.textEncoding === 'string') next.textEncoding = patch.textEncoding;
-    if (patch && typeof patch.lineEnding === 'string') next.lineEnding = patch.lineEnding;
+    if (Number.isFinite(Number(patch.concurrency))) next.concurrency = Number(patch.concurrency);
+    if (typeof patch.lastOutputDir === 'string') next.lastOutputDir = cleanPath(patch.lastOutputDir, { field: 'lastOutputDir', allowEmpty: true });
+    if (typeof patch.defaultOutputDir === 'string') next.defaultOutputDir = cleanPath(patch.defaultOutputDir, { field: 'defaultOutputDir', allowEmpty: true });
+    if (typeof patch.textEncoding === 'string') next.textEncoding = cleanString(patch.textEncoding, { field: 'textEncoding', max: 32 });
+    if (typeof patch.lineEnding === 'string') next.lineEnding = cleanString(patch.lineEnding, { field: 'lineEnding', max: 16 });
     if (patch && typeof patch.askWhereToSave === 'boolean') next.askWhereToSave = patch.askWhereToSave;
     if (patch && ['rename', 'overwrite', 'ask'].includes(patch.conflictBehavior)) next.conflictBehavior = patch.conflictBehavior;
     if (patch && Number.isFinite(Number(patch.imageQuality))) next.imageQuality = Number(patch.imageQuality);
@@ -597,7 +754,7 @@ function registerIpc() {
     return { ...settings, presets: presets.list(settings.presets) };
   });
 
-  ipcMain.handle('settings:reset', async () => {
+  handle('settings:reset', async () => {
     const base = settingsStore.defaults();
     settings = await settingsStore.save(settingsPath, {
       ...base,
@@ -610,7 +767,7 @@ function registerIpc() {
   });
 
   /** Pick a folder to add to the queue. */
-  ipcMain.handle('dialog:inputFolder', async () => {
+  handle('dialog:inputFolder', async () => {
     const res = await dialog.showOpenDialog(mainWindow, {
       title: 'Add a folder',
       properties: ['openDirectory'],
@@ -620,18 +777,19 @@ function registerIpc() {
   });
 
   /** Expand a folder into the files it holds, with the tree information kept. */
-  ipcMain.handle('queue:scanFolder', async (_e, payload) => {
-    const root = String(payload?.dir || '');
+  handle('queue:scanFolder', async (_e, rawPayload) => {
+    const config = validateScanFolderPayload(rawPayload);
+    const root = config.dir;
     if (!root) return { root: '', files: [], skipped: [], truncated: false };
     try {
       const plan = await folder.planFolder(
         {
           root,
-          target: payload?.target || '',
-          outputDir: payload?.outputDir || '',
-          keepTree: payload?.keepTree !== false,
+          target: config.target || '',
+          outputDir: config.outputDir || '',
+          keepTree: config.keepTree,
           skipExisting: false, // decided when converting, so it stays true later
-          recursive: payload?.recursive !== false,
+          recursive: config.recursive,
         },
         inspect
       );
@@ -643,17 +801,19 @@ function registerIpc() {
   });
 
   // --- tools ---------------------------------------------------------------
-  ipcMain.handle('tools:inspect', async (_e, p) => {
+  handle('tools:inspect', async (_e, p) => {
     try {
-      return { ok: true, info: await tools.inspectFile(String(p || '')) };
+      const target = cleanPath(p, { field: 'path' });
+      return { ok: true, info: await tools.inspectFile(target) };
     } catch (err) {
       return { ok: false, error: err.message };
     }
   });
 
-  ipcMain.handle('tools:preview', async (_e, p) => {
+  handle('tools:preview', async (_e, p) => {
     try {
-      return await tools.previewFile(String(p || ''));
+      const target = cleanPath(p, { field: 'path' });
+      return await tools.previewFile(target);
     } catch (err) {
       return { ok: false, error: err.message, kind: 'none' };
     }
@@ -662,12 +822,13 @@ function registerIpc() {
   // --- everyday tools ------------------------------------------------------
   // Long work gets a run id from the window, so it can report progress and be
   // stopped without waiting for the answer to come back.
-  const long = (fn) => async (event, payload) => {
-    const run = everyday.beginRun(payload && payload.runId, (p) => {
+  const long = (fn) => async (event, rawPayload) => {
+    const payload = validateToolPayload(rawPayload || {});
+    const run = everyday.beginRun(payload.runId, (p) => {
       if (!event.sender.isDestroyed()) event.sender.send('tools:progress', p);
     });
     try {
-      return await fn(payload || {}, run);
+      return await fn(payload, run);
     } catch (err) {
       return { ok: false, error: err.message };
     } finally {
@@ -675,66 +836,150 @@ function registerIpc() {
     }
   };
 
-  const quick = (fn) => async (_e, payload) => {
+  const quick = (fn) => async (_e, rawPayload) => {
     try {
-      return await fn(payload || {});
+      const payload = validateToolPayload(rawPayload || {});
+      return await fn(payload);
     } catch (err) {
       return { ok: false, error: err.message };
     }
   };
 
-  ipcMain.handle('tools:pdfInfo', quick((payload) => everyday.pdfInfo(payload)));
-  ipcMain.handle('tools:pdfMerge', quick((payload) => everyday.pdfMerge(payload)));
-  ipcMain.handle('tools:pdfExtract', quick((payload) => everyday.pdfExtract(payload)));
-  ipcMain.handle('tools:pdfSplit', quick((payload) => everyday.pdfSplit(payload)));
-  ipcMain.handle('tools:pdfRotate', quick((payload) => everyday.pdfRotate(payload)));
-  ipcMain.handle('tools:pdfDelete', quick((payload) => everyday.pdfDeletePages(payload)));
-  ipcMain.handle('tools:pdfCompress', quick((payload) => everyday.pdfCompress(payload)));
-  ipcMain.handle('tools:images', long((payload, run) => everyday.imageBatch(payload, run)));
-  ipcMain.handle('tools:makeBundle', long((payload, run) => everyday.makeBundle(payload, run, { host })));
-  ipcMain.handle('tools:docsToText', long((payload, run) => everyday.documentsToText(payload, run, { host })));
-  ipcMain.handle('tools:cancel', (_e, id) => everyday.cancelRun(id));
+  handle('tools:pdfInfo', quick((payload) => everyday.pdfInfo(payload)));
+  handle('tools:pdfMerge', quick((payload) => everyday.pdfMerge(payload)));
+  handle('tools:pdfExtract', quick((payload) => everyday.pdfExtract(payload)));
+  handle('tools:pdfSplit', quick((payload) => everyday.pdfSplit(payload)));
+  handle('tools:pdfRotate', quick((payload) => everyday.pdfRotate(payload)));
+  handle('tools:pdfDelete', quick((payload) => everyday.pdfDeletePages(payload)));
+  handle('tools:pdfCompress', quick((payload) => everyday.pdfCompress(payload)));
+  handle('tools:images', long((payload, run) => everyday.imageBatch(payload, run)));
+  handle('tools:makeBundle', long((payload, run) => everyday.makeBundle(payload, run, { host })));
+  handle('tools:docsToText', long((payload, run) => everyday.documentsToText(payload, run, { host })));
+  handle('tools:cancel', (_e, id) => everyday.cancelRun(id));
 
-  ipcMain.handle('tools:pickSave', async (_e, options) => {
+  handle('tools:pickSave', async (_e, rawOptions) => {
+    const options = validateToolPayload(rawOptions || {});
     const res = await dialog.showSaveDialog(mainWindow, {
-      title: options?.title || 'Save as',
-      defaultPath: options?.defaultPath || app.getPath('documents'),
-      filters: options?.filters || [{ name: 'PDF', extensions: ['pdf'] }],
+      title: options.title || 'Save as',
+      defaultPath: options.defaultPath || app.getPath('documents'),
+      filters: options.filters || [{ name: 'PDF', extensions: ['pdf'] }],
       buttonLabel: 'Save',
     });
     return res.canceled ? null : res.filePath;
   });
 
-  ipcMain.handle('recent:list', () =>
+  handle('recent:list', () =>
     (settings.recent || []).map((entry) => ({ ...entry, missing: !tools.existsNow(entry.path) }))
   );
 
-  ipcMain.handle('recent:remember', async (_e, entry) => {
-    if (!entry || !entry.path) return false;
+  handle('recent:remember', async (_e, rawEntry) => {
+    if (!isPlainObject(rawEntry)) throw new Error('Recent file entry must be an object.');
+    const entry = {
+      path: cleanPath(rawEntry.path, { field: 'recent path' }),
+      name: typeof rawEntry.name === 'string' ? cleanString(rawEntry.name, { field: 'name', max: 260, allowEmpty: true }) : '',
+      format: typeof rawEntry.format === 'string' ? cleanString(rawEntry.format, { field: 'format', max: 32, allowEmpty: true }) : null,
+      target: typeof rawEntry.target === 'string' ? cleanString(rawEntry.target, { field: 'target', max: 32, allowEmpty: true }) : '',
+    };
     const merged = tools.mergeRecent(settings.recent, [entry]);
     await saveSettings({ recent: merged }).catch(() => {});
     broadcastSettings();
     return true;
   });
 
-  ipcMain.handle('recent:clear', async () => {
+  handle('recent:clear', async () => {
     await saveSettings({ recent: [] });
     broadcastSettings();
     return true;
   });
 
+  // --- local log and app data ---------------------------------------------
+  handle('log:info', () => dataInfo());
+  handle('log:open', async () => {
+    const file = ensureLogFile();
+    if (!file) return { ok: false, error: 'Logging is unavailable on this build.' };
+    const err = await shell.openPath(file);
+    return err ? { ok: false, error: err } : { ok: true };
+  });
+  handle('log:openFolder', async () => {
+    const file = ensureLogFile();
+    if (!file) return { ok: false, error: 'Logging is unavailable on this build.' };
+    shell.showItemInFolder(file);
+    return { ok: true };
+  });
+  handle('log:clear', () => {
+    const ok = log.clear();
+    return { ok, info: dataInfo() };
+  });
+  handle('log:renderer', (_e, raw) => {
+    const info = isPlainObject(raw) ? raw : {};
+    const message = cleanString(info.message || 'Unknown error', { field: 'error message', max: 500, allowEmpty: true });
+    log.error('renderer_error', { message });
+    return { ok: true };
+  });
+  handle('data:info', () => dataInfo());
+  handle('data:openFolder', async () => {
+    const dir = app.getPath('userData');
+    const err = await shell.openPath(dir);
+    return err ? { ok: false, error: err } : { ok: true };
+  });
+  handle('data:clearCache', async () => {
+    tools.inspectCache.clear();
+    let electronCache = false;
+    try {
+      await session.defaultSession.clearCache();
+      electronCache = true;
+    } catch {
+      /* cache may already be unavailable */
+    }
+    const userData = app.getPath('userData');
+    for (const name of ['Cache', 'GPUCache', 'Code Cache']) {
+      await fsp.rm(path.join(userData, name), { recursive: true, force: true }).catch(() => {});
+    }
+    log.info('cache_cleared', { electronCache });
+    return { ok: true, electronCache, info: dataInfo() };
+  });
+  handle('data:eraseAll', async (_e, raw) => {
+    if (!isPlainObject(raw) || raw.confirm !== true) {
+      return { ok: false, error: 'Confirmation is required before erasing app data.' };
+    }
+    const userData = app.getPath('userData');
+    tools.inspectCache.clear();
+    for (const name of ['settings.json', 'logs', 'Cache', 'GPUCache', 'Code Cache', 'Local Storage', 'Session Storage']) {
+      await fsp.rm(path.join(userData, name), { recursive: true, force: true }).catch(() => {});
+    }
+    try {
+      await session.defaultSession.clearCache();
+      await session.defaultSession.clearStorageData();
+    } catch {
+      /* continue: the files above are already gone */
+    }
+    settings = settingsStore.defaults();
+    settingsLoaded = true;
+    settingsPath = userData;
+    await settingsStore.save(userData, settings);
+    applyWindowBehavior();
+    broadcastSettings();
+    log.clear();
+    log.info('data_erased', {});
+    return {
+      ok: true,
+      info: dataInfo(),
+      settings: { ...settings, presets: presets.list(settings.presets) },
+    };
+  });
+
   // --- updates -------------------------------------------------------------
-  ipcMain.handle('update:state', () => updater.getState());
-  ipcMain.handle('update:check', () => updater.checkForUpdates({ trigger: 'manual' }));
-  ipcMain.handle('update:download', () => updater.downloadUpdate());
-  ipcMain.handle('update:install', async () => {
+  handle('update:state', () => updater.getState());
+  handle('update:check', () => updater.checkForUpdates({ trigger: 'manual' }));
+  handle('update:download', () => updater.downloadUpdate());
+  handle('update:install', async () => {
     const res = await updater.installUpdate();
     // macOS hands over the downloaded disk image; opening the disk image is
     // all the update needs, the app is dragged to Applications by the user.
     if (res && res.manual) await openDownloadedUpdate(res);
     return res;
   });
-  ipcMain.handle('update:log', () => updater.getLog());
+  handle('update:log', () => updater.getLog());
 }
 
 // ---------------------------------------------------------------------------
@@ -967,11 +1212,11 @@ async function runDiagnostics() {
 
 // Diagnostic actions the in-app header can ask for.
 function registerMenuActions() {
-  ipcMain.handle('app:diagnostics', async () => {
+  handle('app:diagnostics', async () => {
     await runDiagnostics();
     return true;
   });
-  ipcMain.handle('app:checkUpdate', async () => {
+  handle('app:checkUpdate', async () => {
     await checkForUpdates();
     return true;
   });
@@ -1006,6 +1251,9 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
+    readyAt = Date.now();
+    initLogger();
+    log.timing('startup_ready', readyAt - PROCESS_STARTED, { platform: process.platform });
     registerIpc();
     registerMenuActions();
 
@@ -1050,6 +1298,19 @@ if (!gotLock) {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
       else if (mainWindow) mainWindow.show();
     });
+  }).catch((err) => {
+    log.error('startup_failed', { error: (err && err.message) || String(err) });
+    try {
+      dialog.showErrorBox(
+        'Omnicast could not start',
+        `Omnicast could not start: ${(err && err.message) || String(err)}\n\nDetails were written to the local error log:\n${
+          log.getFile() || '(log unavailable)'
+        }`
+      );
+    } catch {
+      /* no display available */
+    }
+    app.exit(1);
   });
 
   app.on('window-all-closed', () => {

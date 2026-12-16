@@ -117,6 +117,9 @@ let unsubscribeProgress = null;
 let unsubscribeItem = null;
 const previewCache = new Map();
 const previewPending = new Set();
+let loadingCount = 0;
+let lastFocusedBeforeModal = null;
+let lastErrorReportedAt = 0;
 
 // ---------------------------------------------------------------------------
 // boot
@@ -127,6 +130,8 @@ async function init() {
   // catalogue, the settings file or a probe. That is what makes a restart feel
   // instant instead of showing a dead frame.
   wireEvents();
+  wireModalA11y();
+  wireErrorScreen();
   wireUpdates();
   updateStatus();
 
@@ -161,6 +166,7 @@ function wireEvents() {
   wireSettings();
   wireTools();
   wireRecent();
+  wireDataControls();
 
   $('btn-theme').addEventListener('click', () => {
     const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
@@ -255,12 +261,7 @@ function wireEvents() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (!$('update-modal').classList.contains('hidden')) dismissUpdate();
-      else if (!$('preset-modal').classList.contains('hidden')) closePresetSave();
-      else if (!$('picker-modal').classList.contains('hidden')) $('picker-modal').classList.add('hidden');
-      else if (!$('formats-modal').classList.contains('hidden')) $('formats-modal').classList.add('hidden');
-      else if (!$('inspect-modal').classList.contains('hidden')) $('inspect-modal').classList.add('hidden');
-      else if (state.busy) cancelConversion();
+      if (!closeTopModal() && state.busy) cancelConversion();
     }
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
@@ -282,6 +283,7 @@ function wireEvents() {
 
   $('btn-settings').addEventListener('click', openSettings);
   $('btn-about').addEventListener('click', openAbout);
+
   document.querySelectorAll('[data-action]').forEach((el) => {
     el.addEventListener('click', () => menuAction(el.dataset.action));
   });
@@ -390,16 +392,50 @@ const NAV_BUTTONS = { file: 'nav-file', tools: 'nav-tools', view: 'nav-view' };
 function wireNav() {
   for (const [name, buttonId] of Object.entries(NAV_BUTTONS)) {
     const button = $(buttonId);
-    if (!button) continue;
+    const menu = $(`${buttonId}-menu`);
+    if (!button || !menu) continue;
     button.addEventListener('click', (e) => {
       e.stopPropagation();
-      const menu = $(`${buttonId}-menu`);
       const open = !menu.classList.contains('hidden');
       closeMenus();
       if (!open) {
         menu.classList.remove('hidden');
         button.setAttribute('aria-expanded', 'true');
         if (name === 'file') renderFileTab(true);
+      }
+    });
+    button.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      closeMenus();
+      menu.classList.remove('hidden');
+      button.setAttribute('aria-expanded', 'true');
+      if (name === 'file') renderFileTab(true);
+      const items = [...menu.querySelectorAll('[role="menuitem"]')];
+      (e.key === 'ArrowDown' ? items[0] : items[items.length - 1])?.focus();
+    });
+    menu.addEventListener('keydown', (e) => {
+      const items = [...menu.querySelectorAll('[role="menuitem"]')];
+      if (!items.length) return;
+      const index = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        items[(index + 1) % items.length].focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(index - 1 + items.length) % items.length].focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0].focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1].focus();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeMenus();
+        button.focus();
+      } else if (e.key === 'Tab') {
+        closeMenus();
       }
     });
   }
@@ -474,15 +510,57 @@ function hasFiles(e) {
 // adding files
 // ---------------------------------------------------------------------------
 
+function showLoading(text = 'Reading files…') {
+  loadingCount += 1;
+  const el = $('loading-state');
+  if (!el) return;
+  if (text) $('loading-text').textContent = text;
+  el.classList.remove('hidden');
+}
+
+function hideLoading() {
+  loadingCount = Math.max(0, loadingCount - 1);
+  if (!loadingCount) $('loading-state')?.classList.add('hidden');
+}
+
+function setQueueNotice(message, kind = '') {
+  const el = $('queue-notice');
+  if (!el) return;
+  if (!message) {
+    el.className = 'queue-notice hidden';
+    el.textContent = '';
+    return;
+  }
+  el.className = `queue-notice ${kind}`.trim();
+  el.textContent = message;
+  el.classList.remove('hidden');
+}
+
 async function addViaDialog() {
-  const items = await window.omnicast.pickFiles();
-  if (items && items.length) ingest(items);
+  showLoading('Reading files…');
+  try {
+    const items = await window.omnicast.pickFiles();
+    if (items && items.length) await ingest(items);
+  } catch (err) {
+    reportUiError('Could not add files', err?.message || 'The file picker could not read those files.');
+    toast('Could not add files', err?.message || 'The file picker could not read those files.', 'bad');
+  } finally {
+    hideLoading();
+  }
 }
 
 async function addPaths(paths) {
-  if (!paths.length) return;
-  const items = await window.omnicast.addPaths(paths);
-  ingest(items);
+  if (!paths || !paths.length) return;
+  showLoading('Reading files…');
+  try {
+    const items = await window.omnicast.addPaths(paths);
+    if (Array.isArray(items)) await ingest(items);
+  } catch (err) {
+    reportUiError('Could not add files', err?.message || 'Those files could not be read.');
+    toast('Could not add files', err?.message || 'Those files could not be read.', 'bad');
+  } finally {
+    hideLoading();
+  }
 }
 
 async function chooseOutputDir() {
@@ -537,8 +615,11 @@ async function ingest(items) {
   let fromDisc = 0;
   const folders = [];
 
-  for (const raw of items) {
+  for (let index = 0; index < items.length; index += 1) {
+    const raw = items[index];
     if (!raw || !raw.path) continue;
+    // Let the window repaint on a huge drop instead of freezing while rows are built.
+    if (index > 0 && index % 100 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
     // A dropped folder is expanded into its files instead of being queued as
     // one unreadable item.
     if (raw.isFolder) {
@@ -553,6 +634,8 @@ async function ingest(items) {
     state.items.push(itemFrom(raw));
     added += 1;
   }
+
+  if (added) setQueueNotice('');
 
   if (fromDisc) {
     log('info', `Picked the main movie out of ${fromDisc} disc folder${fromDisc === 1 ? '' : 's'}.`);
@@ -580,13 +663,24 @@ async function ingest(items) {
  */
 async function addFolder(dir) {
   if (!dir) return;
-  const res = await window.omnicast.scanFolder({ dir, target: state.globalTarget, keepTree: state.keepTree }).catch(() => null);
+  showLoading('Reading folder…');
+  let res = null;
+  try {
+    res = await window.omnicast.scanFolder({ dir, target: state.globalTarget, keepTree: state.keepTree }).catch(() => null);
+  } finally {
+    hideLoading();
+  }
   if (!res || res.error) {
-    toast('Could not read that folder', res?.error || 'The folder could not be read.', 'bad');
+    const message = res?.error || 'The folder could not be read. It may have been moved, or you may not have permission to open it.';
+    setQueueNotice(message, 'bad');
+    log('bad', message);
+    toast('Could not read that folder', message, 'bad');
     return;
   }
   const before = state.items.length;
-  for (const file of res.files || []) {
+  for (let index = 0; index < (res.files || []).length; index += 1) {
+    if (index > 0 && index % 100 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    const file = res.files[index];
     if (state.items.some((i) => i.path === file.path)) continue;
     state.items.push(itemFrom({ ...file, root: res.root }));
   }
@@ -596,12 +690,20 @@ async function addFolder(dir) {
     log('bad', 'That folder holds more than 5000 files; the rest were left out.');
   }
   if (!added) {
-    toast('Nothing new in that folder', res.files?.length ? 'Those files are already in the queue.' : 'It holds no files this app can convert.', 'bad');
+    const skipped = res.skipped || [];
+    const reasonText = skipped.slice(0, 3).map((s) => `${s.name}: ${s.reason}`).join(' · ');
+    const empty = !(res.files || []).length;
+    const message = empty
+      ? `This folder has no files Omnicast can convert.${reasonText ? ` ${reasonText}` : ''}`
+      : 'Every file in that folder is already in the queue.';
+    setQueueNotice(message, 'info');
+    toast(empty ? 'That folder has no convertible files' : 'Nothing new in that folder', message, 'bad');
     // The reasons are still worth showing: an empty result is often one big
     // file format the app refuses.
-    for (const s of (res.skipped || []).slice(0, 3)) log('bad', `${s.name}: ${s.reason}`);
+    for (const s of skipped.slice(0, 3)) log('bad', `${s.name}: ${s.reason}`);
     return;
   }
+  setQueueNotice('');
 
   log(
     'info',
@@ -1059,10 +1161,11 @@ function renderGlobalTargets() {
   }
 
   let html = hasItems && !source.length ? '<option value="">No common format</option>' : '<option value="">Choose a format…</option>';
-  for (const [cat, list] of [...groups.entries()].sort(byCategoryOrder)) {
-    const sorted = [...list].sort((a, b) => a.label.localeCompare(b.label));
+  // Keep the same order the queued files' target lists use, so every file's
+  // own dropdown and the shared toolbar dropdown read the same way.
+  for (const [cat, list] of groups.entries()) {
     html += `<optgroup label="${esc(CATEGORY_LABELS[cat] || cat)}">`;
-    for (const t of sorted) {
+    for (const t of list) {
       html += `<option value="${t.ext}">${esc(t.label)} (.${t.ext})</option>`;
     }
     html += '</optgroup>';
@@ -1405,7 +1508,10 @@ function renderQueueSummary() {
 }
 
 function statusHtml(item) {
-  if (item.status === 'error') return `<span class="bad">${esc(short(item.error))}</span>`;
+  if (item.status === 'error') {
+    const full = item.error || 'Conversion failed.';
+    return `<span class="bad" title="${esc(full)}" aria-label="${esc(full)}">${esc(short(full, 40))}</span>`;
+  }
   if (item.status === 'done') {
     const count = item.outputs.length;
     // The result the file actually became, not just a green word: a batch of
@@ -1439,9 +1545,11 @@ function statusHtml(item) {
 
 function iconButton(glyph, title, onClick) {
   const b = document.createElement('button');
+  b.type = 'button';
   b.className = 'icon-btn';
   b.textContent = glyph;
   b.title = title;
+  b.setAttribute('aria-label', title);
   b.addEventListener('click', onClick);
   return b;
 }
@@ -1934,6 +2042,7 @@ async function runItems(pending, opts = {}) {
   if (!summary && response.error) {
     log('bad', response.error);
     toast('Conversion failed', response.error, 'bad');
+    showError('Conversion failed', response.error);
   }
 
   if (summary && !opts.single) showSummary(summary, response.failureLog);
@@ -2043,6 +2152,15 @@ function showSummary(summary, failureLog) {
   time.textContent = `${(summary.elapsedMs / 1000).toFixed(1)}s`;
   el.appendChild(time);
 
+  if (summary.failed) {
+    const logOpen = document.createElement('button');
+    logOpen.className = 'btn ghost small';
+    logOpen.textContent = 'Open error log';
+    logOpen.title = 'Open the local error log';
+    logOpen.addEventListener('click', openLocalLog);
+    el.appendChild(logOpen);
+  }
+
   if (failureLog) {
     const open = document.createElement('button');
     open.className = 'btn ghost small';
@@ -2053,9 +2171,11 @@ function showSummary(summary, failureLog) {
   }
 
   const dismiss = document.createElement('button');
+  dismiss.type = 'button';
   dismiss.className = 'icon-btn';
   dismiss.textContent = '✕';
   dismiss.title = 'Hide the summary';
+  dismiss.setAttribute('aria-label', 'Hide the summary');
   dismiss.addEventListener('click', () => el.classList.add('hidden'));
   el.appendChild(dismiss);
 
@@ -2102,9 +2222,12 @@ function setBusyUI(busy) {
 }
 
 function setProgress(fraction, label, total) {
-  $('progress-fill').style.width = `${Math.max(0, Math.min(1, fraction)) * 100}%`;
+  const clamped = Math.max(0, Math.min(1, Number(fraction) || 0));
+  $('progress-fill').style.width = `${clamped * 100}%`;
   if (label !== undefined) $('progress-label').textContent = label;
   if (total !== undefined) $('progress-total').textContent = total;
+  $('progress-wrap')?.setAttribute('aria-valuenow', String(Math.round(clamped * 100)));
+  $('progress-wrap')?.setAttribute('aria-valuetext', `${$('progress-label')?.textContent || ''} ${$('progress-total')?.textContent || ''}`.trim());
 }
 
 function updateStatus() {
@@ -2552,10 +2675,223 @@ function openSettings() {
   $('settings-modal').classList.remove('hidden');
   renderSettingsControls();
   applyTextDefaults();
+  loadDataInfo();
 }
 
 function closeSettings() {
   $('settings-modal').classList.add('hidden');
+}
+
+/** Show where Omnicast keeps its settings, log and cache (all local). */
+async function loadDataInfo() {
+  const el = $('settings-data-info');
+  if (!el) return;
+  const info = await window.omnicast.dataInfo?.().catch(() => null);
+  if (!info || info.ok === false) {
+    el.textContent = 'Storage locations are unavailable.';
+    return;
+  }
+  el.innerHTML = `
+    <div><span class="hint">App data</span><code>${esc(info.userDataDir || '')}</code></div>
+    <div><span class="hint">Error log</span><code>${esc(info.logFile || '')}</code></div>
+    <div><span class="hint">Cache</span><span class="hint">${esc(info.cache || '')}</span></div>`;
+}
+
+async function openLocalLog() {
+  const res = await window.omnicast.openLog?.().catch(() => null);
+  if (!res || res.ok === false) {
+    toast('Could not open the error log', res?.error || 'Open Settings to see where it is stored.', 'bad');
+    return res || { ok: false };
+  }
+  return res;
+}
+
+function wireDataControls() {
+  if (!$('btn-data-open')) return;
+  $('btn-data-open').addEventListener('click', async () => {
+    const res = await window.omnicast.openDataFolder?.().catch(() => null);
+    if (!res || res.ok === false) toast('Could not open the app data folder', res?.error || 'Try again.', 'bad');
+  });
+  $('btn-data-logs').addEventListener('click', openLocalLog);
+  $('btn-data-clear-cache').addEventListener('click', async () => {
+    const res = await window.omnicast.clearCache?.().catch(() => null);
+    if (!res || res.ok === false) {
+      toast('Cache not cleared', res?.error || 'Try again.', 'bad');
+      return;
+    }
+    previewCache.clear();
+    log('info', 'Inspection and temporary caches cleared.');
+    toast('Cache cleared', 'Temporary caches and cached inspections were cleared.', 'ok');
+    loadDataInfo();
+  });
+  $('btn-data-clear-logs').addEventListener('click', async () => {
+    const res = await window.omnicast.clearLogs?.().catch(() => null);
+    if (!res || res.ok === false) {
+      toast('Logs not cleared', res?.error || 'The log could not be cleared.', 'bad');
+      return;
+    }
+    log('info', 'Local error log cleared.');
+    toast('Logs cleared', 'The local error log is empty.', 'ok');
+    loadDataInfo();
+  });
+  $('btn-data-erase').addEventListener('click', async () => {
+    const ok = window.confirm(
+      'Erase all Omnicast app data on this computer?\n\nThis clears settings, presets, recent files, caches and logs. It does not touch your converted files or the files you added.'
+    );
+    if (!ok) return;
+    const res = await window.omnicast.eraseAllData?.({ confirm: true }).catch(() => null);
+    if (!res || res.ok === false) {
+      toast('App data not erased', res?.error || 'Try again.', 'bad');
+      return;
+    }
+    previewCache.clear();
+    state.items = [];
+    state.summary = null;
+    state.recent = [];
+    state.presets = res.settings?.presets || [];
+    applySettingsSlice(res.settings || {}, true);
+    setOutputDir('');
+    renderPresets();
+    renderRecent();
+    renderQueue();
+    renderOptions();
+    renderSettingsControls();
+    renderLog();
+    loadDataInfo();
+    log('info', 'All local app data was erased.');
+    toast('App data erased', 'Settings, presets, recent files, caches and logs were cleared.', 'ok');
+  });
+}
+
+// ---------------------------------------------------------------------------
+// error screen, modal focus handling
+// ---------------------------------------------------------------------------
+
+async function showError(title, detail) {
+  const modal = $('error-modal');
+  if (!modal) return;
+  $('error-title').textContent = title || 'Something went wrong';
+  $('error-message').textContent = detail || 'Omnicast could not finish that action.';
+  $('error-log-path').textContent = state.info?.logPath || 'Loading error log location…';
+  modal.classList.remove('hidden');
+  if (!state.info?.logPath) {
+    const info = await window.omnicast.logInfo?.().catch(() => null);
+    if (info && info.logFile) $('error-log-path').textContent = info.logFile;
+    else $('error-log-path').textContent = 'Open Settings → Storage and privacy to see the log location.';
+  }
+}
+
+function hideError() {
+  $('error-modal')?.classList.add('hidden');
+}
+
+function wireErrorScreen() {
+  $('btn-error-close')?.addEventListener('click', hideError);
+  $('error-modal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'error-modal') hideError();
+  });
+  $('btn-error-open-log')?.addEventListener('click', openLocalLog);
+  $('btn-error-open-folder')?.addEventListener('click', async () => {
+    const res = await window.omnicast.openLogFolder?.().catch(() => null);
+    if (!res || res.ok === false) toast('Could not show the log folder', res?.error || 'Try again.', 'bad');
+  });
+  window.omnicast.onFatal?.((info) => {
+    showError(info?.title || 'Omnicast hit an error', info?.message || 'The app reported an error.');
+  });
+}
+
+/** Log and show a renderer failure, once, with the local log location. */
+function reportUiError(title, detail) {
+  const message = String(detail || 'Unknown error').slice(0, 500);
+  try {
+    state.log.push({ kind: 'bad', message: `${title}: ${message}`, at: new Date() });
+    if (state.log.length > 400) state.log.shift();
+    renderLog();
+  } catch {
+    /* the UI may not be ready yet */
+  }
+  window.omnicast?.reportError?.({ message: `${title}: ${message}` })?.catch?.(() => {});
+  if (Date.now() - lastErrorReportedAt < 500) return;
+  lastErrorReportedAt = Date.now();
+  showError(title, message);
+}
+
+/** Close the topmost open modal, or return false when none is open. */
+function closeTopModal() {
+  const open = [...document.querySelectorAll('.modal')].filter((m) => !m.classList.contains('hidden'));
+  if (!open.length) return false;
+  const top = open[open.length - 1];
+  if (top.id === 'update-modal') dismissUpdate();
+  else if (top.id === 'preset-modal') closePresetSave();
+  else if (top.id === 'settings-modal') closeSettings();
+  else if (top.id === 'error-modal') hideError();
+  else top.classList.add('hidden');
+  return true;
+}
+
+/** Keyboard focus enters each modal, stays inside it and returns when it closes. */
+function wireModalA11y() {
+  const selectors =
+    'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+  const focusables = (modal) => [...modal.querySelectorAll(selectors)].filter((el) => el.offsetParent !== null);
+  const open = new Set();
+
+  document.querySelectorAll('.modal').forEach((modal) => {
+    modal.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        const list = focusables(modal);
+        if (!list.length) {
+          e.preventDefault();
+          return;
+        }
+        const first = list[0];
+        const last = list[list.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeTopModal();
+      }
+    });
+  });
+
+  const observer = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      const modal = mutation.target;
+      if (!(modal instanceof HTMLElement) || !modal.classList.contains('modal')) continue;
+      const visible = !modal.classList.contains('hidden');
+      if (visible && !open.has(modal.id)) {
+        open.add(modal.id);
+        lastFocusedBeforeModal = document.activeElement;
+        setTimeout(() => {
+          const list = focusables(modal);
+          if (list.length) list[0].focus({ preventScroll: true });
+          else {
+            const card = modal.querySelector('.modal-card');
+            card?.setAttribute('tabindex', '-1');
+            card?.focus({ preventScroll: true });
+          }
+        }, 0);
+      } else if (!visible && open.has(modal.id)) {
+        open.delete(modal.id);
+        if (lastFocusedBeforeModal && document.contains(lastFocusedBeforeModal)) {
+          try {
+            lastFocusedBeforeModal.focus({ preventScroll: true });
+          } catch {
+            /* the old control may be gone */
+          }
+        }
+        lastFocusedBeforeModal = null;
+      }
+    }
+  });
+  document.querySelectorAll('.modal').forEach((m) => observer.observe(m, { attributes: true, attributeFilter: ['class'] }));
 }
 
 function openAbout() {
@@ -2841,9 +3177,9 @@ function renderPdfItems() {
   list.innerHTML = ED.pdf
     .map(
       (p, i) => `<span class="kb-item">${esc(basename(p))}
-        <button class="kb-remove" data-move="up" data-index="${i}" title="Move up">↑</button>
-        <button class="kb-remove" data-move="down" data-index="${i}" title="Move down">↓</button>
-        <button class="kb-remove" data-move="remove" data-index="${i}" title="Remove">✕</button></span>`
+        <button class="kb-remove" data-move="up" data-index="${i}" title="Move up" aria-label="Move up">↑</button>
+        <button class="kb-remove" data-move="down" data-index="${i}" title="Move down" aria-label="Move down">↓</button>
+        <button class="kb-remove" data-move="remove" data-index="${i}" title="Remove" aria-label="Remove">✕</button></span>`
     )
     .join('');
   for (const button of list.querySelectorAll('[data-move]')) {
@@ -2966,6 +3302,13 @@ async function runPdf() {
 
 // --- pictures ---------------------------------------------------------------
 
+/** Files in the queue the Picture toolkit can open as pictures. */
+function resizeCandidates() {
+  return state.items
+    .filter((i) => i && i.path && !i.isFolder && !i.error && i.kind !== 'sequence' && i.category === 'image' && i.format)
+    .map((i) => i.path);
+}
+
 function openImages() {
   $('images-modal').classList.remove('hidden');
   $('images-result').innerHTML = '';
@@ -3067,9 +3410,9 @@ function renderBundleItems() {
   list.innerHTML = ED.bundle
     .map(
       (p, i) => `<span class="kb-item">${esc(basename(p))}
-        <button class="kb-remove" data-move="up" data-index="${i}" title="Move up">↑</button>
-        <button class="kb-remove" data-move="down" data-index="${i}" title="Move down">↓</button>
-        <button class="kb-remove" data-move="remove" data-index="${i}" title="Remove">✕</button></span>`
+        <button class="kb-remove" data-move="up" data-index="${i}" title="Move up" aria-label="Move up">↑</button>
+        <button class="kb-remove" data-move="down" data-index="${i}" title="Move down" aria-label="Move down">↓</button>
+        <button class="kb-remove" data-move="remove" data-index="${i}" title="Remove" aria-label="Remove">✕</button></span>`
     )
     .join('');
   for (const button of list.querySelectorAll('[data-move]')) {
@@ -3424,6 +3767,17 @@ function cssEsc(s) {
   return String(s).replace(/["\\]/g, '\\$&');
 }
 
+window.addEventListener('error', (event) => {
+  const message = event?.error?.message || event?.message || 'Unknown window error';
+  reportUiError('The window hit an error', message);
+});
+
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event?.reason;
+  const message = reason?.message || (typeof reason === 'string' ? reason : 'Unknown promise failure');
+  reportUiError('An action failed', message);
+});
+
 init().catch((err) => {
-  document.body.innerHTML = `<pre style="padding:24px;color:#f87171">Failed to start Omnicast:\n${esc(err.stack || err.message)}</pre>`;
+  reportUiError('Omnicast could not start', err?.message || String(err));
 });

@@ -108,6 +108,8 @@ function main() {
       check('the disk image no longer ships the old Install Omnicast.command helper', !fs.existsSync(helper));
       const readme = path.join(mount, 'READ ME.txt');
       check('the disk image no longer ships READ ME.txt', !fs.existsSync(readme));
+      const readmePlain = path.join(mount, 'README.txt');
+      check('the disk image no longer ships README.txt', !fs.existsSync(readmePlain));
 
       if (fs.existsSync(app)) {
         const verify = spawnSync('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app], {

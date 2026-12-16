@@ -18,9 +18,18 @@ const fsp = require('fs/promises');
 const path = require('path');
 
 const { convertJob } = require('./convert');
+const log = require('./log');
 
 /** Errors that are answers, not accidents: retrying them wastes the user's time. */
-const REFUSAL_CODES = new Set(['UNSUPPORTED', 'SAME_FORMAT', 'UNKNOWN_SOURCE', 'DAMAGED', 'SKIP_EXISTING']);
+const REFUSAL_CODES = new Set([
+  'UNSUPPORTED',
+  'SAME_FORMAT',
+  'UNKNOWN_SOURCE',
+  'DAMAGED',
+  'SKIP_EXISTING',
+  'MISSING',
+  'UNREADABLE',
+]);
 
 const MAX_CONCURRENCY = 8;
 
@@ -104,6 +113,13 @@ async function runBatch(jobs, ctx = {}) {
   }
 
   const summary = summarise(results, Date.now() - started);
+  log.timing('batch', summary.elapsedMs, {
+    total: summary.total,
+    done: summary.done,
+    failed: summary.failed,
+    skipped: summary.skipped,
+    cancelled: summary.cancelled,
+  });
   return { results, summary };
 }
 
@@ -141,6 +157,13 @@ async function runOne(job, ctx) {
         },
       });
 
+      const elapsedMs = Date.now() - t0;
+      log.timing('conversion_job', elapsedMs, {
+        target: job?.targetFormat || '',
+        attempt: n,
+        ok: true,
+        engineCount: res.plan?.length || 0,
+      });
       return {
         job,
         ok: true,
@@ -148,11 +171,21 @@ async function runOne(job, ctx) {
         primary: res.primary,
         bytes: res.bytes,
         plan: res.plan,
-        elapsedMs: Date.now() - t0,
+        elapsedMs,
         attempt: n,
       };
     } catch (err) {
       const cancelled = Boolean(ctx.signal?.aborted) || err.name === 'AbortError' || err.code === 'ABORT_ERR';
+      const elapsedMs = Date.now() - t0;
+      if (!cancelled && err.code !== 'SKIP_EXISTING') {
+        log.warn('conversion_job_failed', {
+          target: job?.targetFormat || '',
+          code: err.code || 'ERROR',
+          attempt: n,
+          elapsedMs,
+          error: err.message || 'Conversion failed.',
+        });
+      }
       return {
         job,
         ok: false,
@@ -160,7 +193,7 @@ async function runOne(job, ctx) {
         error: err.message || 'Conversion failed.',
         code: err.code || 'ERROR',
         cancelled,
-        elapsedMs: Date.now() - t0,
+        elapsedMs,
         attempt: n,
         fraction: lastFraction,
       };

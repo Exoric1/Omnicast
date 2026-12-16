@@ -281,7 +281,7 @@ function transformEngine(fmt, platform = process.platform) {
   // rewritten as itself, so it must not be offered that way either.
   if (meta.readOnly) return null;
   if (meta.unsupported) return null;
-  if (meta.cat === 'image') return meta.ext === 'svg' ? null : 'sharp';
+  if (meta.cat === 'image') return fmt === 'svg' ? null : 'sharp';
   if (meta.cat === 'audio' || meta.cat === 'video') return 'ffmpeg';
   // Re-writing a text file as itself is how an encoding or line-ending change
   // is made: same format, different bytes.
