@@ -207,7 +207,7 @@ async function statOf(p) {
  */
 function runProcess(bin, args, opts = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { windowsHide: true, signal: opts.signal });
+    const child = spawn(bin, args, { windowsHide: true, signal: opts.signal, cwd: opts.cwd });
     let stderr = '';
     let stdout = '';
 

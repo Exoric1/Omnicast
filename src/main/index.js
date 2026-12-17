@@ -19,6 +19,7 @@ const settingsStore = require('../core/settings');
 const folder = require('../core/folder');
 const tools = require('./tools');
 const everyday = require('./everyday');
+const tools13 = require('./tools13');
 const { renderHtmlToPdf } = require('./printer');
 const { runDoctor, formatReport } = require('./doctor');
 const cli = require('./cli');
@@ -51,6 +52,30 @@ let sharpState = null;
 /** The tray icon, created only when minimise-to-tray is on. */
 let tray = null;
 let quitting = false;
+/** Paths handed to the app by the Explorer / Finder "Convert with Omnicast" entry. */
+let pendingOpenPaths = [];
+let recordSourceId = '';
+
+/** Deliver paths from the context menu to the window that is already open. */
+function sendOpenPaths(paths) {
+  const list = (paths || []).filter(Boolean);
+  if (!list.length) return;
+  pendingOpenPaths.push(...list);
+  flushOpenPaths();
+}
+
+function flushOpenPaths() {
+  if (!pendingOpenPaths.length) return;
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.webContents || mainWindow.webContents.isDestroyed()) return;
+  if (mainWindow.webContents.isLoading()) return;
+  const paths = pendingOpenPaths;
+  pendingOpenPaths = [];
+  try {
+    mainWindow.webContents.send('files:open', paths);
+  } catch {
+    pendingOpenPaths.push(...paths);
+  }
+}
 
 // Windows uses this to group taskbar entries and show notifications properly.
 app.setAppUserModelId('com.omnicast.app');
@@ -215,6 +240,9 @@ function createWindow() {
   });
 
   mainWindow.loadFile(RENDERER_PATH);
+  mainWindow.webContents.once('did-finish-load', () => {
+    setTimeout(flushOpenPaths, 60);
+  });
   mainWindow.once('ready-to-show', () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
     log.timing('startup_window_ready', Date.now() - PROCESS_STARTED, {
@@ -746,6 +774,15 @@ function registerIpc() {
     if (patch && typeof patch.keepExif === 'boolean') next.keepExif = patch.keepExif;
     if (patch && typeof patch.minimizeToTray === 'boolean') next.minimizeToTray = patch.minimizeToTray;
     if (patch && typeof patch.showUpdatePrompt === 'boolean') next.showUpdatePrompt = patch.showUpdatePrompt;
+    for (const key of [
+      'folderBatchRecursive', 'folderBatchKeepTree', 'targetSizeMB', 'targetSizeFormat',
+      'pasteFormat', 'pasteStripMeta', 'recorderFps', 'recorderGifWidth', 'recorderGifFps',
+      'audioFormat', 'audioLufs', 'archiveFormat', 'archiveExtractBeside',
+      'imageEditorStripMeta', 'imageEditorQuality', 'renamerStart', 'renamerPad',
+      'videoTrimMode', 'videoCrf', 'shredPasses', 'contextMenuInstalled',
+    ]) {
+      if (Object.prototype.hasOwnProperty.call(patch, key)) next[key] = patch[key];
+    }
     if (Object.keys(next).length) {
       await saveSettings(next);
       applyWindowBehavior();
@@ -856,6 +893,19 @@ function registerIpc() {
   handle('tools:makeBundle', long((payload, run) => everyday.makeBundle(payload, run, { host })));
   handle('tools:docsToText', long((payload, run) => everyday.documentsToText(payload, run, { host })));
   handle('tools:cancel', (_e, id) => everyday.cancelRun(id));
+
+  // --- the 13 extra tools ---------------------------------------------------
+  handle('t13:selectSource', (_e, id) => {
+    recordSourceId = cleanString(id, { field: 'source', max: 200, allowEmpty: true });
+    return true;
+  });
+  tools13.registerIpc({
+    handle,
+    long,
+    quick,
+    host,
+    getSettings: () => settings,
+  });
 
   handle('tools:pickSave', async (_e, rawOptions) => {
     const options = validateToolPayload(rawOptions || {});
@@ -1232,6 +1282,7 @@ const CLI_MODE = !DOCTOR_MODE && cli.isCliLaunch(process.argv);
 // `--check-update` asks the shipping build what it would offer right now, then
 // exits: the only way to test the real update path without a window or a click.
 const CHECK_UPDATE_MODE = !DOCTOR_MODE && !CLI_MODE && process.argv.some((a) => a === '--check-update');
+const STARTUP_OPEN_PATHS = CLI_MODE || DOCTOR_MODE ? [] : tools13.parseOpenArgs(process.argv);
 
 // A scripted run must not be turned away by an already open window, and doctor
 // mode is headless, so the single-instance lock belongs to the windowed app.
@@ -1240,7 +1291,9 @@ const gotLock = CLI_MODE || DOCTOR_MODE || CHECK_UPDATE_MODE ? true : app.reques
 if (!gotLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv) => {
+    const incoming = tools13.parseOpenArgs(argv || []);
+    if (incoming.length) sendOpenPaths(incoming);
     if (!mainWindow || mainWindow.isDestroyed()) {
       if (app.isReady()) createWindow();
       return;
@@ -1248,6 +1301,13 @@ if (!gotLock) {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
+  });
+
+  // macOS Finder hands selected files to an app through open-file events.
+  app.on('open-file', (event, filePath) => {
+    event.preventDefault();
+    if (app.isReady() && mainWindow && !mainWindow.isDestroyed()) sendOpenPaths([filePath]);
+    else pendingOpenPaths.push(filePath);
   });
 
   app.whenReady().then(async () => {
@@ -1289,9 +1349,37 @@ if (!gotLock) {
       return;
     }
 
+    // The Screen recorder needs camera-like capture permission for this app's
+    // own window only, and a display source picker for the chosen screen.
+    try {
+      const appUrl = pathToFileURL(RENDERER_PATH).href;
+      session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
+        const allowed = permission === 'media' && wc && wc.getURL && wc.getURL() === appUrl;
+        callback(Boolean(allowed));
+      });
+      session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media');
+    } catch {
+      /* older Electron builds keep the default permission handling */
+    }
+    try {
+      session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+        try {
+          const sources = await require('electron').desktopCapturer.getSources({ types: ['screen', 'window'] });
+          const chosen = sources.find((s) => s.id === recordSourceId) || sources[0];
+          if (chosen) callback({ video: chosen });
+          else callback({});
+        } catch {
+          callback({});
+        }
+      });
+    } catch {
+      /* older Electron builds do not need the handler */
+    }
+
     // The window first, then everything else: a restart shows the app at once.
     buildMenu();
     createWindow();
+    if (STARTUP_OPEN_PATHS.length) sendOpenPaths(STARTUP_OPEN_PATHS);
     startBackgroundWork();
 
     app.on('activate', () => {

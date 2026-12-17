@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; media-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none';" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none';" />
 <title>Omnicast</title>
 <link rel="stylesheet" href="styles.css" />
 <link rel="stylesheet" href="accessibility.css" />
@@ -54,6 +54,23 @@
             <button role="menuitem" data-action="images">Picture toolkit…</button>
             <button role="menuitem" data-action="bundle">Many files → PDF or images…</button>
             <button role="menuitem" data-action="totext">Documents → text…</button>
+            <div class="nav-sep"></div>
+            <button role="menuitem" data-t13="folder">Folder batch convert…</button>
+            <button role="menuitem" data-t13="target">Target size mode…</button>
+            <button role="menuitem" data-t13="paste">Paste to convert…</button>
+            <button role="menuitem" data-t13="merge">Merge and split…</button>
+            <div class="nav-sep"></div>
+            <button role="menuitem" data-t13="pdfedit">PDF editor…</button>
+            <button role="menuitem" data-t13="imageedit">Image editor…</button>
+            <button role="menuitem" data-t13="audio">Audio studio…</button>
+            <button role="menuitem" data-t13="video">Video trimmer…</button>
+            <button role="menuitem" data-t13="renamer">Batch renamer…</button>
+            <div class="nav-sep"></div>
+            <button role="menuitem" data-t13="record">Screen recorder…</button>
+            <button role="menuitem" data-t13="archive">Archive manager…</button>
+            <button role="menuitem" data-t13="shred">File shredder…</button>
+            <button role="menuitem" data-t13="checksum">Checksum…</button>
+            <button role="menuitem" data-t13="context">Explorer and Finder menu…</button>
           </div>
         </div>
 
@@ -427,6 +444,32 @@
         </section>
 
         <section class="settings-section">
+          <h4>Extra tools</h4>
+          <div class="tool-grid">
+            <div class="settings-row"><label for="set-t13-folder-recursive">Folder batch</label><label class="check settings-check"><input type="checkbox" id="set-t13-folder-recursive" checked /> Include subfolders</label></div>
+            <div class="settings-row"><label for="set-t13-folder-tree">Folder output</label><label class="check settings-check"><input type="checkbox" id="set-t13-folder-tree" /> Keep folder tree</label></div>
+            <div class="settings-row"><label for="set-t13-target-mb">Target size (MB)</label><input class="input" id="set-t13-target-mb" type="number" min="1" max="4096" value="25" /></div>
+            <div class="settings-row"><label for="set-t13-target-format">Target image format</label><select class="select" id="set-t13-target-format"><option value="jpg">JPEG</option><option value="png">PNG</option><option value="webp">WebP</option><option value="avif">AVIF</option></select></div>
+            <div class="settings-row"><label for="set-t13-paste-format">Paste format</label><select class="select" id="set-t13-paste-format"><option value="png">PNG</option><option value="jpg">JPEG</option><option value="webp">WebP</option><option value="pdf">PDF</option><option value="bmp">BMP</option><option value="tiff">TIFF</option></select></div>
+            <div class="settings-row"><label for="set-t13-paste-strip">Pasted images</label><label class="check settings-check"><input type="checkbox" id="set-t13-paste-strip" checked /> Strip camera and location data</label></div>
+            <div class="settings-row"><label for="set-t13-rec-fps">Record frames per second</label><input class="input" id="set-t13-rec-fps" type="number" min="5" max="60" value="30" /></div>
+            <div class="settings-row"><label for="set-t13-gif-width">GIF width</label><input class="input" id="set-t13-gif-width" type="number" min="120" max="1920" value="640" /></div>
+            <div class="settings-row"><label for="set-t13-gif-fps">GIF frames per second</label><input class="input" id="set-t13-gif-fps" type="number" min="5" max="30" value="12" /></div>
+            <div class="settings-row"><label for="set-t13-audio-format">Audio format</label><select class="select" id="set-t13-audio-format"><option value="mp3">MP3</option><option value="m4a">M4A (AAC)</option><option value="wav">WAV</option></select></div>
+            <div class="settings-row"><label for="set-t13-audio-lufs">Loudness target</label><input class="input" id="set-t13-audio-lufs" type="number" min="-30" max="-8" value="-16" /><span class="hint">LUFS</span></div>
+            <div class="settings-row"><label for="set-t13-archive-format">Archive format</label><select class="select" id="set-t13-archive-format"><option value="zip">ZIP</option><option value="7z">7z</option></select></div>
+            <div class="settings-row"><label for="set-t13-archive-beside">Extract to</label><label class="check settings-check"><input type="checkbox" id="set-t13-archive-beside" checked /> A folder beside the archive</label></div>
+            <div class="settings-row"><label for="set-t13-image-strip">Image editor</label><label class="check settings-check"><input type="checkbox" id="set-t13-image-strip" checked /> Strip EXIF and location data</label></div>
+            <div class="settings-row"><label for="set-t13-image-quality">Image editor quality</label><input class="input" id="set-t13-image-quality" type="number" min="10" max="100" value="90" /></div>
+            <div class="settings-row"><label for="set-t13-ren-start">Renamer start number</label><input class="input" id="set-t13-ren-start" type="number" min="0" max="999999" value="1" /></div>
+            <div class="settings-row"><label for="set-t13-ren-pad">Renamer digits</label><input class="input" id="set-t13-ren-pad" type="number" min="1" max="8" value="3" /></div>
+            <div class="settings-row"><label for="set-t13-video-mode">Video trimmer mode</label><select class="select" id="set-t13-video-mode"><option value="auto">Auto (copy when safe)</option><option value="copy">Stream copy only</option><option value="reencode">Re-encode</option></select></div>
+            <div class="settings-row"><label for="set-t13-video-crf">Re-encode quality (CRF)</label><input class="input" id="set-t13-video-crf" type="number" min="14" max="35" value="20" /></div>
+            <div class="settings-row"><label for="set-t13-shred-passes">Shred overwrite passes</label><input class="input" id="set-t13-shred-passes" type="number" min="1" max="7" value="3" /></div>
+          </div>
+        </section>
+
+        <section class="settings-section">
           <h4>Updates and checks</h4>
           <p class="hint" id="settings-update-hint">Omnicast updates itself and comes back by itself when an update is installed.</p>
           <div class="settings-actions">
@@ -648,6 +691,361 @@
     </div>
   </div>
 
+  <!-- ================= 1. folder batch convert ================= -->
+  <div class="modal hidden" id="t13-folder-modal" role="dialog" aria-modal="true" aria-label="Folder batch convert">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>Folder batch convert</h2><button class="btn ghost" data-t13-close="t13-folder-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Pick a folder and an output format. Every supported file inside is converted and keeps its original name. Results go to a subfolder named converted unless you choose another folder.</p>
+        <div class="tool-grid">
+          <div class="settings-row"><label for="t13-folder-dir">Source folder</label><input class="input" id="t13-folder-dir" type="text" placeholder="Choose a folder…" spellcheck="false" /><button class="btn" id="t13-folder-choose">Choose…</button></div>
+          <div class="settings-row"><label for="t13-folder-target">Convert to</label><select class="select" id="t13-folder-target"></select></div>
+          <div class="settings-row"><label for="t13-folder-out">Save to</label><input class="input" id="t13-folder-out" type="text" placeholder="converted subfolder inside the source" spellcheck="false" /><button class="btn" id="t13-folder-out-choose">Choose…</button></div>
+        </div>
+        <label class="check"><input type="checkbox" id="t13-folder-recursive" checked /> Include subfolders</label>
+        <label class="check"><input type="checkbox" id="t13-folder-keeptree" /> Keep folder tree</label>
+        <label class="check"><input type="checkbox" id="t13-folder-skip" /> Skip files already converted</label>
+        <div class="modal-actions left"><button class="btn" id="t13-folder-scan">Scan folder</button><span class="hint" id="t13-folder-hint"></span></div>
+        <div class="modal-actions"><button class="btn ghost hidden" id="t13-folder-cancel">Stop</button><button class="btn primary" id="t13-folder-run">Convert folder</button></div>
+        <div class="tool-progress hidden" id="t13-folder-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="t13-folder-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 2. Explorer and Finder menu ================= -->
+  <div class="modal hidden" id="t13-context-modal" role="dialog" aria-modal="true" aria-label="Explorer and Finder menu">
+    <div class="modal-card">
+      <div class="modal-head"><h2>Explorer and Finder menu</h2><button class="btn ghost" data-t13-close="t13-context-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Adds <b>Convert with Omnicast</b> to the right-click menu in Windows Explorer, or to Finder Quick Actions on macOS. Selected files and folders open in Omnicast ready for conversion. Nothing needs administrator rights.</p>
+        <p class="hint" id="t13-context-status">Checking the current state…</p>
+        <div class="modal-actions left"><button class="btn primary" id="t13-context-install">Add menu entry</button><button class="btn ghost" id="t13-context-remove">Remove menu entry</button></div>
+        <div id="t13-context-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 3. target size mode ================= -->
+  <div class="modal hidden" id="t13-target-modal" role="dialog" aria-modal="true" aria-label="Target size mode">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>Target size mode</h2><button class="btn ghost" data-t13-close="t13-target-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Set a maximum size for an image, audio file, video or PDF. Omnicast picks the quality, resolution or bitrate to fit, shows the estimate first, then checks the real size of the saved file.</p>
+        <div class="tool-grid">
+          <div class="settings-row"><label for="t13-target-file">File</label><input class="input" id="t13-target-file" type="text" placeholder="Choose a file…" spellcheck="false" /><button class="btn" id="t13-target-choose">Choose…</button></div>
+          <div class="settings-row"><label for="t13-target-size">Maximum size (MB)</label><input class="input" id="t13-target-size" type="number" min="0.01" step="0.1" value="25" /></div>
+          <div class="settings-row"><label for="t13-target-format">Output format</label><select class="select" id="t13-target-format"><option value="jpg">Image: JPEG</option><option value="png">Image: PNG</option><option value="webp">Image: WebP</option><option value="avif">Image: AVIF</option><option value="mp3">Audio: MP3</option><option value="m4a">Audio: M4A</option><option value="wav">Audio: WAV</option></select></div>
+          <div class="settings-row"><label for="t13-target-out">Save to</label><input class="input" id="t13-target-out" type="text" placeholder="Same folder as the original" spellcheck="false" /><button class="btn" id="t13-target-out-choose">Choose…</button></div>
+        </div>
+        <div class="modal-actions left"><button class="btn" id="t13-target-estimate">Estimate size</button><span class="hint" id="t13-target-status"></span></div>
+        <div class="modal-actions"><button class="btn ghost hidden" id="t13-target-cancel">Stop</button><button class="btn primary" id="t13-target-run">Compress to size</button></div>
+        <div class="tool-progress hidden" id="t13-target-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="t13-target-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 4. paste to convert ================= -->
+  <div class="modal hidden" id="t13-paste-modal" role="dialog" aria-modal="true" aria-label="Paste to convert">
+    <div class="modal-card">
+      <div class="modal-head"><h2>Paste to convert</h2><button class="btn ghost" data-t13-close="t13-paste-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Copy a screenshot or image, then press Ctrl+V (Cmd+V on Mac) or the button below. Omnicast saves a temporary file and converts it right away.</p>
+        <div class="tool-grid">
+          <div class="settings-row"><label for="t13-paste-format">Convert to</label><select class="select" id="t13-paste-format"><option value="png">PNG</option><option value="jpg">JPEG</option><option value="webp">WebP</option><option value="pdf">PDF</option><option value="bmp">BMP</option><option value="tiff">TIFF</option></select></div>
+          <div class="settings-row"><label for="t13-paste-out">Save to</label><input class="input" id="t13-paste-out" type="text" placeholder="Temporary folder" spellcheck="false" /><button class="btn" id="t13-paste-out-choose">Choose…</button></div>
+        </div>
+        <label class="check"><input type="checkbox" id="t13-paste-strip" checked /> Strip camera and location data</label>
+        <div class="modal-actions left"><button class="btn primary" id="t13-paste-go">Paste and convert</button><span class="hint" id="t13-paste-status"></span></div>
+        <div id="t13-paste-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 5. merge and split ================= -->
+  <div class="modal hidden" id="t13-merge-modal" role="dialog" aria-modal="true" aria-label="Merge and split">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>Merge and split</h2><button class="btn ghost" data-t13-close="t13-merge-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Join several PDFs or images into one file, split a PDF by page ranges or pull out chosen pages, and cut an image into parts. The PDF toolkit keeps its own merge and rotate tools as well.</p>
+        <div class="settings-row"><label for="t13-merge-mode">What to do</label><select class="select" id="t13-merge-mode"><option value="join" selected>Join files into one PDF or image</option><option value="pdfsplit">Split or extract PDF pages</option><option value="imgsplit">Split an image into parts</option></select></div>
+        <div class="t13-sub" data-t13-sub="join">
+          <div class="modal-actions left"><button class="btn" id="t13-merge-add">Add files…</button><button class="btn ghost" id="t13-merge-clear">Clear list</button><span class="hint" id="t13-merge-count">No files chosen.</span></div>
+          <div class="kneeboard-items" id="t13-merge-files"></div>
+          <div class="tool-grid">
+            <div class="settings-row"><label for="t13-merge-out">Save as</label><input class="input" id="t13-merge-out" type="text" placeholder="Choose a .pdf or image file…" spellcheck="false" /><button class="btn" id="t13-merge-save">Choose…</button></div>
+            <div class="settings-row"><label for="t13-merge-direction">Image layout</label><select class="select" id="t13-merge-direction"><option value="vertical">Stack vertically</option><option value="horizontal">Place side by side</option><option value="grid">Grid</option></select></div>
+            <div class="settings-row"><label for="t13-merge-cols">Grid columns</label><input class="input" id="t13-merge-cols" type="number" min="1" max="20" value="2" /></div>
+            <div class="settings-row"><label for="t13-merge-gap">Gap (pixels)</label><input class="input" id="t13-merge-gap" type="number" min="0" max="200" value="0" /></div>
+          </div>
+          <div class="modal-actions"><button class="btn ghost hidden" id="t13-merge-cancel">Stop</button><button class="btn primary" id="t13-merge-run">Join</button></div>
+        </div>
+        <div class="t13-sub hidden" data-t13-sub="pdfsplit">
+          <div class="settings-row"><label for="t13-merge-pdf">PDF file</label><input class="input" id="t13-merge-pdf" type="text" placeholder="Choose a PDF…" spellcheck="false" /><button class="btn" id="t13-merge-pdf-choose">Choose…</button></div>
+          <div class="tool-grid">
+            <div class="settings-row"><label for="t13-merge-range">Page ranges</label><input class="input" id="t13-merge-range" type="text" placeholder="1-3,5 (empty = every page)" spellcheck="false" /></div>
+            <div class="settings-row"><label for="t13-merge-pdf-out">Output folder</label><input class="input" id="t13-merge-pdf-out" type="text" placeholder="Same folder as the PDF" spellcheck="false" /><button class="btn" id="t13-merge-pdf-out-choose">Choose…</button></div>
+          </div>
+          <label class="check"><input type="checkbox" id="t13-merge-extract" /> Put the chosen pages into one file instead of splitting</label>
+          <div class="modal-actions"><button class="btn primary" id="t13-merge-pdf-run">Split PDF</button></div>
+        </div>
+        <div class="t13-sub hidden" data-t13-sub="imgsplit">
+          <div class="settings-row"><label for="t13-merge-img">Image file</label><input class="input" id="t13-merge-img" type="text" placeholder="Choose an image…" spellcheck="false" /><button class="btn" id="t13-merge-img-choose">Choose…</button></div>
+          <div class="tool-grid">
+            <div class="settings-row"><label for="t13-merge-rows">Rows</label><input class="input" id="t13-merge-rows" type="number" min="1" max="50" value="2" /></div>
+            <div class="settings-row"><label for="t13-merge-cols2">Columns</label><input class="input" id="t13-merge-cols2" type="number" min="1" max="50" value="2" /></div>
+            <div class="settings-row"><label for="t13-merge-img-out">Output folder</label><input class="input" id="t13-merge-img-out" type="text" placeholder="Same folder as the image" spellcheck="false" /><button class="btn" id="t13-merge-img-out-choose">Choose…</button></div>
+          </div>
+          <div class="modal-actions"><button class="btn primary" id="t13-merge-img-run">Split image</button></div>
+        </div>
+        <div class="tool-progress hidden" id="t13-merge-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="t13-merge-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 6. screen recorder ================= -->
+  <div class="modal hidden" id="t13-record-modal" role="dialog" aria-modal="true" aria-label="Screen recorder">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>Screen recorder</h2><button class="btn ghost" data-t13-close="t13-record-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Record the whole screen or one window. Trim the result and export it as MP4 or an animated GIF. Recording captures video only.</p>
+        <div class="tool-grid">
+          <div class="settings-row"><label for="t13-rec-source">Source</label><select class="select" id="t13-rec-source"><option value="">Loading sources…</option></select><button class="btn" id="t13-rec-refresh">Refresh</button></div>
+          <div class="settings-row"><label for="t13-rec-out">Save exports to</label><input class="input" id="t13-rec-out" type="text" placeholder="Temporary folder" spellcheck="false" /><button class="btn" id="t13-rec-out-choose">Choose…</button></div>
+        </div>
+        <div class="modal-actions left"><button class="btn primary" id="t13-rec-start">Start recording</button><button class="btn danger hidden" id="t13-rec-stop">Stop recording</button><span class="hint" id="t13-rec-status"></span></div>
+        <video id="t13-rec-preview" class="t13-video hidden" controls></video>
+        <div class="tool-grid">
+          <div class="settings-row"><label for="t13-rec-trim-start">Trim start (s)</label><input class="input" id="t13-rec-trim-start" type="number" min="0" step="0.1" value="0" /></div>
+          <div class="settings-row"><label for="t13-rec-trim-end">Trim end (s)</label><input class="input" id="t13-rec-trim-end" type="number" min="0" step="0.1" value="0" /></div>
+          <div class="settings-row"><label for="t13-rec-gif-width">GIF width</label><input class="input" id="t13-rec-gif-width" type="number" min="120" max="1920" value="640" /></div>
+          <div class="settings-row"><label for="t13-rec-gif-fps">GIF FPS</label><input class="input" id="t13-rec-gif-fps" type="number" min="5" max="30" value="12" /></div>
+        </div>
+        <div class="modal-actions"><button class="btn ghost hidden" id="t13-rec-cancel">Stop export</button><button class="btn" id="t13-rec-mp4">Export MP4</button><button class="btn" id="t13-rec-gif">Export GIF</button></div>
+        <div class="tool-progress hidden" id="t13-rec-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="t13-rec-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 7. audio studio ================= -->
+  <div class="modal hidden" id="t13-audio-modal" role="dialog" aria-modal="true" aria-label="Audio studio">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>Audio studio</h2><button class="btn ghost" data-t13-close="t13-audio-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Cut and join audio, pull the soundtrack out of a video, boost quiet recordings and convert between MP3, M4A and WAV.</p>
+        <div class="tool-grid">
+          <div class="settings-row"><label for="t13-audio-mode">What to do</label><select class="select" id="t13-audio-mode"><option value="convert">Convert format</option><option value="cut">Cut a section</option><option value="join">Join clips</option><option value="extract">Extract audio from video</option><option value="normalize">Boost and normalise loudness</option></select></div>
+          <div class="settings-row"><label for="t13-audio-format">Save as</label><select class="select" id="t13-audio-format"><option value="mp3">MP3</option><option value="m4a">M4A (AAC)</option><option value="wav">WAV</option></select></div>
+          <div class="settings-row"><label for="t13-audio-start">Start (seconds)</label><input class="input" id="t13-audio-start" type="number" min="0" step="0.1" value="0" /></div>
+          <div class="settings-row"><label for="t13-audio-end">End (seconds)</label><input class="input" id="t13-audio-end" type="number" min="0" step="0.1" value="0" /></div>
+          <div class="settings-row"><label for="t13-audio-lufs">Loudness target</label><input class="input" id="t13-audio-lufs" type="number" min="-30" max="-8" value="-16" /><span class="hint">LUFS</span></div>
+          <div class="settings-row"><label for="t13-audio-out">Save to</label><input class="input" id="t13-audio-out" type="text" placeholder="Same folder as the original" spellcheck="false" /><button class="btn" id="t13-audio-out-choose">Choose…</button></div>
+        </div>
+        <div class="modal-actions left"><button class="btn" id="t13-audio-add">Add audio or video…</button><button class="btn ghost" id="t13-audio-clear">Clear list</button><span class="hint" id="t13-audio-count">No files chosen.</span></div>
+        <div class="kneeboard-items" id="t13-audio-files"></div>
+        <label class="check"><input type="checkbox" id="t13-audio-normalize" /> Normalise loudness too</label>
+        <div class="modal-actions"><button class="btn ghost hidden" id="t13-audio-cancel">Stop</button><button class="btn primary" id="t13-audio-run">Run</button></div>
+        <div class="tool-progress hidden" id="t13-audio-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="t13-audio-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 8. archive manager ================= -->
+  <div class="modal hidden" id="t13-archive-modal" role="dialog" aria-modal="true" aria-label="Archive manager">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>Archive manager</h2><button class="btn ghost" data-t13-close="t13-archive-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Create ZIP or 7z archives, preview what is inside before extracting, and set a password where the format allows it.</p>
+        <h4>Create an archive</h4>
+        <div class="modal-actions left"><button class="btn" id="t13-arch-add-files">Add files…</button><button class="btn" id="t13-arch-add-folder">Add folder…</button><button class="btn ghost" id="t13-arch-clear">Clear list</button><span class="hint" id="t13-arch-count">Nothing to pack yet.</span></div>
+        <div class="kneeboard-items" id="t13-arch-paths"></div>
+        <div class="tool-grid">
+          <div class="settings-row"><label for="t13-arch-format">Format</label><select class="select" id="t13-arch-format"><option value="zip">ZIP</option><option value="7z">7z (stronger)</option></select></div>
+          <div class="settings-row"><label for="t13-arch-pass-create">Password (optional)</label><input class="input" id="t13-arch-pass-create" type="password" autocomplete="off" /></div>
+          <div class="settings-row"><label for="t13-arch-out">Save archive as</label><input class="input" id="t13-arch-out" type="text" placeholder="Choose a .zip or .7z file…" spellcheck="false" /><button class="btn" id="t13-arch-out-choose">Choose…</button></div>
+        </div>
+        <div class="modal-actions"><button class="btn primary" id="t13-arch-create">Create archive</button></div>
+        <h4>Open or extract an archive</h4>
+        <div class="tool-grid">
+          <div class="settings-row"><label for="t13-arch-file">Archive</label><input class="input" id="t13-arch-file" type="text" placeholder="Choose a .zip, .7z and more…" spellcheck="false" /><button class="btn" id="t13-arch-file-choose">Choose…</button></div>
+          <div class="settings-row"><label for="t13-arch-pass-open">Password (if any)</label><input class="input" id="t13-arch-pass-open" type="password" autocomplete="off" /></div>
+          <div class="settings-row"><label for="t13-arch-extract-to">Extract to</label><input class="input" id="t13-arch-extract-to" type="text" placeholder="A folder beside the archive" spellcheck="false" /><button class="btn" id="t13-arch-extract-choose">Choose…</button></div>
+        </div>
+        <div class="modal-actions left"><button class="btn" id="t13-arch-list">Preview contents</button><button class="btn primary" id="t13-arch-extract">Extract</button><button class="btn ghost hidden" id="t13-arch-cancel">Stop</button><span class="hint" id="t13-arch-status"></span></div>
+        <div class="tool-progress hidden" id="t13-arch-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="t13-arch-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 9. PDF editor ================= -->
+  <div class="modal hidden" id="t13-pdfedit-modal" role="dialog" aria-modal="true" aria-label="PDF editor">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>PDF editor</h2><button class="btn ghost" data-t13-close="t13-pdfedit-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Rotate, reorder and delete pages, fill in form fields, and add a typed or drawn signature. The result is saved as a new PDF unless you tick overwrite.</p>
+        <div class="settings-row"><label for="t13-pdfedit-file">PDF file</label><input class="input" id="t13-pdfedit-file" type="text" placeholder="Choose a PDF…" spellcheck="false" /><button class="btn" id="t13-pdfedit-choose">Choose…</button></div>
+        <p class="hint" id="t13-pdfedit-info">No PDF chosen.</p>
+        <div class="t13-cols">
+          <div>
+            <h4>Pages (in save order)</h4>
+            <div id="t13-pdfedit-pages" class="t13-list"></div>
+            <h4>Form fields</h4>
+            <div id="t13-pdfedit-forms" class="t13-list"><span class="hint">Load a PDF with a form to see its fields.</span></div>
+          </div>
+          <div>
+            <h4>Signature</h4>
+            <div class="tool-grid">
+              <div class="settings-row"><label for="t13-pdfedit-sig-page">Page</label><select class="select" id="t13-pdfedit-sig-page"></select></div>
+              <div class="settings-row"><label for="t13-pdfedit-sig-text">Typed signature</label><input class="input" id="t13-pdfedit-sig-text" type="text" maxlength="120" placeholder="Type a name or note" /></div>
+            </div>
+            <canvas id="t13-pdfedit-sig-canvas" class="t13-canvas" width="360" height="110" aria-label="Draw a signature"></canvas>
+            <div class="modal-actions left"><button class="btn ghost small" id="t13-pdfedit-sig-clear">Clear drawing</button><span class="hint">Draw with the mouse or finger, or type above.</span></div>
+            <div class="tool-grid">
+              <div class="settings-row"><label for="t13-pdfedit-sig-x">Left (%)</label><input class="input" id="t13-pdfedit-sig-x" type="number" min="0" max="99" value="62" /></div>
+              <div class="settings-row"><label for="t13-pdfedit-sig-y">Top (%)</label><input class="input" id="t13-pdfedit-sig-y" type="number" min="0" max="99" value="82" /></div>
+              <div class="settings-row"><label for="t13-pdfedit-sig-w">Width (%)</label><input class="input" id="t13-pdfedit-sig-w" type="number" min="2" max="100" value="30" /></div>
+              <div class="settings-row"><label for="t13-pdfedit-sig-h">Height (%)</label><input class="input" id="t13-pdfedit-sig-h" type="number" min="2" max="100" value="12" /></div>
+            </div>
+            <label class="check"><input type="checkbox" id="t13-pdfedit-overwrite" /> Overwrite the original PDF instead of saving a new one</label>
+          </div>
+        </div>
+        <div class="modal-actions"><button class="btn primary" id="t13-pdfedit-save">Save PDF</button></div>
+        <div id="t13-pdfedit-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 10. image editor ================= -->
+  <div class="modal hidden" id="t13-imageedit-modal" role="dialog" aria-modal="true" aria-label="Image editor">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>Image editor</h2><button class="btn ghost" data-t13-close="t13-imageedit-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Crop, rotate, resize and mark up a screenshot, then save a clean copy with EXIF, location and camera data removed.</p>
+        <div class="settings-row"><label for="t13-img-file">Image</label><input class="input" id="t13-img-file" type="text" placeholder="Choose an image…" spellcheck="false" /><button class="btn" id="t13-img-choose">Choose…</button></div>
+        <p class="hint" id="t13-img-info">No image chosen.</p>
+        <div class="t13-cols">
+          <div>
+            <canvas id="t13-img-canvas" class="t13-canvas t13-img-canvas" width="520" height="340" aria-label="Image preview and markup"></canvas>
+            <div class="modal-actions left"><button class="btn ghost small" id="t13-img-undo">Undo mark</button><button class="btn ghost small" id="t13-img-clear">Clear marks</button><span class="hint" id="t13-img-hint">Pick a markup tool, then drag on the preview.</span></div>
+          </div>
+          <div>
+            <div class="tool-grid">
+              <div class="settings-row"><label>Rotate</label><div class="modal-actions left"><button class="btn small" id="t13-img-rot-l">Left 90</button><button class="btn small" id="t13-img-rot-r">Right 90</button></div></div>
+              <div class="settings-row"><label for="t13-img-rw">Resize width</label><input class="input" id="t13-img-rw" type="number" min="1" placeholder="original" /></div>
+              <div class="settings-row"><label for="t13-img-rh">Resize height</label><input class="input" id="t13-img-rh" type="number" min="1" placeholder="keep shape" /></div>
+              <div class="settings-row"><label for="t13-img-crop-l">Crop left</label><input class="input" id="t13-img-crop-l" type="number" min="0" value="0" /></div>
+              <div class="settings-row"><label for="t13-img-crop-t">Crop top</label><input class="input" id="t13-img-crop-t" type="number" min="0" value="0" /></div>
+              <div class="settings-row"><label for="t13-img-crop-w">Crop width</label><input class="input" id="t13-img-crop-w" type="number" min="1" placeholder="full" /></div>
+              <div class="settings-row"><label for="t13-img-crop-h">Crop height</label><input class="input" id="t13-img-crop-h" type="number" min="1" placeholder="full" /></div>
+              <div class="settings-row"><label for="t13-img-tool">Markup tool</label><select class="select" id="t13-img-tool"><option value="pen">Pen</option><option value="rect">Rectangle</option><option value="arrow">Arrow</option><option value="text">Text</option></select></div>
+              <div class="settings-row"><label for="t13-img-color">Colour</label><input class="input" id="t13-img-color" type="color" value="#ff3b30" /></div>
+              <div class="settings-row"><label for="t13-img-size">Line / text size</label><input class="input" id="t13-img-size" type="number" min="1" max="60" value="4" /></div>
+              <div class="settings-row"><label for="t13-img-text">Text</label><input class="input" id="t13-img-text" type="text" maxlength="120" placeholder="Text to place on click" /></div>
+              <div class="settings-row"><label for="t13-img-format">Save as</label><select class="select" id="t13-img-format"><option value="png">PNG</option><option value="jpg">JPEG</option><option value="webp">WebP</option><option value="avif">AVIF</option></select></div>
+              <div class="settings-row"><label for="t13-img-quality">Quality</label><input class="input" id="t13-img-quality" type="number" min="10" max="100" value="90" /></div>
+            </div>
+            <label class="check"><input type="checkbox" id="t13-img-strip" checked /> Strip EXIF, location and camera data before saving</label>
+            <div class="modal-actions"><button class="btn primary" id="t13-img-save">Save copy</button></div>
+          </div>
+        </div>
+        <div id="t13-img-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 11. batch renamer ================= -->
+  <div class="modal hidden" id="t13-renamer-modal" role="dialog" aria-modal="true" aria-label="Batch renamer">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>Batch renamer</h2><button class="btn ghost" data-t13-close="t13-renamer-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Rename every file in a folder with find and replace or auto numbering. Every new name is shown first. Existing files are never overwritten, and name collisions get a number.</p>
+        <div class="settings-row"><label for="t13-ren-dir">Folder</label><input class="input" id="t13-ren-dir" type="text" placeholder="Choose a folder…" spellcheck="false" /><button class="btn" id="t13-ren-choose">Choose…</button></div>
+        <div class="tool-grid">
+          <div class="settings-row"><label for="t13-ren-mode">Method</label><select class="select" id="t13-ren-mode"><option value="replace">Find and replace</option><option value="number">Auto numbering</option></select></div>
+          <div class="settings-row"><label for="t13-ren-find">Find</label><input class="input" id="t13-ren-find" type="text" placeholder="Text in the name" /></div>
+          <div class="settings-row"><label for="t13-ren-replace">Replace with</label><input class="input" id="t13-ren-replace" type="text" placeholder="New text" /></div>
+          <div class="settings-row"><label for="t13-ren-prefix">Prefix</label><input class="input" id="t13-ren-prefix" type="text" /></div>
+          <div class="settings-row"><label for="t13-ren-suffix">Suffix</label><input class="input" id="t13-ren-suffix" type="text" /></div>
+          <div class="settings-row"><label for="t13-ren-start">Start number</label><input class="input" id="t13-ren-start" type="number" min="0" value="1" /></div>
+          <div class="settings-row"><label for="t13-ren-pad">Digits</label><input class="input" id="t13-ren-pad" type="number" min="1" max="8" value="3" /></div>
+          <div class="settings-row"><label for="t13-ren-ext">Only these files</label><input class="input" id="t13-ren-ext" type="text" placeholder="e.g. jpg (empty = all)" spellcheck="false" /></div>
+        </div>
+        <div class="modal-actions left"><button class="btn" id="t13-ren-preview">Preview names</button><span class="hint" id="t13-ren-status"></span></div>
+        <div id="t13-ren-list" class="t13-list"></div>
+        <div class="modal-actions"><button class="btn primary" id="t13-ren-apply" disabled>Rename all</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 12. video trimmer ================= -->
+  <div class="modal hidden" id="t13-video-modal" role="dialog" aria-modal="true" aria-label="Video trimmer">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>Video trimmer</h2><button class="btn ghost" data-t13-close="t13-video-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Cut a clip to a start and end, or join several clips. Omnicast copies the streams without re-encoding when the cut is keyframe-safe or the clips match, and re-encodes with sensible defaults when they do not.</p>
+        <div class="settings-row"><label for="t13-vid-mode">What to do</label><select class="select" id="t13-vid-mode"><option value="trim" selected>Trim one clip</option><option value="join">Join several clips</option></select></div>
+        <div class="t13-sub" data-t13-sub="trim">
+          <div class="settings-row"><label for="t13-vid-file">Video</label><input class="input" id="t13-vid-file" type="text" placeholder="Choose a video…" spellcheck="false" /><button class="btn" id="t13-vid-choose">Choose…</button></div>
+          <div class="tool-grid">
+            <div class="settings-row"><label for="t13-vid-start">Start (seconds)</label><input class="input" id="t13-vid-start" type="number" min="0" step="0.1" value="0" /></div>
+            <div class="settings-row"><label for="t13-vid-end">End (seconds)</label><input class="input" id="t13-vid-end" type="number" min="0" step="0.1" value="0" /></div>
+            <div class="settings-row"><label for="t13-vid-format">Output format</label><select class="select" id="t13-vid-format"><option value="mp4">MP4</option><option value="mkv">MKV</option><option value="mov">MOV</option><option value="webm">WebM</option></select></div>
+            <div class="settings-row"><label for="t13-vid-cutmode">Cut method</label><select class="select" id="t13-vid-cutmode"><option value="auto">Auto (copy when safe)</option><option value="copy">Stream copy</option><option value="reencode">Re-encode</option></select></div>
+            <div class="settings-row"><label for="t13-vid-out">Save to</label><input class="input" id="t13-vid-out" type="text" placeholder="Same folder as the clip" spellcheck="false" /><button class="btn" id="t13-vid-out-choose">Choose…</button></div>
+          </div>
+          <p class="hint" id="t13-vid-info">No video chosen.</p>
+          <div class="modal-actions"><button class="btn primary" id="t13-vid-run">Trim clip</button></div>
+        </div>
+        <div class="t13-sub hidden" data-t13-sub="join">
+          <div class="modal-actions left"><button class="btn" id="t13-vid-add">Add clips…</button><button class="btn ghost" id="t13-vid-clear">Clear list</button><span class="hint" id="t13-vid-count">No clips chosen.</span></div>
+          <div class="kneeboard-items" id="t13-vid-files"></div>
+          <div class="settings-row"><label for="t13-vid-join-out">Save joined clip to</label><input class="input" id="t13-vid-join-out" type="text" placeholder="Same folder as the first clip" spellcheck="false" /><button class="btn" id="t13-vid-join-out-choose">Choose…</button></div>
+          <div class="modal-actions"><button class="btn primary" id="t13-vid-join-run">Join clips</button></div>
+        </div>
+        <div class="modal-actions left"><button class="btn ghost hidden" id="t13-vid-cancel">Stop</button><span class="hint" id="t13-vid-status"></span></div>
+        <div class="tool-progress hidden" id="t13-vid-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="t13-vid-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 13a. file shredder ================= -->
+  <div class="modal hidden" id="t13-shred-modal" role="dialog" aria-modal="true" aria-label="File shredder">
+    <div class="modal-card">
+      <div class="modal-head"><h2>File shredder</h2><button class="btn ghost" data-t13-close="t13-shred-modal">Close</button></div>
+      <div class="modal-body">
+        <div class="inspect-warn"><b>This permanently destroys files.</b> Each file is overwritten with random data, then removed. There is no undo. On solid-state drives and cloud-synced folders, wear levelling or old copies may keep data that this tool cannot reach.</div>
+        <div class="modal-actions left"><button class="btn" id="t13-shred-add">Add files…</button><button class="btn ghost" id="t13-shred-clear">Clear list</button><span class="hint" id="t13-shred-count">No files chosen.</span></div>
+        <div class="kneeneeboard-items" id="t13-shred-files"></div>
+        <div class="settings-row"><label for="t13-shred-passes">Overwrite passes</label><input class="input" id="t13-shred-passes" type="number" min="1" max="7" value="3" /><span class="hint">1 to 7 random passes</span></div>
+        <div class="modal-actions"><button class="btn ghost hidden" id="t13-shred-cancel">Stop</button><button class="btn danger" id="t13-shred-run">Shred files</button></div>
+        <div class="tool-progress hidden" id="t13-shred-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="t13-shred-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 13b. checksum ================= -->
+  <div class="modal hidden" id="t13-checksum-modal" role="dialog" aria-modal="true" aria-label="Checksum">
+    <div class="modal-card">
+      <div class="modal-head"><h2>Checksum</h2><button class="btn ghost" data-t13-close="t13-checksum-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Compute the SHA-256 of a file and compare it with the value published by the person who shared it. A matching value means the file is byte-for-byte the same. Nothing is changed.</p>
+        <div class="settings-row"><label for="t13-sum-file">File</label><input class="input" id="t13-sum-file" type="text" placeholder="Choose a file…" spellcheck="false" /><button class="btn" id="t13-sum-choose">Choose…</button></div>
+        <div class="settings-row"><label for="t13-sum-algorithm">Algorithm</label><select class="select" id="t13-sum-algorithm"><option value="sha256" selected>SHA-256</option><option value="sha512">SHA-512</option><option value="sha1">SHA-1</option><option value="md5">MD5</option></select></div>
+        <div class="modal-actions left"><button class="btn primary" id="t13-sum-run">Compute checksum</button><span class="hint" id="t13-sum-status"></span></div>
+        <div id="t13-sum-result"></div>
+        <div class="settings-row"><label for="t13-sum-compare">Published value</label><input class="input" id="t13-sum-compare" type="text" placeholder="Paste the value to compare" spellcheck="false" /></div>
+        <p class="hint" id="t13-sum-compare-result"></p>
+      </div>
+    </div>
+  </div>
+
   <!-- ================= format reference ================= -->
   <div class="modal hidden" id="formats-modal" role="dialog" aria-modal="true" aria-label="Supported formats">
     <div class="modal-card">
@@ -723,5 +1121,6 @@
   <div class="toasts" id="toasts" role="status" aria-live="polite" aria-atomic="false"></div>
 
   <script src="app.js"></script>
+  <script src="tools13.js"></script>
 </body>
 </html>
