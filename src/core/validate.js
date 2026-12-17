@@ -102,23 +102,27 @@ function validateJobsPayload(payload) {
 }
 
 /** Walk arbitrary tool payloads, enforcing plain objects, bounded strings and lists. */
-function cleanPayload(value, depth = 0) {
+function cleanPayload(value, depth = 0, keyName = '') {
   if (depth > 6) throw new Error('The request is nested too deeply.');
   if (value === null || value === undefined) return value;
   if (typeof value === 'boolean' || typeof value === 'number') {
     if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('The request contains an invalid number.');
     return value;
   }
-  if (typeof value === 'string') return cleanString(value, { field: 'request', max: 4096, allowEmpty: true });
+  if (typeof value === 'string') {
+    // A drawn signature travels as a PNG data URL, so that one field is longer.
+    const max = keyName === 'dataUrl' ? 2000000 : 4096;
+    return cleanString(value, { field: 'request', max, allowEmpty: true });
+  }
   if (Array.isArray(value)) {
     if (value.length > MAX_JOBS) throw new Error('The request has too many entries.');
-    return value.map((v) => cleanPayload(v, depth + 1));
+    return value.map((v) => cleanPayload(v, depth + 1, keyName));
   }
   if (!isPlainObject(value)) throw new Error('The request contains an unsupported value.');
   const out = {};
   for (const [key, v] of Object.entries(value)) {
-    if (DANGEROUS_KEYS.has(key) || !/^[A-Za-z0-9_]{1,60}$/.test(key)) continue;
-    out[key] = cleanPayload(v, depth + 1);
+    if (DANGEROUS_KEYS.has(key) || !/^[A-Za-z0-9_ .-]{1,120}$/.test(key)) continue;
+    out[key] = cleanPayload(v, depth + 1, key);
   }
   return out;
 }

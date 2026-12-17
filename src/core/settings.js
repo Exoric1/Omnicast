@@ -36,7 +36,44 @@ function defaults() {
     keepExif: false,
     minimizeToTray: false,
     showUpdatePrompt: true,
+    // --- the 13 extra tools ------------------------------------------------
+    folderBatchRecursive: true,
+    folderBatchKeepTree: false,
+    targetSizeMB: 25,
+    targetSizeFormat: 'jpg',
+    pasteFormat: 'png',
+    pasteStripMeta: true,
+    recorderFps: 30,
+    recorderGifWidth: 640,
+    recorderGifFps: 12,
+    audioFormat: 'mp3',
+    audioLufs: -16,
+    archiveFormat: 'zip',
+    archiveExtractBeside: true,
+    imageEditorStripMeta: true,
+    imageEditorQuality: 90,
+    renamerStart: 1,
+    renamerPad: 3,
+    videoTrimMode: 'auto',
+    videoCrf: 20,
+    shredPasses: 3,
+    contextMenuInstalled: false,
   };
+}
+
+const T13_BOOL = [
+  'folderBatchRecursive',
+  'folderBatchKeepTree',
+  'pasteStripMeta',
+  'archiveExtractBeside',
+  'imageEditorStripMeta',
+  'contextMenuInstalled',
+];
+
+function clampInt(v, min, max, fallback) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
 }
 
 const CONFLICT = ['rename', 'overwrite', 'ask'];
@@ -62,6 +99,22 @@ function sanitise(raw) {
   if (typeof raw.keepExif === 'boolean') base.keepExif = raw.keepExif;
   if (typeof raw.minimizeToTray === 'boolean') base.minimizeToTray = raw.minimizeToTray;
   if (typeof raw.showUpdatePrompt === 'boolean') base.showUpdatePrompt = raw.showUpdatePrompt;
+  for (const key of T13_BOOL) if (typeof raw[key] === 'boolean') base[key] = raw[key];
+  base.targetSizeMB = clampInt(raw.targetSizeMB, 1, 4096, base.targetSizeMB);
+  if (['jpg', 'png', 'webp', 'avif'].includes(raw.targetSizeFormat)) base.targetSizeFormat = raw.targetSizeFormat;
+  if (['png', 'jpg', 'webp', 'pdf', 'bmp', 'tiff'].includes(raw.pasteFormat)) base.pasteFormat = raw.pasteFormat;
+  base.recorderFps = clampInt(raw.recorderFps, 5, 60, base.recorderFps);
+  base.recorderGifWidth = clampInt(raw.recorderGifWidth, 120, 1920, base.recorderGifWidth);
+  base.recorderGifFps = clampInt(raw.recorderGifFps, 5, 30, base.recorderGifFps);
+  if (['mp3', 'm4a', 'wav'].includes(raw.audioFormat)) base.audioFormat = raw.audioFormat;
+  base.audioLufs = clampInt(raw.audioLufs, -30, -8, base.audioLufs);
+  if (['zip', '7z'].includes(raw.archiveFormat)) base.archiveFormat = raw.archiveFormat;
+  base.imageEditorQuality = clampInt(raw.imageEditorQuality, 10, 100, base.imageEditorQuality);
+  base.renamerStart = clampInt(raw.renamerStart, 0, 999999, base.renamerStart);
+  base.renamerPad = clampInt(raw.renamerPad, 1, 8, base.renamerPad);
+  if (['auto', 'copy', 'reencode'].includes(raw.videoTrimMode)) base.videoTrimMode = raw.videoTrimMode;
+  base.videoCrf = clampInt(raw.videoCrf, 14, 35, base.videoCrf);
+  base.shredPasses = clampInt(raw.shredPasses, 1, 7, base.shredPasses);
 
   if (Array.isArray(raw.recent)) {
     base.recent = raw.recent

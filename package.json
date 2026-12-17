@@ -43,14 +43,15 @@
     "check:mac-artifacts": "node scripts/verify-mac-build.js",
     "release:assets": "node scripts/release-assets.js",
     "check:features": "electron scripts/feature-check.js",
-    "test": "node --test test/formats.test.js test/convert.test.js test/support.test.js test/settings-presets.test.js",
+    "test": "node --test test/formats.test.js test/convert.test.js test/support.test.js test/settings-presets.test.js && node scripts/tools13-check.js",
     "check:app-smoke": "electron scripts/app-smoke.js",
     "check:regression": "electron scripts/regression-check.js",
     "check:window": "electron scripts/window-check.js",
     "check:icon": "node scripts/icon-check.js",
     "release": "node scripts/release.js",
     "check:update-read": "node scripts/update-read-check.js",
-    "check:1.4": "node scripts/v14-check.js"
+    "check:1.4": "node scripts/v14-check.js",
+    "check:13": "node scripts/tools13-check.js"
   },
   "build": {
     "appId": "com.omnicast.app",
@@ -75,6 +76,7 @@
     "asarUnpack": [
       "**/node_modules/ffmpeg-static/**",
       "**/node_modules/ffprobe-static/**",
+      "**/node_modules/7zip-bin/**",
       "**/node_modules/sharp/**",
       "**/node_modules/@img/**",
       "**/node_modules/@napi-rs/**",
@@ -181,6 +183,7 @@
   "dependencies": {
     "@iarna/toml": "^2.2.5",
     "@napi-rs/canvas": "^1.0.9",
+    "7zip-bin": "^5.2.0",
     "docx": "^9.8.1",
     "electron-updater": "^6.8.9",
     "exceljs": "^4.4.0",
