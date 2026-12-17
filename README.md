@@ -502,9 +502,9 @@ leaves a file out or offers a target that would fail.
 
 ### Tools
 
-Five tools stay in **Tools**, each in its own panel. Removed tools are gone
-completely: rename, find duplicates, sim toolkit, livery resizer, kneeboard builder,
-supported formats in Tools, keyboard shortcuts sheet, checksum checker and archive tool.
+The everyday tools stay in **Tools**, each in its own panel. The old removed
+tools stay gone: find duplicates, sim toolkit, livery resizer, kneeboard builder,
+supported formats in Tools and the keyboard shortcuts sheet.
 
 * **PDF toolkit** (*Tools → PDF toolkit…*). Merge in order, split into one file per
   page or range, extract a range, rotate pages by 90, 180 or 270 degrees, delete
@@ -523,6 +523,53 @@ supported formats in Tools, keyboard shortcuts sheet, checksum checker and archi
 
 Long jobs report progress in the panel and have a **Stop** button that cancels the
 work at once, so the window never freezes.
+
+### Extra tool panels
+
+A second group in **Tools** adds 13 more panels. Each one has its own controls
+and defaults in **Settings → Extra tools**.
+
+* **Folder batch convert** (*Tools → Folder batch convert…*). Point at a folder,
+  pick an output format and convert every supported file inside. Choose
+  subfolders on or off, keep the folder tree or flatten it, and see progress plus
+  a per-file result list. Original file names are kept.
+* **Explorer and Finder menu** (*Tools → Explorer and Finder menu…*). Adds
+  **Convert with Omnicast** to the Windows Explorer right-click menu or Finder
+  Quick Actions on macOS. Selected files and folders open in Omnicast ready to
+  convert, and a second launch hands the paths to the window that is already open.
+* **Target size mode** (*Tools → Target size mode…*). Set a maximum size in MB
+  for an image, audio file, video or PDF. Omnicast estimates the output first,
+  then adjusts quality, resolution or bitrate to fit and verifies the real size.
+* **Paste to convert** (*Tools → Paste to convert…* or Ctrl+V / Cmd+V). Copied
+  screenshots and images are saved to a temporary file and converted right away.
+* **Merge and split** (*Tools → Merge and split…*). Join PDFs and images into one
+  PDF, join images vertically, side by side or in a grid, split a PDF by page
+  ranges or extract chosen pages, and split an image into a grid of parts.
+* **Screen recorder** (*Tools → Screen recorder…*). Record the whole screen or
+  one window, preview it, trim the start and end, then export MP4 or an animated
+  GIF. Uses Chromium screen capture and the bundled FFmpeg.
+* **Audio studio** (*Tools → Audio studio…*). Cut and join audio, extract the
+  audio from a video, boost quiet recordings with loudness normalisation, and
+  convert between MP3, M4A and WAV.
+* **Archive manager** (*Tools → Archive manager…*). Create ZIP and 7z archives
+  from files and folders, preview contents before extracting, and use a password
+  (ZIP AES-256 and 7z encrypted headers). Unsafe paths are refused.
+* **PDF editor** (*Tools → PDF editor…*). Rotate, reorder and delete pages, fill
+  in form fields, and add a typed or drawn signature. Saves as a new PDF unless
+  overwrite is ticked.
+* **Image editor** (*Tools → Image editor…*). Crop, rotate, resize, mark up a
+  screenshot with pen, rectangle, arrow or text, and strip EXIF, location and
+  camera data before saving.
+* **Batch renamer** (*Tools → Batch renamer…*). Rename a folder with find and
+  replace or auto numbering. Every new name is previewed first, collisions get a
+  number, and existing files are never overwritten.
+* **Video trimmer** (*Tools → Video trimmer…*). Trim a clip by start and end, or
+  join clips. Stream copy is used when the cut is keyframe-safe or the clips are
+  compatible, with a sensible re-encode fallback.
+* **File shredder** (*Tools → File shredder…*). Overwrites each file with random
+  data for one to seven passes, then removes it. This is permanent.
+* **Checksum** (*Tools → Checksum…*). Computes SHA-256 (and SHA-512, SHA-1 or
+  MD5) for a file and compares it with a published value.
 
 ### Text files: encoding and line endings
 
