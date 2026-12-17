@@ -6,7 +6,6 @@ subtitles, ebooks, data files and flight-sim files — by chaining small bundled
 engines. Drop in any mix of files, pick what you want them to become, and convert.
 Everything runs locally: no uploads, no accounts, no API keys and no terminal.
 
-![Omnicast main window showing the queue, target picker and options](docs/preview.png)
 
 **Installers:** [the latest release](https://github.com/Exoric1/Omnicast/releases/latest) — one release carries both platforms:
 
