@@ -1814,59 +1814,6 @@ async function checksumFile(payload, run) {
   }
 }
 
-module.exports = {
-  // 1
-  folderScan,
-  folderBatch,
-  // 2
-  parseOpenArgs,
-  contextStatus,
-  contextInstall,
-  windowsContextCommands,
-  windowsContextRemoveCommands,
-  workflowXml,
-  workflowInfoPlist,
-  macServiceDir,
-  // 3
-  kindOf,
-  targetEstimate,
-  targetRun,
-  // 4
-  pasteConvert,
-  // 5
-  imageMerge,
-  imageSplit,
-  mergeFiles,
-  // 6
-  recordSave,
-  recordExport,
-  // 7
-  audioStudio,
-  // 8
-  sevenZipPath,
-  archiveList,
-  archiveExtract,
-  packArchive,
-  // 9
-  pdfEditorInfo,
-  pdfEditorSave,
-  // 10
-  imageEditInfo,
-  imageEditSave,
-  annotationSvg,
-  // 11
-  buildRenamePlan,
-  applyRename,
-  // 12
-  videoProbe,
-  videoTrim,
-  videoJoin,
-  // 13
-  shredFiles,
-  checksumFile,
-  uniquePath,
-};
-
 // ---------------------------------------------------------------------------
 // IPC registration (kept at the bottom so the pure helpers above can be used
 // from plain Node without Electron).
@@ -1982,3 +1929,57 @@ function registerIpc({ handle, long, quick, host, getSettings, onIncoming }) {
   });
   void onIncoming;
 }
+
+module.exports = {
+  // 1
+  folderScan,
+  folderBatch,
+  // 2
+  parseOpenArgs,
+  contextStatus,
+  contextInstall,
+  windowsContextCommands,
+  windowsContextRemoveCommands,
+  workflowXml,
+  workflowInfoPlist,
+  macServiceDir,
+  // 3
+  kindOf,
+  targetEstimate,
+  targetRun,
+  // 4
+  pasteConvert,
+  // 5
+  imageMerge,
+  imageSplit,
+  mergeFiles,
+  // 6
+  recordSave,
+  recordExport,
+  // 7
+  audioStudio,
+  // 8
+  sevenZipPath,
+  archiveList,
+  archiveExtract,
+  packArchive,
+  // 9
+  pdfEditorInfo,
+  pdfEditorSave,
+  // 10
+  imageEditInfo,
+  imageEditSave,
+  annotationSvg,
+  // 11
+  buildRenamePlan,
+  applyRename,
+  // 12
+  videoProbe,
+  videoTrim,
+  videoJoin,
+  // 13
+  shredFiles,
+  checksumFile,
+  uniquePath,
+  registerIpc,
+};

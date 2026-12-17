@@ -1,7 +1,7 @@
 {
   "name": "omnicast",
   "productName": "Omnicast",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Convert any file to any other file type - offline, on your desktop.",
   "main": "src/main/index.js",
   "repository": {
@@ -43,7 +43,7 @@
     "check:mac-artifacts": "node scripts/verify-mac-build.js",
     "release:assets": "node scripts/release-assets.js",
     "check:features": "electron scripts/feature-check.js",
-    "test": "node --test test/formats.test.js test/convert.test.js test/support.test.js test/settings-presets.test.js && node scripts/tools13-check.js",
+    "test": "node --test test/formats.test.js test/convert.test.js test/support.test.js test/settings-presets.test.js && node scripts/tools13-check.js && node scripts/startup-check.js",
     "check:app-smoke": "electron scripts/app-smoke.js",
     "check:regression": "electron scripts/regression-check.js",
     "check:window": "electron scripts/window-check.js",
