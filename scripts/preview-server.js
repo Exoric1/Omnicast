@@ -230,7 +230,7 @@ function buildStub() {
       videoTrim: () => Promise.resolve({ ok: true, output: 'C:\\\\Users\\\\you\\\\Videos\\\\clip-trim.mp4', mode: 'copy', duration: 5, size: 4200000 }),
       videoJoin: () => Promise.resolve({ ok: true, output: 'C:\\\\Users\\\\you\\\\Videos\\\\joined.mp4', mode: 'copy', duration: 12, size: 9200000 }),
       shred: () => Promise.resolve({ ok: true, shredded: 1, results: [{ ok: true, path: 'C:\\\\Temp\\\\secret.txt', passes: 3, bytes: 1200 }] }),
-      checksum: () => Promise.resolve({ ok: true, name: 'Omnicast-Setup-1.4.1.exe', size: 82000000, algorithm: 'sha256', hash: '3f2b8c1d9e4a7f6b0c5d2e1a8f7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b' }),
+      checksum: () => Promise.resolve({ ok: true, name: 'Omnicast-Setup-1.5.0.exe', size: 82000000, algorithm: 'sha256', hash: '3f2b8c1d9e4a7f6b0c5d2e1a8f7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b' }),
       cancel: () => Promise.resolve({ ok: true }),
       onOpenFiles: () => () => {},
       onToolProgress: () => () => {},

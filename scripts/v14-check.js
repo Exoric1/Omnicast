@@ -490,7 +490,7 @@ async function main() {
         /Open Anyway/.test(releaseAssets) &&
         !/Install Omnicast\.command/.test(releaseAssets.replace(/const helper[^\n]*/g, ''))
     );
-    check('the release check script is wired into package.json', pkg.scripts['check:1.4'] === 'node scripts/v14-check.js' && pkg.version === '1.4.1');
+    check('the release check script is wired into package.json', pkg.scripts['check:1.4'] === 'node scripts/v14-check.js' && pkg.version === '1.5.0');
   }
 
   await fsp.rm(TMP, { recursive: true, force: true }).catch(() => {});
