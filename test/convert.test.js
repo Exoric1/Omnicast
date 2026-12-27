@@ -178,5 +178,20 @@ test('friendly errors name common damage in plain words', () => {
   const msg = friendlyError(err);
   assert.match(msg, /incomplete or damaged/i);
   assert.equal(err.code, 'DAMAGED');
-  assert.equal(friendlyError(new Error('plain failure')), 'plain failure');
+});
+
+test('unmatched engine errors get a plain sentence and keep detail off the screen', () => {
+  const odd = new Error('Invalid array length at C:\\Users\\Ryan\\AppData\\clip.mp4');
+  const msg = friendlyError(odd, 'holiday clip.mp4');
+  assert.equal(msg, 'Could not convert "holiday clip.mp4"; try another copy or choose another format.');
+  assert.equal(odd.lastResort, true);
+  assert.equal(odd.code, undefined);
+  assert.match(odd.engineDetail, /Invalid array length/);
+  assert.ok(!odd.engineDetail.includes('C:\\Users'));
+  assert.ok(!/Invalid array length|sharp|ffmpeg|C:\\/i.test(msg));
+  assert.equal(friendlyError(new Error(''), 'empty.bin'), 'Could not convert "empty.bin"; try another copy or choose another format.');
+
+  const plain = new Error('This file has no subtitle track to extract.');
+  assert.equal(friendlyError(plain, 'clip.mp4'), 'This file has no subtitle track to extract.');
+  assert.equal(plain.lastResort, undefined);
 });

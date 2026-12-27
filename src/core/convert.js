@@ -130,10 +130,27 @@ function redactPaths(text) {
 }
 
 /**
+ * A message the engines already wrote for people, such as "This file has no
+ * subtitle track to extract." Those pass through untouched. Raw library text
+ * (single words, stack lines, error codes, paths) does not.
+ */
+function isPlainEngineMessage(message) {
+  const text = String(message || '').trim();
+  if (!text || /[\r\n]/.test(text)) return false;
+  if (/^[A-Za-z]?Error\b|\b(?:ENOENT|EACCES|EPERM|EBUSY|ENOSPC|EINVAL|EPIPE|EZOOM|SIG[A-Z]+)\b/i.test(text)) return false;
+  if (/(?:Cannot read propert|is not a function|undefined is not|null is not|Command failed|spawn |exit(?:ed)? (?:with )?code|Invalid array length|allocation failed|out of memory|ffmpeg|ffprobe|libvips|sharp|stderr|stdout|\b[A-Za-z]:\\|(?:^|[\s("'`])\/(?:[^\s"'<>|/]+\/)+)/i.test(text)) return false;
+  if (/\.[cm]?js\b|\.json\b|\.dll\b|\.dylib\b|\.exe\b/i.test(text)) return false;
+  const words = text.split(/\s+/).filter(Boolean).length;
+  return words >= 4 && /^[A-Z"'\u201c]/.test(text) && /[.!?]$/.test(text);
+}
+
+/**
  * A readable sentence for a failed conversion, with the engine's text kept.
  * The error object is tagged as damaged so nothing retries it pointlessly.
+ * Any technical error no pattern matches gets a plain last-resort sentence that
+ * names the file and gives a next step; the engine's own words stay in the log.
  */
-function friendlyError(err) {
+function friendlyError(err, fileName) {
   const message = String(err?.message || 'The conversion failed.');
   if (err?.code === 'UNSUPPORTED' || err?.code === 'SAME_FORMAT' || err?.code === 'UNKNOWN_SOURCE') return message;
   for (const [pattern, text] of DAMAGE_PATTERNS) {
@@ -147,7 +164,16 @@ function friendlyError(err) {
     }
     return `${text}${detail ? ` (${detail.slice(0, 160)})` : ''}`;
   }
-  return redactPaths(message) || message;
+  if (isPlainEngineMessage(message)) return redactPaths(message);
+  const technical = redactPaths(message) || 'The engine gave no detail.';
+  if (err && typeof err === 'object') {
+    err.engineDetail = technical;
+    err.lastResort = true;
+  }
+  const base = path.basename(String(fileName || '').trim());
+  const safe = base.replace(/[\r\n\t"]/g, ' ').trim();
+  const shown = safe ? `"${safe.length > 80 ? `${safe.slice(0, 77)}…` : safe}"` : 'the file';
+  return `Could not convert ${shown}; try another copy or choose another format.`;
 }
 
 /**
@@ -366,8 +392,21 @@ async function convertJob(job, ctx = {}) {
       // the step that failed and keep the original error for the log.
       const label = engines.ENGINE_INFO[step.engine]?.label || step.engine;
       err.stage = { engine: step.engine, label, from: step.from, to: step.to, step: i + 1, totalSteps: total };
-      const readable = friendlyError(err);
-      err.message = `${readable} (while converting ${step.from} to ${step.to} with ${label}, step ${i + 1} of ${total})`;
+      const readable = friendlyError(err, path.basename(inputPath));
+      if (err.lastResort) {
+        // The window gets one plain sentence. The engine's own error stays in
+        // the local log file, where it helps without confusing anyone.
+        err.message = readable;
+        log.warn('conversion_error', {
+          error: err.engineDetail || 'The engine gave no detail.',
+          file: path.basename(inputPath),
+          code: err.code || 'ERROR',
+          engine: step.engine,
+          step: `${i + 1}/${total}`,
+        });
+      } else {
+        err.message = `${readable} (while converting ${step.from} to ${step.to} with ${label}, step ${i + 1} of ${total})`;
+      }
       throw err;
     }
 
@@ -449,6 +488,7 @@ module.exports = {
   resolveOutputPath,
   plainOutputPath,
   friendlyError,
+  isPlainEngineMessage,
   unrecognisedMessage,
   unsupportedReason,
 };

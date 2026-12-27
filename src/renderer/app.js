@@ -647,6 +647,14 @@ async function ingest(items) {
     log('info', `${skipped} file${skipped === 1 ? '' : 's'} already in the queue.`);
   }
 
+  // A drop that changes nothing still needs an answer: without it the same
+  // file can be dropped again and again with no sign that it was already there.
+  if (!added && skipped && !folders.length) {
+    toast('Already in the queue', `${skipped} file${skipped === 1 ? ' is' : 's are'} already in the list; nothing was added.`);
+  } else if (added && skipped) {
+    toast('Files added', `${added} added; ${skipped} already in the queue.`, 'ok');
+  }
+
   for (const dir of folders) await addFolder(dir);
 
   renderGlobalTargets();
