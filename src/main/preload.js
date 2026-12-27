@@ -137,4 +137,21 @@ contextBridge.exposeInMainWorld('omnicast', {
     onOpenFiles: subscribe('files:open'),
     onToolProgress: subscribe('tools:progress'),
   },
+
+  // --- the tools added in 1.5.2 --------------------------------------------
+  t15: {
+    ocr: (p) => ipcRenderer.invoke('t15:ocr', p),
+    watchList: () => ipcRenderer.invoke('t15:watchList'),
+    watchAdd: (p) => ipcRenderer.invoke('t15:watchAdd', p),
+    watchRemove: (p) => ipcRenderer.invoke('t15:watchRemove', p),
+    watchStart: () => ipcRenderer.invoke('t15:watchStart'),
+    watchStop: () => ipcRenderer.invoke('t15:watchStop'),
+    watchClearLog: () => ipcRenderer.invoke('t15:watchClearLog'),
+    burnSubs: (p) => ipcRenderer.invoke('t15:burnSubs', p),
+    musicRead: (p) => ipcRenderer.invoke('t15:musicRead', p),
+    musicSave: (p) => ipcRenderer.invoke('t15:musicSave', p),
+    imageCleanup: (p) => ipcRenderer.invoke('t15:imageCleanup', p),
+    cancel: (id) => ipcRenderer.invoke('tools:cancel', id),
+    onToolProgress: subscribe('tools:progress'),
+  },
 });

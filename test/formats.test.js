@@ -106,7 +106,10 @@ test('planner refuses impossible pairs and unavailable platform formats', () => 
   const imageToAudio = planRoute('png', 'mp3', { platform: 'win32' });
   assert.equal(imageToAudio.ok, false);
   assert.match(imageToAudio.reason, /no audio/i);
-  assert.match(impossibleReason('png', 'txt'), /no text layer/i);
+  const ocrRoute = planRoute('png', 'txt', { platform: 'win32' });
+  assert.equal(ocrRoute.ok, true);
+  assert.equal(ocrRoute.steps[0].engine, 'ocr');
+  assert.match(impossibleReason('png', 'srt'), /only become plain text/i);
 
   const icoOnMac = planRoute('png', 'ico', { platform: 'darwin' });
   assert.equal(icoOnMac.ok, false);
@@ -133,7 +136,8 @@ test('reachable targets include chained formats and exclude nonsense', () => {
   const imageReach = reachableTargets('png', 'win32');
   assert.ok(imageReach.has('jpg'));
   assert.ok(!imageReach.has('mp3'));
-  assert.ok(!imageReach.has('txt'));
+  assert.ok(imageReach.has('txt'));
+  assert.equal(imageReach.get('txt')[0].engine, 'ocr');
 });
 
 test('target helpers keep only shared reachable formats', () => {

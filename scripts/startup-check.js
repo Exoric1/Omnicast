@@ -102,6 +102,38 @@ const src = fs.readFileSync(INDEX, 'utf8');
   );
 }
 
+// The same guard for the 1.5.2 tools: tools15.registerIpc and every t15 channel.
+{
+  const tools15 = require(path.join(ROOT, 'src/main/tools15.js'));
+  check('tools15.registerIpc is exported as a function', typeof tools15.registerIpc === 'function');
+  const refs = [...new Set([...src.matchAll(/\btools15\.(\w+)/g)].map((x) => x[1]))];
+  const absent = refs.filter((r) => typeof tools15[r] !== 'function');
+  check(
+    'every tools15 function called by main/index.js is exported',
+    absent.length === 0,
+    absent.length ? absent.join(', ') : refs.join(', ')
+  );
+
+  const registered15 = new Set();
+  tools15.registerIpc({
+    handle: (channel) => registered15.add(channel),
+    long: (fn) => fn,
+    quick: (fn) => fn,
+    host: {},
+    getSettings: () => ({}),
+    setSettings: async () => ({}),
+  });
+  const preload = fs.readFileSync(PRELOAD, 'utf8');
+  const wanted15 = [...new Set([...preload.matchAll(/ipcRenderer\.invoke\('(t15:[\w-]+)'/g)].map((x) => x[1]))];
+  const notHandled15 = wanted15.filter((c) => !registered15.has(c));
+  check(
+    'tools15.registerIpc registers every new tool channel preload calls',
+    wanted15.length >= 10 && notHandled15.length === 0,
+    notHandled15.length ? notHandled15.join(', ') : `${wanted15.length} channels`
+  );
+  tools15.shutdownWatch();
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} startup checks passed.`);
 process.exit(failed.length ? 1 : 0);

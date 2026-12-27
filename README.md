@@ -267,7 +267,8 @@ text field keeps its commas, `{\an8}`-style override blocks are dropped and
 
 A movie can hand over the subtitle track it is carrying: `film.mkv → film.srt`.
 The track is copied out, not guessed. A picture track (PGS on a Blu-ray, DVD
-subpictures) is refused by name, because turning it into text needs OCR.
+subpictures) is refused by name, because turning those into text needs subtitle
+OCR, which is not part of this app.
 
 `.srt` and `.vtt` convert to each other and to text, Markdown, HTML and PDF.
 Scene-release subtitles from the usual places arrive with CRLF endings, ASS
@@ -438,7 +439,8 @@ loaded file's real name, size, type, a preview or thumbnail where possible, and 
 short list of what it can become. **Tools** carries Inspect a file, the PDF toolkit,
 the Picture toolkit, Many files → PDF or images, and Documents → text. **View**
 carries zoom and full screen; **Formats** stays a button on the top bar, and
-**Settings** and **About** are buttons beside it.
+**Settings** and **About** are buttons beside it. The extra panels from 1.4 and the
+five new tools from 1.5.2 live under **Tools** as well.
 
 On macOS the platform menu bar stays, because that is where a Mac user looks for
 those. The two menus drive the same functions.
@@ -570,6 +572,40 @@ and defaults in **Settings → Extra tools**.
   data for one to seven passes, then removes it. This is permanent.
 * **Checksum** (*Tools → Checksum…*). Computes SHA-256 (and SHA-512, SHA-1 or
   MD5) for a file and compares it with a published value.
+
+### Tools added in 1.5.2
+
+* **OCR** (*Tools → OCR text from pictures and scans…*). Reads words from
+  pictures, scans and image-only PDFs into readable text with the bundled
+  offline Tesseract engine and bundled English language data. Save results as
+  plain text or Markdown beside each file or in a chosen folder, see the text in
+  the panel and copy it. A file that is not a picture or PDF, or a picture with
+  no readable words, is reported plainly instead of writing an empty file.
+  Pictures also offer **Text**, **Markdown** and **HTML** as queue targets
+  through OCR; a PDF with no text layer now becomes text through OCR as well.
+* **Watch folders** (*Tools → Watch folders…*). Choose folders to watch, pick a
+  saved preset and an output folder, then start or stop watching. New supported
+  files dropped into a watched folder are converted with that preset and saved
+  to the chosen output. The panel lists every watched folder and a log of each
+  conversion with a **Show file** button. Files already in the folder are left
+  alone, and the output folder is never watched back. The watch list and its
+  start/stop state are kept between launches.
+* **Burn subtitles into video** (*Tools → Burn subtitles into video…*). Burn an
+  `.srt`, `.vtt` or `.ass` file into a video as visible words, with a chosen font
+  and size. The picture is re-encoded and the sound is copied. An empty or
+  unreadable subtitle file is refused in plain words.
+* **Music tag editor** (*Tools → Music tag editor…*). View and edit title, artist,
+  album, track, year and cover art on MP3, M4A, FLAC, OGG, Opus and WAV files.
+  Saving copies the audio streams without re-encoding; the file is replaced only
+  when the save succeeds. Cover art works in MP3, M4A and FLAC, and can be
+  chosen from a picture or removed.
+* **Image cleanup** (*Tools → Image cleanup…*, also reachable from the Image
+  editor). Remove a plain or near-plain background with a tolerance control and
+  upscale pictures 2×, 3× or 4× with the Lanczos filter and optional gentle
+  sharpening. Works offline with the bundled image engine, outputs PNG, JPEG,
+  WebP or AVIF, shows how many pixels were cleared and previews the result.
+  Just like the image editor, the old **13 extra panels** and every earlier
+  conversion stay unchanged.
 
 ### Text files: encoding and line endings
 
@@ -952,6 +988,11 @@ and is regenerated from `.smoke/shots/ui.png` after `npm run check:ui`.
 - **Window/progress (`check:window`):** three window sizes with no overflow or
   clipped rows, loading and empty-folder notices, and a slow AV1 conversion while
   counting animation frames and progress movements before cancelling cleanly.
+- **New tools (`check:15`):** offline OCR on a picture and an image-only PDF
+  (also through the queue), watch-folder preset conversion with start/stop and
+  log, subtitle burning verified on a real video frame, music tags on MP3, M4A,
+  FLAC and OGG with an audio-stream hash proving no re-encode, and background
+  removal plus upscaling on real pictures.
 - **Existing suites:** `npm run smoke` (235 conversions and CLI cases), matrix,
   layout, tools, UI, features, 1.4, update and scale checks.
 
@@ -1019,7 +1060,10 @@ unusable, or an `app-update.yml` missing from the package, is a hard failure.
   Electron without a rebuild — verified by the diagnostics check.
 - `ffmpeg.exe`, `ffprobe.exe` and `pdfjs-dist` are unpacked out of `app.asar`
   (executables cannot run from inside an archive, and the ESM loader cannot read
-  one). `bins.js` and `pdf.js` rewrite the paths accordingly.
+  one). `bins.js` and `pdf.js` rewrite the paths accordingly. The offline OCR
+  engine (`tesseract.js`, `tesseract.js-core`, its small runtime modules and the
+  bundled `@tesseract.js-data/eng` language data) is unpacked for the same reason:
+  the OCR worker thread runs from `app.asar.unpacked`.
 - The installer is ~175 MB, dominated by the bundled FFmpeg binaries
   (80 MB ffmpeg + 61 MB ffprobe). `ffprobe` is only used for durations and stream
   detection; dropping it in favour of parsing `ffmpeg -i` output would cut roughly

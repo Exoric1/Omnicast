@@ -263,17 +263,25 @@ async function runMatrix() {
       return 'array of tables, named after the file';
     },
   });
-  await check('a picture is not offered as a source of sound or text', async () => {
+  await check('a picture can become text through OCR but never sound', async () => {
     const audio = planRoute('png', 'mp3');
     const text = planRoute('png', 'txt');
     if (audio.ok || !/no audio track/.test(audio.reason)) throw new Error(`png -> mp3: ${audio.reason}`);
-    if (text.ok || !/no text layer/.test(text.reason)) throw new Error(`png -> txt: ${text.reason}`);
+    if (!text.ok || !text.steps.some((s) => s.engine === 'ocr')) throw new Error(`png -> txt: ${text.reason || 'not routed through OCR'}`);
+    if (planRoute('png', 'mp3').ok) throw new Error('png -> mp3 must still be refused');
     if (!planRoute('wav', 'mp3').ok) throw new Error('wav -> mp3 must still work');
     if (!planRoute('mp4', 'mp3').ok) throw new Error('mp4 -> mp3 must still work');
-    return 'refused up front, with a reason';
+    return 'OCR text route offered; sound refused up front';
   });
-  await convert('sample.png', 'txt', 'a picture has no text layer to extract', {
-    expectError: /has no text layer/,
+  await convert('ocr-text.png', 'txt', 'a picture with words becomes text through OCR', {
+    verify: async (file) => {
+      const out = await fsp.readFile(file, 'utf8');
+      if (!/Omnicast OCR/i.test(out)) throw new Error(`OCR text missing, got: ${out.slice(0, 80)}`);
+      return 'text read offline';
+    },
+  });
+  await convert('ocr-blank.png', 'txt', 'a picture with no words is refused plainly by OCR', {
+    expectError: /No readable text was found/,
   });
 
   log('\nBlu-ray remux (HDR HEVC 10-bit, DD+ 5.1, subtitles)');
@@ -722,13 +730,17 @@ async function runMatrix() {
     const reach = reachableTargets('png');
     if (!reach.has('mappack')) throw new Error('a picture should be packable');
     // The whole point of the rule: a picture can be described by a pack, but a
-    // pack cannot turn a picture into text or sound.
-    if (reach.has('txt')) throw new Error('png reached txt by way of a pack');
+    // pack cannot turn a picture into text or sound. A picture does now reach
+    // text through OCR, so make sure that route never goes through a pack.
+    const text = planRoute('png', 'txt');
+    if (!text.ok || text.steps.length !== 1 || text.steps[0].engine !== 'ocr') {
+      throw new Error(`png -> txt should be OCR only, got ${text.ok ? text.steps.map((s) => s.engine).join('>') : text.reason}`);
+    }
     if (planRoute('png', 'mp3').ok) throw new Error('png reached audio by way of a pack');
     if (planRoute('png', 'csv').ok) throw new Error('png reached records by way of a pack');
     const via = planRoute('mappack', 'pdf');
     if (!via.ok) throw new Error('a pack should still be readable as a typeset document');
-    return `png -> mappack only; mappack -> pdf via ${via.steps.map((s) => s.engine).join('>')}`;
+    return `png -> txt is OCR only; mappack -> pdf via ${via.steps.map((s) => s.engine).join('>')}`;
   });
 }
 

@@ -479,10 +479,18 @@ async function pdftext(input, inFmt, output, outFmt, opts, ctx) {
   }
   await dispose();
 
-  // A PDF with no text layer is a scan or a picture — writing an empty file
-  // would look like success, so it is reported as what it is.
+  // A PDF with no text layer is a scan or a picture. The bundled OCR engine
+  // reads its pages so a scan still becomes real text; if there are no words
+  // on the pages either, OCR says so plainly instead of writing an empty file.
   if (!pages.some((p) => p.trim())) {
-    throw new Error('This PDF has no text to extract: it contains images but no text layer (it may be a scan).');
+    const ocr = require('../ocr');
+    const res = await ocr.ocrFile(input, {
+      format: 'pdf',
+      signal: ctx?.signal,
+      onProgress: (p, note) => onProgress(Math.min(0.99, 0.15 + 0.85 * (Number(p) || 0)), note),
+    });
+    pages.length = 0;
+    for (const page of res.pages) pages.push(page.text);
   }
 
   if (outFmt === 'txt') {
@@ -659,4 +667,4 @@ async function pdfimage(input, inFmt, output, outFmt, opts, ctx) {
   return { outputPath: outputs[0], outputs };
 }
 
-module.exports = { img2pdf, html2pdf, pdftext, pdfimage, cbzToPdf, textPdf, toHtmlDocument, parseCsv, rowsToTable, escapeHtml, htmlToText, pdfTextToHtml, PAGE_SIZES };
+module.exports = { openPdf, img2pdf, html2pdf, pdftext, pdfimage, cbzToPdf, textPdf, toHtmlDocument, parseCsv, rowsToTable, escapeHtml, htmlToText, pdfTextToHtml, PAGE_SIZES };

@@ -34,6 +34,9 @@ const SUBTITLE = F.SUBTITLES;
 // (PGS, DVD) need OCR, which is not bundled, so only text tracks are offered.
 const SUB_EXTRACT = ['srt', 'vtt'];
 const SHEET = ['xlsx'];
+// Rasters the bundled OCR engine can read: every picture except the source-only
+// texture and Apple icon containers.
+const OCR_IMAGES = F.IMAGES.filter((k) => !['dds', 'icns'].includes(k));
 
 // A map pack is a container: something to put files into, or to read files out
 // of. It is deliberately never a waypoint on the way to somewhere else, because
@@ -77,6 +80,11 @@ const EDGES = [
 
   // --- image -> svg (bitmap tracing) ---------------------------------------
   { engine: 'trace', from: ['png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff'], to: ['svg'] },
+
+  // --- picture -> text (OCR) -----------------------------------------------
+  // Pictures become plain text with the bundled OCR engine. Markdown and HTML
+  // are reached from that text through the ordinary text engine.
+  { engine: 'ocr', from: OCR_IMAGES, to: ['txt'] },
 
   // --- anything visual/textual -> pdf --------------------------------------
   { engine: 'img2pdf', from: IMAGE_SHARP_READ, to: ['pdf'] },
@@ -189,8 +197,14 @@ function impossibleReason(src, dst) {
   // words of its own: pulling the picture's text out would need OCR, and its
   // sound would need speech-to-text. Neither is bundled.
   if (srcCat === 'video' && SUB_EXTRACT.includes(dst)) return null;
-  if (['image', 'video', 'audio'].includes(srcCat) && F.TEXTUAL_TARGETS.includes(dst)) {
-    return `${F.meta(src).label} has no text layer to extract (no OCR or speech-to-text engine is bundled).`;
+  // Pictures reach text through OCR. Plain text, Markdown and HTML are the
+  // text forms OCR results are offered in; other textual formats are not.
+  if (srcCat === 'image' && ['txt', 'md', 'html'].includes(dst)) return null;
+  if (srcCat === 'image' && F.TEXTUAL_TARGETS.includes(dst)) {
+    return `${F.meta(src).label} can only become plain text, Markdown or HTML through OCR.`;
+  }
+  if (['video', 'audio'].includes(srcCat) && F.TEXTUAL_TARGETS.includes(dst)) {
+    return `${F.meta(src).label} has no text layer to extract (no speech-to-text engine is bundled).`;
   }
   // A comic archive holds pictures. Its text lives in the artwork, so the only
   // honest document it can become is a PDF of those pages — anything else would
@@ -361,6 +375,7 @@ module.exports = {
   DATA_PLAIN,
   SIM_TEXT,
   SIM_OUT,
+  OCR_IMAGES,
   MARKUP,
   SUBTITLE,
   SUB_EXTRACT,

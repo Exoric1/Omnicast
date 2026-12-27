@@ -14,6 +14,7 @@ const text = require('./text');
 const archive = require('./archive');
 const sim = require('./sim');
 const dds = require('./dds');
+const ocr = require('./ocr');
 
 /**
  * The engine registry.
@@ -36,6 +37,7 @@ const REGISTRY = {
   html2pdf: pdf.html2pdf,
   pdftext: pdf.pdftext,
   pdfimage: pdf.pdfimage,
+  ocr: ocr.run,
   cbz2pdf: pdf.cbzToPdf,
 
   docxread: office.docxread,
@@ -87,6 +89,7 @@ const ENGINE_INFO = {
   html2pdf: { label: 'Chromium print engine', blurb: 'Markup and data to typeset PDF' },
   pdftext: { label: 'PDF reader', blurb: 'Extract text, HTML or Markdown from PDF' },
   pdfimage: { label: 'PDF rasteriser', blurb: 'Render PDF pages to images' },
+  ocr: { label: 'OCR (Tesseract)', blurb: 'Read text from pictures and scans offline' },
   cbz2pdf: { label: 'Comic book composer', blurb: 'Lay .cbz pages out as a PDF' },
   docxread: { label: 'Mammoth', blurb: 'Read Word documents' },
   docxwrite: { label: 'docx', blurb: 'Write Word documents' },

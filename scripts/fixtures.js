@@ -313,6 +313,13 @@ async function buildFixtures() {
   await fsp.writeFile(path.join(FIX, 'logo.svg'), svgSource);
   await sharp(Buffer.from(svgSource)).png().toFile(path.join(FIX, 'sample.png'));
   await sharp(Buffer.from(svgSource)).jpeg({ quality: 90 }).toFile(path.join(FIX, 'sample.jpg'));
+  // Pictures for the OCR checks: one with clear words, one blank.
+  const ocrSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="220">
+  <rect width="100%" height="100%" fill="#ffffff"/>
+  <text x="40" y="140" font-family="Arial, Helvetica, sans-serif" font-size="72" font-weight="700" fill="#000000">Omnicast OCR Test 2026</text>
+</svg>`;
+  await sharp(Buffer.from(ocrSvg)).png().toFile(path.join(FIX, 'ocr-text.png'));
+  await sharp({ create: { width: 320, height: 200, channels: 3, background: '#ffffff' } }).png().toFile(path.join(FIX, 'ocr-blank.png'));
   await sharp(Buffer.from(svgSource)).flatten({ background: '#ffffff' }).toFile(path.join(FIX, 'sample.tiff'));
 
   // High dynamic range rasters. libvips in this build has no reader for either,

@@ -20,6 +20,7 @@ const folder = require('../core/folder');
 const tools = require('./tools');
 const everyday = require('./everyday');
 const tools13 = require('./tools13');
+const tools15 = require('./tools15');
 const { renderHtmlToPdf } = require('./printer');
 const { runDoctor, formatReport } = require('./doctor');
 const cli = require('./cli');
@@ -328,6 +329,9 @@ function startBackgroundWork() {
       applyWindowBehavior();
       broadcastSettings();
       log.timing('settings_load', Date.now() - settingsStarted, {});
+      // Watch folders that were running when the app closed start again now
+      // that the saved list has been read.
+      if (settings.watchRunning) tools15.resumeWatch().catch(() => {});
     })
     .catch((err) => log.warn('settings_load_failed', { error: (err && err.message) || String(err) }));
 
@@ -907,6 +911,20 @@ function registerIpc() {
     getSettings: () => settings,
   });
 
+  // --- the 1.5.2 tools: OCR, watch folders, subtitle burn, tags, cleanup ---
+  tools15.registerIpc({
+    handle,
+    long,
+    quick,
+    host,
+    getSettings: () => settings,
+    setSettings: async (patch) => {
+      await saveSettings(patch);
+      broadcastSettings();
+      return settings;
+    },
+  });
+
   handle('tools:pickSave', async (_e, rawOptions) => {
     const options = validateToolPayload(rawOptions || {});
     const res = await dialog.showSaveDialog(mainWindow, {
@@ -1411,6 +1429,11 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     quitting = true;
+    try {
+      tools15.shutdownWatch();
+    } catch {
+      /* watchers already closed */
+    }
     if (tray) {
       try {
         tray.destroy();

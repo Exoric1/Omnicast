@@ -58,6 +58,10 @@ function defaults() {
     videoCrf: 20,
     shredPasses: 3,
     contextMenuInstalled: false,
+    // --- the 1.5.2 tools ---------------------------------------------------
+    // [{ id, dir, presetId, presetName, outputDir }] and whether they are running.
+    watchFolders: [],
+    watchRunning: false,
   };
 }
 
@@ -115,6 +119,19 @@ function sanitise(raw) {
   if (['auto', 'copy', 'reencode'].includes(raw.videoTrimMode)) base.videoTrimMode = raw.videoTrimMode;
   base.videoCrf = clampInt(raw.videoCrf, 14, 35, base.videoCrf);
   base.shredPasses = clampInt(raw.shredPasses, 1, 7, base.shredPasses);
+  if (typeof raw.watchRunning === 'boolean') base.watchRunning = raw.watchRunning;
+  if (Array.isArray(raw.watchFolders)) {
+    base.watchFolders = raw.watchFolders
+      .filter((f) => f && typeof f === 'object' && typeof f.id === 'string' && typeof f.dir === 'string' && f.dir)
+      .slice(0, 50)
+      .map((f) => ({
+        id: String(f.id).slice(0, 80),
+        dir: f.dir,
+        presetId: typeof f.presetId === 'string' ? f.presetId.slice(0, 80) : '',
+        presetName: typeof f.presetName === 'string' ? f.presetName.slice(0, 80) : '',
+        outputDir: typeof f.outputDir === 'string' ? f.outputDir : '',
+      }));
+  }
 
   if (Array.isArray(raw.recent)) {
     base.recent = raw.recent

@@ -54,16 +54,21 @@
             <button role="menuitem" data-action="images">Picture toolkit…</button>
             <button role="menuitem" data-action="bundle">Many files → PDF or images…</button>
             <button role="menuitem" data-action="totext">Documents → text…</button>
+            <button role="menuitem" data-t15="ocr">OCR text from pictures and scans…</button>
             <div class="nav-sep"></div>
             <button role="menuitem" data-t13="folder">Folder batch convert…</button>
+            <button role="menuitem" data-t15="watch">Watch folders…</button>
             <button role="menuitem" data-t13="target">Target size mode…</button>
             <button role="menuitem" data-t13="paste">Paste to convert…</button>
             <button role="menuitem" data-t13="merge">Merge and split…</button>
             <div class="nav-sep"></div>
             <button role="menuitem" data-t13="pdfedit">PDF editor…</button>
             <button role="menuitem" data-t13="imageedit">Image editor…</button>
+            <button role="menuitem" data-t15="cleanup">Image cleanup (background and upscale)…</button>
             <button role="menuitem" data-t13="audio">Audio studio…</button>
+            <button role="menuitem" data-t15="tags">Music tag editor…</button>
             <button role="menuitem" data-t13="video">Video trimmer…</button>
+            <button role="menuitem" data-t15="subs">Burn subtitles into video…</button>
             <button role="menuitem" data-t13="renamer">Batch renamer…</button>
             <div class="nav-sep"></div>
             <button role="menuitem" data-t13="record">Screen recorder…</button>
@@ -950,7 +955,7 @@
               <div class="settings-row"><label for="t13-img-quality">Quality</label><input class="input" id="t13-img-quality" type="number" min="10" max="100" value="90" /></div>
             </div>
             <label class="check"><input type="checkbox" id="t13-img-strip" checked /> Strip EXIF, location and camera data before saving</label>
-            <div class="modal-actions"><button class="btn primary" id="t13-img-save">Save copy</button></div>
+            <div class="modal-actions"><button class="btn" id="t13-img-cleanup">Remove background or upscale…</button><button class="btn primary" id="t13-img-save">Save copy</button></div>
           </div>
         </div>
         <div id="t13-img-result"></div>
@@ -1046,6 +1051,120 @@
     </div>
   </div>
 
+  <!-- ================= 14. OCR ================= -->
+  <div class="modal hidden" id="t15-ocr-modal" role="dialog" aria-modal="true" aria-label="OCR text from pictures and scans">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>OCR text from pictures and scans</h2><button class="btn ghost" data-t15-close="t15-ocr-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Read words from pictures, scans and image-only PDFs into a text file. The OCR engine runs on this computer with bundled English language data. If a file has no readable text, Omnicast says so plainly.</p>
+        <div class="modal-actions left"><button class="btn" id="t15-ocr-add">Add pictures or PDFs…</button><button class="btn ghost" id="t15-ocr-clear">Clear list</button><span class="hint" id="t15-ocr-count">No files chosen.</span></div>
+        <div class="kneeneeboard-items" id="t15-ocr-files"></div>
+        <div class="tool-grid">
+          <div class="settings-row"><label for="t15-ocr-format">Save as</label><select class="select" id="t15-ocr-format"><option value="txt">Plain text (.txt)</option><option value="md">Markdown (.md)</option></select></div>
+          <div class="settings-row"><label for="t15-ocr-out">Save to</label><input class="input" id="t15-ocr-out" type="text" placeholder="Same folder as each file" spellcheck="false" /><button class="btn" id="t15-ocr-out-choose">Choose…</button></div>
+        </div>
+        <div class="modal-actions"><button class="btn ghost hidden" id="t15-ocr-cancel">Stop</button><button class="btn primary" id="t15-ocr-run">Read text</button></div>
+        <div class="tool-progress hidden" id="t15-ocr-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="t15-ocr-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 15. watch folders ================= -->
+  <div class="modal hidden" id="t15-watch-modal" role="dialog" aria-modal="true" aria-label="Watch folders">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>Watch folders</h2><button class="btn ghost" data-t15-close="t15-watch-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Choose folders to watch. When a new supported file lands in one, Omnicast converts it with the chosen preset and saves the result to the chosen output folder. Files already in the folder are left alone. Start and stop watching at any time.</p>
+        <div class="tool-grid">
+          <div class="settings-row"><label for="t15-watch-dir">Folder</label><input class="input" id="t15-watch-dir" type="text" placeholder="Choose a folder…" spellcheck="false" /><button class="btn" id="t15-watch-dir-choose">Choose…</button></div>
+          <div class="settings-row"><label for="t15-watch-preset">Preset</label><select class="select" id="t15-watch-preset"></select></div>
+          <div class="settings-row"><label for="t15-watch-out">Save to</label><input class="input" id="t15-watch-out" type="text" placeholder="converted subfolder inside the watched folder" spellcheck="false" /><button class="btn" id="t15-watch-out-choose">Choose…</button></div>
+        </div>
+        <div class="modal-actions left"><button class="btn" id="t15-watch-add">Add folder</button><span class="hint" id="t15-watch-hint"></span></div>
+        <div id="t15-watch-folders" class="t13-list"></div>
+        <div class="modal-actions left"><button class="btn primary" id="t15-watch-start">Start watching</button><button class="btn" id="t15-watch-stop">Stop watching</button><span class="hint" id="t15-watch-status"></span></div>
+        <div class="modal-actions left"><b>Converted files</b><button class="btn ghost small" id="t15-watch-clearlog">Clear log</button></div>
+        <div id="t15-watch-log" class="t13-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 16. burn subtitles ================= -->
+  <div class="modal hidden" id="t15-subs-modal" role="dialog" aria-modal="true" aria-label="Burn subtitles into video">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>Burn subtitles into video</h2><button class="btn ghost" data-t15-close="t15-subs-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Burn an .srt, .vtt or .ass subtitle file into a video so the words are always visible on screen. The picture is re-encoded; the sound is copied as it is.</p>
+        <div class="settings-row"><label for="t15-subs-video">Video</label><input class="input" id="t15-subs-video" type="text" placeholder="Choose a video…" spellcheck="false" /><button class="btn" id="t15-subs-video-choose">Choose…</button></div>
+        <div class="settings-row"><label for="t15-subs-file">Subtitles</label><input class="input" id="t15-subs-file" type="text" placeholder="Choose an .srt, .vtt or .ass file…" spellcheck="false" /><button class="btn" id="t15-subs-file-choose">Choose…</button></div>
+        <div class="tool-grid">
+          <div class="settings-row"><label for="t15-subs-font">Font</label><input class="input" id="t15-subs-font" type="text" maxlength="60" value="Arial" /></div>
+          <div class="settings-row"><label for="t15-subs-size">Font size</label><input class="input" id="t15-subs-size" type="number" min="10" max="96" value="24" /></div>
+          <div class="settings-row"><label for="t15-subs-out">Save to</label><input class="input" id="t15-subs-out" type="text" placeholder="Same folder as the video" spellcheck="false" /><button class="btn" id="t15-subs-out-choose">Choose…</button></div>
+        </div>
+        <div class="modal-actions"><button class="btn ghost hidden" id="t15-subs-cancel">Stop</button><button class="btn primary" id="t15-subs-run">Burn subtitles</button></div>
+        <div class="tool-progress hidden" id="t15-subs-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="t15-subs-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 17. music tag editor ================= -->
+  <div class="modal hidden" id="t15-tags-modal" role="dialog" aria-modal="true" aria-label="Music tag editor">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>Music tag editor</h2><button class="btn ghost" data-t15-close="t15-tags-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">View and edit title, artist, album, track, year and cover art. The audio is copied without re-encoding. Cover art works in MP3, M4A and FLAC; tags also work in OGG, Opus and WAV.</p>
+        <div class="settings-row"><label for="t15-tags-file">Music file</label><input class="input" id="t15-tags-file" type="text" placeholder="Choose an MP3, M4A, FLAC…" spellcheck="false" /><button class="btn" id="t15-tags-choose">Choose…</button></div>
+        <p class="hint" id="t15-tags-info">No music file chosen.</p>
+        <div class="t13-cols">
+          <div>
+            <div class="settings-row"><label for="t15-tags-title">Title</label><input class="input" id="t15-tags-title" type="text" maxlength="200" /></div>
+            <div class="settings-row"><label for="t15-tags-artist">Artist</label><input class="input" id="t15-tags-artist" type="text" maxlength="200" /></div>
+            <div class="settings-row"><label for="t15-tags-album">Album</label><input class="input" id="t15-tags-album" type="text" maxlength="200" /></div>
+            <div class="tool-grid">
+              <div class="settings-row"><label for="t15-tags-track">Track</label><input class="input" id="t15-tags-track" type="text" maxlength="16" /></div>
+              <div class="settings-row"><label for="t15-tags-year">Year</label><input class="input" id="t15-tags-year" type="text" maxlength="16" /></div>
+            </div>
+            <div class="modal-actions"><button class="btn primary" id="t15-tags-save">Save tags</button><span class="hint" id="t15-tags-status"></span></div>
+            <div id="t15-tags-result"></div>
+          </div>
+          <div>
+            <p class="hint">Cover art</p>
+            <img id="t15-tags-cover" class="t13-preview hidden" alt="Cover art preview" />
+            <div class="modal-actions left"><button class="btn" id="t15-tags-cover-choose">Choose cover…</button><button class="btn ghost" id="t15-tags-cover-remove">Remove cover</button></div>
+            <p class="hint" id="t15-tags-cover-hint">No cover chosen.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 18. image cleanup ================= -->
+  <div class="modal hidden" id="t15-cleanup-modal" role="dialog" aria-modal="true" aria-label="Image cleanup">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>Image cleanup</h2><button class="btn ghost" data-t15-close="t15-cleanup-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Remove a plain or near-plain background and upscale a picture, offline. Background removal works best on a solid background; on a busy scene it leaves the picture alone and tells you how many pixels it cleared.</p>
+        <div class="settings-row"><label for="t15-clean-file">Image</label><input class="input" id="t15-clean-file" type="text" placeholder="Choose a picture…" spellcheck="false" /><button class="btn" id="t15-clean-choose">Choose…</button></div>
+        <p class="hint" id="t15-clean-info">No picture chosen.</p>
+        <div class="tool-grid">
+          <div class="settings-row"><label>Background</label><label class="check settings-check"><input type="checkbox" id="t15-clean-removebg" /> Remove the background</label></div>
+          <div class="settings-row"><label for="t15-clean-tolerance">Tolerance</label><input class="input" id="t15-clean-tolerance" type="number" min="0" max="100" value="30" /><span class="hint">0 to 100</span></div>
+          <div class="settings-row"><label for="t15-clean-scale">Upscale</label><select class="select" id="t15-clean-scale"><option value="1">None</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></div>
+          <div class="settings-row"><label>Upscale details</label><label class="check settings-check"><input type="checkbox" id="t15-clean-sharpen" checked /> Sharpen gently after upscaling</label></div>
+          <div class="settings-row"><label for="t15-clean-format">Save as</label><select class="select" id="t15-clean-format"><option value="png">PNG (keeps transparency)</option><option value="jpg">JPEG</option><option value="webp">WebP</option><option value="avif">AVIF</option></select></div>
+          <div class="settings-row"><label for="t15-clean-bg">Background colour</label><input class="input" id="t15-clean-bg" type="color" value="#ffffff" /></div>
+          <div class="settings-row"><label for="t15-clean-out">Save to</label><input class="input" id="t15-clean-out" type="text" placeholder="Same folder as the picture" spellcheck="false" /><button class="btn" id="t15-clean-out-choose">Choose…</button></div>
+        </div>
+        <div class="modal-actions"><button class="btn ghost hidden" id="t15-clean-cancel">Stop</button><button class="btn primary" id="t15-clean-run">Clean up picture</button></div>
+        <div class="tool-progress hidden" id="t15-clean-progress"><div class="tool-bar"><i></i></div><span></span></div>
+        <div id="t15-clean-result"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- ================= format reference ================= -->
   <div class="modal hidden" id="formats-modal" role="dialog" aria-modal="true" aria-label="Supported formats">
     <div class="modal-card">
@@ -1122,5 +1241,6 @@
 
   <script src="app.js"></script>
   <script src="tools13.js"></script>
+  <script src="tools15.js"></script>
 </body>
 </html>

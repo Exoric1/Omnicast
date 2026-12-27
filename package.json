@@ -1,7 +1,7 @@
 {
   "name": "omnicast",
   "productName": "Omnicast",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Convert any file to any other file type - offline, on your desktop.",
   "main": "src/main/index.js",
   "repository": {
@@ -43,7 +43,7 @@
     "check:mac-artifacts": "node scripts/verify-mac-build.js",
     "release:assets": "node scripts/release-assets.js",
     "check:features": "electron scripts/feature-check.js",
-    "test": "node --test test/formats.test.js test/convert.test.js test/support.test.js test/settings-presets.test.js && node scripts/tools13-check.js && node scripts/startup-check.js",
+    "test": "node --test test/formats.test.js test/convert.test.js test/support.test.js test/settings-presets.test.js && node scripts/tools13-check.js && node scripts/tools15-check.js && node scripts/startup-check.js",
     "check:app-smoke": "electron scripts/app-smoke.js",
     "check:regression": "electron scripts/regression-check.js",
     "check:window": "electron scripts/window-check.js",
@@ -51,7 +51,8 @@
     "release": "node scripts/release.js",
     "check:update-read": "node scripts/update-read-check.js",
     "check:1.4": "node scripts/v14-check.js",
-    "check:13": "node scripts/tools13-check.js"
+    "check:13": "node scripts/tools13-check.js",
+    "check:15": "node scripts/tools15-check.js"
   },
   "build": {
     "appId": "com.omnicast.app",
@@ -80,7 +81,17 @@
       "**/node_modules/sharp/**",
       "**/node_modules/@img/**",
       "**/node_modules/@napi-rs/**",
-      "**/node_modules/pdfjs-dist/**"
+      "**/node_modules/pdfjs-dist/**",
+      "**/node_modules/tesseract.js/**",
+      "**/node_modules/tesseract.js-core/**",
+      "**/node_modules/@tesseract.js-data/**",
+      "**/node_modules/bmp-js/**",
+      "**/node_modules/is-url/**",
+      "**/node_modules/regenerator-runtime/**",
+      "**/node_modules/zlibjs/**",
+      "**/node_modules/wasm-feature-detect/**",
+      "**/node_modules/idb-keyval/**",
+      "**/node_modules/node-fetch/**"
     ],
     "publish": [
       {
@@ -183,6 +194,7 @@
   "dependencies": {
     "@iarna/toml": "^2.2.5",
     "@napi-rs/canvas": "^1.0.9",
+    "@tesseract.js-data/eng": "^1.0.0",
     "7zip-bin": "^5.2.0",
     "docx": "^9.8.1",
     "electron-updater": "^6.8.9",
@@ -200,6 +212,7 @@
     "pdfjs-dist": "^6.3.289",
     "potrace": "^2.1.8",
     "sharp": "^0.35.5",
+    "tesseract.js": "^7.0.0",
     "turndown": "^7.2.4"
   },
   "devDependencies": {
