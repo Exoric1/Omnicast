@@ -440,7 +440,9 @@ short list of what it can become. **Tools** carries Inspect a file, the PDF tool
 the Picture toolkit, Many files → PDF or images, and Documents → text. **View**
 carries zoom and full screen; **Formats** stays a button on the top bar, and
 **Settings** and **About** are buttons beside it. The extra panels from 1.4 and the
-five new tools from 1.5.2 live under **Tools** as well.
+five new tools from 1.5.2 live under **Tools** as well. When a menu, the queue,
+Settings or any tool panel is taller than the window, it scrolls so every item
+stays reachable, even in a short window or at high display scaling.
 
 On macOS the platform menu bar stays, because that is where a Mac user looks for
 those. The two menus drive the same functions.
