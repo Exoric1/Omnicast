@@ -7,6 +7,19 @@ engines. Drop in any mix of files, pick what you want them to become, and conver
 Everything runs locally: no uploads, no accounts, no API keys and no terminal.
 
 
+## What's new in 1.6.0
+
+**Download 1.6.0:** [Omnicast v1.6.0 on GitHub](https://github.com/Exoric1/Omnicast/releases/tag/v1.6.0) — the Windows setup, the Mac disk image and both update manifests are on that release. The [latest release](https://github.com/Exoric1/Omnicast/releases/latest) link always serves the newest version.
+
+- **New interface.** The window uses neutral colours, one accent colour, flat
+  panels and thin dividers. The coloured glow, gradient buttons and numbers,
+  glass blur, pill badges and lifting rows are gone.
+- **Clearer type.** Labels are in normal case, headings and values have their
+  own size, and spacing follows one rhythm.
+- **Nothing else changed.** Every feature, shortcut, setting and the update
+  flow work as before.
+
+
 **Installers:** [the latest release](https://github.com/Exoric1/Omnicast/releases/latest) — one release carries both platforms:
 
 - **Windows 10 and 11 (64-bit):** `Omnicast-Setup-<version>.exe` — double-click, install, launch from the Start menu.
@@ -970,8 +983,8 @@ every required file for both platforms is present. Secrets stay in GitHub's own
 runs `npm run icon` first and packs only `src/**/*` plus `package.json`; only the
 `en-US` Electron locale is bundled. The Mac build runs `prepare:mac:sharp` so the
 dmg contains darwin-x64 sharp binaries. Build output goes to `dist/` (git-ignored).
-`docs/preview.png` is a compressed screenshot of the real window (1164×741, 34 KB)
-and is regenerated from `.smoke/shots/ui.png` after `npm run check:ui`.
+`docs/preview.png` is a compressed screenshot of the real window (1164×741, 29 KB)
+and is regenerated from `.smoke/shots/scale-100.png` after `npm run check:scale`.
 
 ### What the tests cover
 

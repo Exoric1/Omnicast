@@ -244,7 +244,7 @@ function createWindow() {
     minWidth: 880,
     minHeight: 620,
     show: false,
-    backgroundColor: '#0b0f17',
+    backgroundColor: '#14161a',
     title: 'Omnicast',
     autoHideMenuBar: true,
     webPreferences: {
