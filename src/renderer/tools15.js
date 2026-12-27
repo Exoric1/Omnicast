@@ -207,7 +207,7 @@
               `<option value="${esc(p.id)}">${esc(p.name)} → ${esc(String(p.target || '').toUpperCase())}${p.builtin ? ' (built in)' : ''}</option>`
           )
           .join('')
-      : '<option value="">No presets yet — save one in the main window first</option>';
+      : '<option value="">No presets yet</option>';
     if (previous && list.some((p) => p.id === previous)) presetSelect.value = previous;
     $('t15-watch-hint').textContent = list.length ? '' : 'Save a preset in the main window first, then come back here.';
 
@@ -577,7 +577,7 @@
       const scale = Number($('t15-clean-scale').value) || 1;
       const sharpen = $('t15-clean-sharpen').checked;
       if (!removeBackground && scale === 1) {
-        showResult('t15-clean-result', failBlock('Choose background removal or an upscale amount first.'));
+        showResult('t15-clean-result', failBlock('Turn on Remove the background or pick an Upscale size first.'));
         return;
       }
       const payload = {

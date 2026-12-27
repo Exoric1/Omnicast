@@ -43,7 +43,11 @@ async function probe(file) {
   const { stdout } = await runProcess(ffprobeBin(), [
     '-v', 'error', '-show_format', '-show_streams', '-of', 'json', file,
   ]);
-  return JSON.parse(stdout || '{}');
+  try {
+    return JSON.parse(stdout || '{}');
+  } catch {
+    throw new Error('That file could not be read as music. It may be damaged or not an audio file.');
+  }
 }
 
 /** Read one tag value from the first place it appears, regardless of case. */
@@ -173,7 +177,12 @@ async function writeTags(payload) {
       `${label} cannot store music tags. Omnicast edits MP3, M4A, FLAC, OGG, Opus and WAV tags without re-encoding the audio.`
     );
   }
-  const source = await probe(file);
+  let source;
+  try {
+    source = await probe(file);
+  } catch (err) {
+    throw new Error('That file could not be read as music. It may be damaged or not an audio file.');
+  }
   const before = tagsFromProbe(source);
   if (!before.audio) throw new Error('That file holds no audio track.');
 

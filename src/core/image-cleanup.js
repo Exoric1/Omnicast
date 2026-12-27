@@ -139,7 +139,7 @@ async function cleanupImage(payload) {
   const scale = Math.round(clamp(payload && payload.scale, 1, 4, 1));
   const sharpen = Boolean(payload && payload.sharpen) && scale > 1;
   if (!removeBackground && scale === 1 && !sharpen) {
-    throw new Error('Choose background removal or an upscale amount first.');
+    throw new Error('Turn on background removal or pick an upscale size first.');
   }
   const tolerance = clamp(payload && payload.tolerance, 0, 100, 30);
   const format = OUT_FORMATS.includes(payload && payload.format) ? payload.format : 'png';

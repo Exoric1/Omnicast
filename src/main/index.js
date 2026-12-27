@@ -1409,7 +1409,7 @@ if (!gotLock) {
     try {
       dialog.showErrorBox(
         'Omnicast could not start',
-        `Omnicast could not start: ${(err && err.message) || String(err)}\n\nDetails were written to the local error log:\n${
+        `${(err && err.message) || String(err)}\n\nDetails were written to the local error log:\n${
           log.getFile() || '(log unavailable)'
         }`
       );

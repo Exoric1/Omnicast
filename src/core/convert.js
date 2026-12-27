@@ -106,14 +106,28 @@ function inspect(filePath, platform = process.platform) {
 const DAMAGE_PATTERNS = [
   [/could not load the "sharp" module/i, 'The image engine (sharp) could not load on this build. Reinstall Omnicast from its installer. (Windows needs @img/sharp-win32-x64; macOS needs @img/sharp-darwin-x64 and @img/sharp-libvips-darwin-x64.)'],
   [/moov atom not found/i, 'The file is incomplete or damaged: its index is missing. Re-copy or re-download it.'],
-  [/invalid data found when processing input/i, 'The file is damaged or is not the format its name says.'],
+  [/invalid data found when processing input|failed to read frame size|error opening input|could not find codec parameters/i, 'The file is damaged or is not the format its name says.'],
   [/unexpected end of file|end of file/i, 'The file is cut short. It was not fully copied or downloaded.'],
   [/input file contains unsupported image format|unsupported image format/i, 'The picture is damaged or is not a real image file.'],
   [/premature end of (png|jpeg) file|png error|jpeg error/i, 'The picture is truncated or damaged.'],
+  [/corrupted zip|end of central directory|invalid zip|incorrect header check|bad zip/i, 'The file is damaged or incomplete: it is not a valid archive for its type.'],
+  [/corrupt header|xml parse error|couldn't find end of start tag/i, 'The picture is damaged or is not a valid SVG file.'],
+  [/invalid pdf structure|no pdf header|failed to parse pdf/i, 'The PDF is damaged or is not a real PDF file.'],
+  [/unexpected end of json|expected property name|deficient indentation|unterminated .*array|invalid yaml|yaml exception/i, 'The file is damaged or is not valid data for its type.'],
+  [/\bEEXIST\b.*mkdir|\bENOTDIR\b/i, 'The save folder is a file, not a folder. Choose another folder.'],
   [/no such file or directory/i, 'The file disappeared before it could be read.'],
-  [/permission denied|EBUSY|resource busy/i, 'The file is in use by another program, or this folder cannot be written to.'],
+  [/permission denied|EBUSY|resource busy|\bEPERM\b|\bEACCES\b/i, 'The file is in use by another program, or this folder cannot be written to.'],
   [/no space left|ENOSPC/i, 'There is no space left on the disk.'],
 ];
+
+/** Remove local drive paths from engine text before it reaches the window. */
+function redactPaths(text) {
+  return String(text || '')
+    .replace(/\b[A-Za-z]:\\[^\s"'<>|]*/g, '<path>')
+    .replace(/(^|[\s("'`])\/(?:[^\s"'<>|/]+\/)+[^\s"'<>|)]*/g, '$1<path>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 /**
  * A readable sentence for a failed conversion, with the engine's text kept.
@@ -126,14 +140,14 @@ function friendlyError(err) {
     if (!pattern.test(message)) continue;
     // Keep the engine's own line, but last and short: it is the detail, not the
     // message the user has to read first.
-    const detail = message.split('\n').filter(Boolean).slice(-1)[0] || '';
+    const detail = redactPaths(message.split('\n').filter(Boolean).slice(-1)[0] || '');
     if (err && typeof err === 'object') {
       err.code = 'DAMAGED';
       err.engineDetail = detail;
     }
     return `${text}${detail ? ` (${detail.slice(0, 160)})` : ''}`;
   }
-  return message;
+  return redactPaths(message) || message;
 }
 
 /**
@@ -189,7 +203,23 @@ function plainOutputPath(inputPath, targetExt, outputDir) {
 /** Pick a destination path that does not clobber an existing file. */
 async function resolveOutputPath(inputPath, targetExt, opts = {}) {
   const dir = opts.outputDir ? opts.outputDir : path.dirname(inputPath);
-  await ensureDir(dir);
+  const existing = await fsp.stat(dir).catch(() => null);
+  if (existing && !existing.isDirectory()) {
+    const problem = new Error('The save folder is a file, not a folder. Choose another folder.');
+    problem.code = 'UNREADABLE';
+    throw problem;
+  }
+  try {
+    await ensureDir(dir);
+  } catch (err) {
+    const problem = new Error(
+      ['ENOTDIR', 'EEXIST'].includes(err.code)
+        ? 'The save folder is a file, not a folder. Choose another folder.'
+        : 'The save folder cannot be written to. Choose another folder or check its permissions.'
+    );
+    problem.code = 'UNREADABLE';
+    throw problem;
+  }
 
   const base = safeName(path.basename(inputPath, path.extname(inputPath)));
   const policy = opts.conflictPolicy || 'rename';
@@ -283,10 +313,14 @@ async function convertJob(job, ctx = {}) {
 
   // "Skip files already converted" is answered here rather than by the queue,
   // because only this knows the real output name.
-  if (job.skipExisting && fs.existsSync(plainOutputPath(inputPath, targetFormat, job.outputDir))) {
+  if (job.skipExisting) {
+    const plain = plainOutputPath(inputPath, targetFormat, job.outputDir);
+    // A same-format rewrite produces the source file's own name; never skip it.
+    if (path.resolve(plain) !== path.resolve(inputPath) && fs.existsSync(plain)) {
     const skipped = new Error('Already converted — the result is already there.');
     skipped.code = 'SKIP_EXISTING';
     throw skipped;
+    }
   }
 
   const outputPath = await resolveOutputPath(inputPath, targetFormat, {

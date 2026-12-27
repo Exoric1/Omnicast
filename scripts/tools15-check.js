@@ -355,7 +355,7 @@ async function main() {
     check('background removal and upscaling work together', Boolean(both.ok && bothMeta && bothMeta.width === 600 && bothMeta.format === 'jpeg'), both.ok ? `${bothMeta.width}x${bothMeta.height}, ${bothMeta.format}` : both.error);
 
     const none = await T.imageCleanupRun({ path: src, removeBackground: false, scale: 1 }, begin());
-    check('doing nothing is refused with a plain message', none.ok === false && /Choose background removal or an upscale/i.test(none.error), none.error);
+    check('doing nothing is refused with a plain message', none.ok === false && /background removal or .*upscale/i.test(none.error), none.error);
   }
 
   await fsp.rm(ROOT, { recursive: true, force: true }).catch(() => {});

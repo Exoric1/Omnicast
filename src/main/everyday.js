@@ -13,6 +13,25 @@ const os = require('os');
 const path = require('path');
 const { inspect, convertJob } = require('../core/convert');
 
+/** Remove local drive paths from library text before it reaches the window. */
+function stripPaths(text) {
+  return String(text || '')
+    .replace(/\b[A-Za-z]:\\[^\s"'<>|]*/g, '<path>')
+    .replace(/(^|[\s("'`])\/(?:[^\s"'<>|/]+\/)+[^\s"'<>|)]*/g, '$1<path>')
+    .trim();
+}
+
+/** A plain sentence for a file-system failure, with no paths in it. */
+function plainFileError(err, fallback) {
+  const code = err && err.code;
+  if (code === 'ENOENT') return 'That file or folder does not exist.';
+  if (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY') return 'The file is in use by another program, or the folder cannot be written to.';
+  if (code === 'EEXIST' || code === 'ENOTDIR') return 'The save folder is a file, not a folder. Choose another folder.';
+  if (code === 'ENOSPC') return 'There is no space left on the disk.';
+  const first = stripPaths(String((err && err.message) || '').split('\n')[0]);
+  return first || fallback || 'That did not work.';
+}
+
 // ---------------------------------------------------------------------------
 // runs: progress and cancel
 // ---------------------------------------------------------------------------
@@ -118,6 +137,7 @@ function parseRanges(text, pageCount) {
 async function pdfInfo(payload) {
   const file = String(payload?.path || '');
   if (!file) return { ok: false, error: 'Choose a PDF first.' };
+  if (!fs.existsSync(file)) return { ok: false, error: 'That PDF could not be opened: it does not exist.' };
   const { PDFDocument } = require('pdf-lib');
   try {
     const bytes = await fsp.readFile(file);
@@ -132,14 +152,19 @@ async function pdfInfo(payload) {
       pagesList: Array.from({ length: Math.min(12, doc.getPageCount()) }, (_v, i) => i + 1),
     };
   } catch (err) {
-    return { ok: false, error: `That PDF could not be opened: ${err.message}` };
+    return { ok: false, error: 'That PDF could not be opened: it is damaged, incomplete, or not a real PDF file.' };
   }
 }
 
 async function loadPdf(file) {
+  if (!fs.existsSync(file)) throw new Error('That PDF does not exist.');
   const { PDFDocument } = require('pdf-lib');
-  const bytes = await fsp.readFile(file);
-  return { doc: await PDFDocument.load(bytes, { ignoreEncryption: true }), bytes };
+  try {
+    const bytes = await fsp.readFile(file);
+    return { doc: await PDFDocument.load(bytes, { ignoreEncryption: true }), bytes };
+  } catch (err) {
+    throw new Error('That PDF could not be opened: it is damaged, incomplete, or not a real PDF file.');
+  }
 }
 
 async function savePdf(doc, output) {
@@ -169,7 +194,7 @@ async function pdfMerge(payload) {
     const size = await savePdf(out, output);
     return { ok: true, output, pages, size, inputs: paths.length };
   } catch (err) {
-    return { ok: false, error: `The PDFs could not be merged: ${err.message}` };
+    return { ok: false, error: `The PDFs could not be merged: ${plainFileError(err)}` };
   }
 }
 
@@ -188,7 +213,7 @@ async function pdfExtract(payload) {
     const size = await savePdf(out, output);
     return { ok: true, output, pages: copied.length, size };
   } catch (err) {
-    return { ok: false, error: `The pages could not be copied: ${err.message}` };
+    return { ok: false, error: `The pages could not be copied: ${plainFileError(err)}` };
   }
 }
 
@@ -226,7 +251,7 @@ async function pdfSplit(payload) {
     }
     return { ok: true, written, pages: doc.getPageCount() };
   } catch (err) {
-    return { ok: false, error: `The PDF could not be split: ${err.message}` };
+    return { ok: false, error: `The PDF could not be split: ${plainFileError(err)}` };
   }
 }
 
@@ -248,7 +273,7 @@ async function pdfRotate(payload) {
     const size = await savePdf(doc, output);
     return { ok: true, output, pages: targets.length, degrees, size };
   } catch (err) {
-    return { ok: false, error: `The pages could not be rotated: ${err.message}` };
+    return { ok: false, error: `The pages could not be rotated: ${plainFileError(err)}` };
   }
 }
 
@@ -273,7 +298,7 @@ async function pdfDeletePages(payload) {
     const size = await savePdf(out, output);
     return { ok: true, output, pages: keep.length, removed: remove.size, size };
   } catch (err) {
-    return { ok: false, error: `The pages could not be deleted: ${err.message}` };
+    return { ok: false, error: `The pages could not be deleted: ${plainFileError(err)}` };
   }
 }
 
@@ -302,7 +327,7 @@ async function pdfCompress(payload) {
       level: payload?.level || 'balanced',
     };
   } catch (err) {
-    return { ok: false, error: `The PDF could not be compressed: ${err.message}` };
+    return { ok: false, error: `The PDF could not be compressed: ${plainFileError(err)}` };
   }
 }
 
@@ -387,6 +412,12 @@ async function imageBatch(payload, run) {
   const watermark = payload?.watermark && String(payload.watermark.text || '').trim() ? payload.watermark : null;
   const outputDir = String(payload?.outputDir || '');
   const sharp = require('sharp');
+  if (outputDir) {
+    const outStat = await fsp.stat(outputDir).catch(() => null);
+    if (outStat && !outStat.isDirectory()) {
+      return { ok: false, error: 'The output folder is a file, not a folder. Choose another folder.', done: [], failed: [] };
+    }
+  }
 
   const done = [];
   const failed = [];
@@ -395,6 +426,11 @@ async function imageBatch(payload, run) {
     if (stopped(run?.signal)) return { ok: false, cancelled: true, error: CANCELLED, done, failed };
     const file = paths[i];
     run?.report(i / paths.length, `${path.basename(file)} (${i + 1} of ${paths.length})`);
+    const canRead = await fsp.access(file).then(() => true).catch(() => false);
+    if (!canRead) {
+      failed.push({ path: file, error: 'That picture does not exist or cannot be read.' });
+      continue;
+    }
     try {
       const head = Buffer.alloc(16);
       const handle = await fsp.open(file, 'r');
@@ -410,7 +446,11 @@ async function imageBatch(payload, run) {
         pipeline = sharp(file, { failOn: 'none' }).rotate();
         await pipeline.metadata();
       } catch (err) {
-        const reason = sniffed === 'heic' ? 'This build has no HEIC decoder (its HEVC codec is not included). Save it as PNG or JPEG first.' : `That picture could not be opened: ${err.message.split('\n')[0]}`;
+        const reason = sniffed === 'heic'
+          ? 'This build has no HEIC decoder (its HEVC codec is not included). Save it as PNG or JPEG first.'
+          : /unsupported image format/i.test(String(err.message || ''))
+            ? 'That picture is damaged or is not a real image file.'
+            : `That picture could not be opened: ${stripPaths(String(err.message || '').split('\n')[0])}`;
         failed.push({ path: file, error: reason });
         continue;
       }
@@ -454,7 +494,7 @@ async function imageBatch(payload, run) {
         format: outFormat,
       });
     } catch (err) {
-      failed.push({ path: file, error: err.message.split('\n')[0] });
+      failed.push({ path: file, error: plainFileError(err, 'That picture could not be saved.') });
     }
   }
 
@@ -535,7 +575,7 @@ async function makeBundle(payload, run, ctx = {}) {
           pages += copied.length;
           used += 1;
         } catch (err) {
-          failed.push({ path: file, error: err.message.split('\n')[0] });
+          failed.push({ path: file, error: plainFileError(err) });
         }
       }
       if (!pages) {
@@ -555,6 +595,8 @@ async function makeBundle(payload, run, ctx = {}) {
   const outputDir = String(payload?.outputDir || '');
   if (!outputDir) return { ok: false, error: 'Choose an output folder.' };
   const format = payload?.format === 'jpg' ? 'jpg' : 'png';
+  const outStat = await fsp.stat(outputDir).catch(() => null);
+  if (outStat && !outStat.isDirectory()) return { ok: false, error: 'The output folder is a file, not a folder. Choose another folder.' };
   await fsp.mkdir(outputDir, { recursive: true });
   const done = [];
   for (let i = 0; i < paths.length; i += 1) {
@@ -584,7 +626,7 @@ async function makeBundle(payload, run, ctx = {}) {
       );
       for (const outPath of res.outputs || []) done.push({ input: file, output: outPath });
     } catch (err) {
-      failed.push({ path: file, error: err.message.split('\n')[0] });
+      failed.push({ path: file, error: plainFileError(err) });
     }
   }
   run?.report(1, 'Done');
@@ -640,7 +682,7 @@ async function documentsToText(payload, run, ctx = {}) {
       );
       done.push({ input: file, output: res.primary, outputs: res.outputs || [] });
     } catch (err) {
-      failed.push({ path: file, error: err.message.split('\n')[0] });
+      failed.push({ path: file, error: plainFileError(err) });
     }
   }
   run?.report(1, 'Done');

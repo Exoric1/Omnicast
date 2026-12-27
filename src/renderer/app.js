@@ -149,7 +149,7 @@ async function init() {
   renderQueue();
   renderFormatsModal();
   renderEncodingChoices();
-  $('about-version').textContent = `Version ${state.info.version} · ${state.info.platform === 'darwin' ? 'macOS' : state.info.platform === 'win32' ? 'Windows' : state.info.platform}`;
+  $('about-version').textContent = `Version ${state.info.version}`;
 
   log('info', 'Omnicast ready.');
 
@@ -1359,6 +1359,7 @@ function renderQueue() {
     select.className = 'select target-select';
     select.innerHTML = optionsHtmlFor(item);
     select.value = item.target || '';
+    select.title = select.options[select.selectedIndex]?.text || 'Choose a format for this file';
     select.disabled = state.busy || !item.targets.length;
     select.addEventListener('change', () => {
       item.target = select.value;
@@ -1708,9 +1709,9 @@ function renderOptions() {
       selectRow('resizeFit', 'When the shapes differ', [
         ['inside', 'Fit inside — never enlarge'],
         ['contain', 'Fit inside, padded to the box'],
-        ['cover', 'Fill the box, crop the edges'],
+        ['cover', 'Fill the box, crop the extra'],
         ['stretch', 'Stretch to the exact size'],
-        ['outside', 'Cover the box, keep the edges'],
+        ['outside', 'Cover the box without cropping'],
       ])
     );
   }
@@ -1782,7 +1783,7 @@ function renderOptions() {
         ['cr', 'Classic Mac — CR'],
       ])
     );
-    rows.push('<div class="hint">For text, config and data files. UTF-16 and Windows-1252 are read whatever they are saved as.</div>');
+    rows.push('<div class="hint">Used for every text, config and data file Omnicast writes. Input files are read in any common encoding.</div>');
   }
 
   if (!rows.length) {
@@ -2291,7 +2292,7 @@ function renderFormatsModal() {
     <div class="fmt-group">
       <h4>What cannot be converted</h4>
       <p class="hint">
-        Sense-free pairs are refused rather than faked: audio has no pixels, an image is not tabular data,
+        Pairs that make no sense are refused, not faked: audio has no pixels, an image is not tabular data,
         and no speech-to-text engine is bundled, so audio and video cannot become documents. Everything else
         finds a path or tells you exactly why it cannot.
       </p>
@@ -2353,7 +2354,9 @@ function renderPicker() {
     for (const t of sorted) {
       const n = scope ? reachCount(t.ext) : 0;
       const reach = scope ? `${n} of ${scope} file${scope === 1 ? '' : 's'}` : '';
-      html += `<button class="picker-chip cat-${esc(t.cat)}" data-ext="${esc(t.ext)}" data-key="${esc(
+      html += `<button class="picker-chip cat-${esc(t.cat)}" data-ext="${esc(t.ext)}" title="${esc(
+        `${t.label} (.${t.ext})`
+      )}" data-key="${esc(
         `${t.ext} ${t.label} ${cat}`.toLowerCase()
       )}"${scope && !n ? ' disabled' : ''}>
         <span class="pc-label">${esc(t.label)}</span>
@@ -2572,7 +2575,7 @@ function paintUpdate(s) {
     $('update-title').textContent = 'Update failed';
     $('update-subtitle').textContent = 'The update could not be downloaded or verified.';
     err.classList.remove('hidden');
-    err.textContent = s.error || 'Unknown error.';
+    err.textContent = s.error || 'The update could not be downloaded. Check your connection and try again.';
     btnDownload.classList.remove('hidden');
     btnDownload.textContent = 'Try again';
   }
@@ -3167,11 +3170,18 @@ async function addPdfFiles() {
   renderPdfMode();
 }
 
+function updatePdfRunState() {
+  const button = $('btn-pdf-run');
+  if (button) button.disabled = ED.pdf.length === 0;
+}
+
 function renderPdfItems() {
   const list = $('pdf-items');
   if (!list) return;
   if (!ED.pdf.length) {
     list.innerHTML = '<span class="hint">No PDFs yet. Add them in the order you want.</span>';
+    if ($('pdf-info')) $('pdf-info').textContent = '';
+    updatePdfRunState();
     return;
   }
   list.innerHTML = ED.pdf
@@ -3192,10 +3202,13 @@ function renderPdfItems() {
       renderPdfItems();
     });
   }
+  updatePdfRunState();
 }
 
 function renderPdfMode() {
   const mode = $('pdf-mode').value;
+  if ($('pdf-items-label')) $('pdf-items-label').textContent = mode === 'merge' ? 'PDFs in order' : 'PDF files';
+  updatePdfRunState();
   $('pdf-range-row').classList.toggle('hidden', !(mode === 'extract' || mode === 'rotate' || mode === 'delete'));
   $('pdf-degrees-row').classList.toggle('hidden', mode !== 'rotate');
   $('pdf-range-row').querySelector('label').textContent =
@@ -3216,11 +3229,15 @@ function renderPdfMode() {
 async function runPdf() {
   const mode = $('pdf-mode').value;
   const button = $('btn-pdf-run');
+  const resetButton = () => {
+    setBusyButton(button, false, 'Working…', 'Run');
+    updatePdfRunState();
+  };
   setBusyButton(button, true, 'Working…', 'Run');
   $('pdf-result').innerHTML = '';
   const first = ED.pdf[0];
   const finish = (res, okText) => {
-    setBusyButton(button, false, 'Working…', 'Run');
+    resetButton();
     if (!res || res.ok === false) {
       $('pdf-result').innerHTML = failureBlock(res?.error || 'That did not work.');
       return;
@@ -3235,26 +3252,26 @@ async function runPdf() {
 
   if (mode === 'merge') {
     if (ED.pdf.length < 2) {
-      setBusyButton(button, false, 'Working…', 'Run');
+      resetButton();
       $('pdf-result').innerHTML = failureBlock('Add at least two PDFs to merge.');
       return;
     }
     const output = await window.omnicast.pickSave({ title: 'Save the merged PDF', defaultPath: `${state.outputDir || state.info.documentsDir}/merged.pdf` }).catch(() => null);
-    if (!output) return setBusyButton(button, false, 'Working…', 'Run');
+    if (!output) return resetButton();
     const res = await window.omnicast.pdfMerge({ paths: ED.pdf, output }).catch(() => null);
     finish(res, (r) => `Merged ${r.inputs} PDFs into ${r.pages} pages: ${basename(r.output)}`);
     return;
   }
 
   if (!first) {
-    setBusyButton(button, false, 'Working…', 'Run');
+    resetButton();
     $('pdf-result').innerHTML = failureBlock('Add a PDF first.');
     return;
   }
 
   if (mode === 'split') {
     const dir = await window.omnicast.pickFolder(state.outputDir || undefined).catch(() => null);
-    if (!dir) return setBusyButton(button, false, 'Working…', 'Run');
+    if (!dir) return resetButton();
     const res = await window.omnicast.pdfSplit({ path: first, outputDir: dir, ranges: $('pdf-range').value.trim() }).catch(() => null);
     finish(res, (r) => `Split ${r.pages} pages into ${r.written.length} files in ${basename(dir)}`);
     return;
@@ -3274,7 +3291,7 @@ async function runPdf() {
       defaultPath: `${state.outputDir || state.info.documentsDir}/${basename(first).replace(/\.pdf$/i, '')}-${mode}.pdf`,
     })
     .catch(() => null);
-  if (!output) return setBusyButton(button, false, 'Working…', 'Run');
+  if (!output) return resetButton();
 
   if (mode === 'extract') {
     const res = await window.omnicast.pdfExtract({ path: first, output, range: $('pdf-range').value.trim() }).catch(() => null);
@@ -3288,7 +3305,7 @@ async function runPdf() {
   }
   if (mode === 'delete') {
     if (!$('pdf-range').value.trim()) {
-      setBusyButton(button, false, 'Working…', 'Run');
+      resetButton();
       $('pdf-result').innerHTML = failureBlock('Type which pages to delete, for example 2,5-7.');
       return;
     }
@@ -3721,13 +3738,15 @@ function renderLog() {
 function toast(title, body, kind = '') {
   const el = document.createElement('div');
   el.className = `toast ${kind}`;
+  el.title = 'Click to dismiss';
   el.innerHTML = `<div class="t-title">${esc(title)}</div><div class="t-body">${esc(body)}</div>`;
+  el.addEventListener('click', () => el.remove());
   $('toasts').appendChild(el);
   setTimeout(() => {
     el.style.transition = 'opacity .25s ease';
     el.style.opacity = '0';
     setTimeout(() => el.remove(), 260);
-  }, 4200);
+  }, kind === 'bad' ? 9000 : 4200);
 }
 
 // ---------------------------------------------------------------------------

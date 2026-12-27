@@ -345,7 +345,7 @@
         const ext = extOf(paths[0]);
         if (['mp3', 'm4a', 'wav', 'flac', 'ogg'].includes(ext)) $('t13-target-format').value = ext === 'wav' ? 'wav' : ext === 'm4a' ? 'm4a' : 'mp3';
         else if (['mp4', 'mov', 'mkv', 'webm'].includes(ext)) $('t13-target-format').value = 'mp4';
-        else if (ext === 'pdf') $('t13-target-format').value = 'jpg';
+        else if (ext === 'pdf') $('t13-target-format').value = 'pdf';
       }
     });
     $('t13-target-out-choose').addEventListener('click', async () => {
@@ -464,6 +464,9 @@
   }
   function wireMerge() {
     $('t13-merge-mode').addEventListener('change', showMergeSub);
+    $('t13-merge-extract').addEventListener('change', () => {
+      $('t13-merge-pdf-run').textContent = $('t13-merge-extract').checked ? 'Extract pages' : 'Split PDF';
+    });
     $('t13-merge-add').addEventListener('click', async () => {
       const paths = await pickPaths();
       lists.merge = [...new Set([...lists.merge, ...paths])];

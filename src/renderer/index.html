@@ -451,20 +451,20 @@
         <section class="settings-section">
           <h4>Extra tools</h4>
           <div class="tool-grid">
-            <div class="settings-row"><label for="set-t13-folder-recursive">Folder batch</label><label class="check settings-check"><input type="checkbox" id="set-t13-folder-recursive" checked /> Include subfolders</label></div>
-            <div class="settings-row"><label for="set-t13-folder-tree">Folder output</label><label class="check settings-check"><input type="checkbox" id="set-t13-folder-tree" /> Keep folder tree</label></div>
+            <div class="settings-row"><span class="settings-label">Folder batch</span><label class="check settings-check"><input type="checkbox" id="set-t13-folder-recursive" checked /> Include subfolders</label></div>
+            <div class="settings-row"><span class="settings-label">Folder output</span><label class="check settings-check"><input type="checkbox" id="set-t13-folder-tree" /> Keep folder tree</label></div>
             <div class="settings-row"><label for="set-t13-target-mb">Target size (MB)</label><input class="input" id="set-t13-target-mb" type="number" min="1" max="4096" value="25" /></div>
             <div class="settings-row"><label for="set-t13-target-format">Target image format</label><select class="select" id="set-t13-target-format"><option value="jpg">JPEG</option><option value="png">PNG</option><option value="webp">WebP</option><option value="avif">AVIF</option></select></div>
             <div class="settings-row"><label for="set-t13-paste-format">Paste format</label><select class="select" id="set-t13-paste-format"><option value="png">PNG</option><option value="jpg">JPEG</option><option value="webp">WebP</option><option value="pdf">PDF</option><option value="bmp">BMP</option><option value="tiff">TIFF</option></select></div>
-            <div class="settings-row"><label for="set-t13-paste-strip">Pasted images</label><label class="check settings-check"><input type="checkbox" id="set-t13-paste-strip" checked /> Strip camera and location data</label></div>
+            <div class="settings-row"><span class="settings-label">Pasted images</span><label class="check settings-check"><input type="checkbox" id="set-t13-paste-strip" checked /> Strip camera and location data</label></div>
             <div class="settings-row"><label for="set-t13-rec-fps">Record frames per second</label><input class="input" id="set-t13-rec-fps" type="number" min="5" max="60" value="30" /></div>
             <div class="settings-row"><label for="set-t13-gif-width">GIF width</label><input class="input" id="set-t13-gif-width" type="number" min="120" max="1920" value="640" /></div>
             <div class="settings-row"><label for="set-t13-gif-fps">GIF frames per second</label><input class="input" id="set-t13-gif-fps" type="number" min="5" max="30" value="12" /></div>
             <div class="settings-row"><label for="set-t13-audio-format">Audio format</label><select class="select" id="set-t13-audio-format"><option value="mp3">MP3</option><option value="m4a">M4A (AAC)</option><option value="wav">WAV</option></select></div>
             <div class="settings-row"><label for="set-t13-audio-lufs">Loudness target</label><input class="input" id="set-t13-audio-lufs" type="number" min="-30" max="-8" value="-16" /><span class="hint">LUFS</span></div>
             <div class="settings-row"><label for="set-t13-archive-format">Archive format</label><select class="select" id="set-t13-archive-format"><option value="zip">ZIP</option><option value="7z">7z</option></select></div>
-            <div class="settings-row"><label for="set-t13-archive-beside">Extract to</label><label class="check settings-check"><input type="checkbox" id="set-t13-archive-beside" checked /> A folder beside the archive</label></div>
-            <div class="settings-row"><label for="set-t13-image-strip">Image editor</label><label class="check settings-check"><input type="checkbox" id="set-t13-image-strip" checked /> Strip EXIF and location data</label></div>
+            <div class="settings-row"><span class="settings-label">Extract to</span><label class="check settings-check"><input type="checkbox" id="set-t13-archive-beside" checked /> A folder beside the archive</label></div>
+            <div class="settings-row"><span class="settings-label">Image editor</span><label class="check settings-check"><input type="checkbox" id="set-t13-image-strip" checked /> Strip EXIF and location data</label></div>
             <div class="settings-row"><label for="set-t13-image-quality">Image editor quality</label><input class="input" id="set-t13-image-quality" type="number" min="10" max="100" value="90" /></div>
             <div class="settings-row"><label for="set-t13-ren-start">Renamer start number</label><input class="input" id="set-t13-ren-start" type="number" min="0" max="999999" value="1" /></div>
             <div class="settings-row"><label for="set-t13-ren-pad">Renamer digits</label><input class="input" id="set-t13-ren-pad" type="number" min="1" max="8" value="3" /></div>
@@ -480,7 +480,14 @@
           <div class="settings-actions">
             <button class="btn" id="btn-settings-update">Check for updates</button>
             <button class="btn ghost" id="btn-settings-diagnostics">Run diagnostics</button>
-            <button class="btn ghost" id="btn-settings-reset">Reset to defaults</button>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <h4>Reset settings</h4>
+          <p class="hint">Put every setting on this page back to its default.</p>
+          <div class="settings-actions">
+            <button class="btn" id="btn-settings-reset">Reset to defaults</button>
           </div>
         </section>
       </div>
@@ -551,19 +558,19 @@
             <option value="compress">Shrink the file</option>
           </select>
         </div>
-        <div class="settings-row"><label>Pages</label><div class="kneeboard-items" id="pdf-items"></div></div>
+        <div class="settings-row"><label id="pdf-items-label">PDFs in order</label><div class="kneeboard-items" id="pdf-items"></div></div>
         <div class="modal-actions left">
           <button class="btn" id="btn-pdf-add">Add PDFs…</button>
           <button class="btn ghost" id="btn-pdf-clear">Clear the list</button>
         </div>
-        <p class="hint" id="pdf-info">No PDF chosen.</p>
+        <p class="hint" id="pdf-info"></p>
         <div class="tool-grid" id="pdf-extra">
           <div class="settings-row" id="pdf-range-row"><label for="pdf-range">Page range</label><input class="input" id="pdf-range" type="text" placeholder="1-3,5" spellcheck="false" /></div>
           <div class="settings-row" id="pdf-degrees-row"><label for="pdf-degrees">Turn by</label><select class="select" id="pdf-degrees"><option value="90" selected>90°</option><option value="180">180°</option><option value="270">270°</option></select></div>
         </div>
         <div class="modal-actions">
           <span class="hint" id="pdf-hint"></span>
-          <button class="btn primary" id="btn-pdf-run">Run</button>
+          <button class="btn primary" id="btn-pdf-run" disabled>Run</button>
         </div>
         <div id="pdf-result"></div>
       </div>
@@ -592,7 +599,7 @@
           <div class="settings-row"><label for="images-percent">Percent</label><input class="input" id="images-percent" type="number" min="1" max="400" value="50" /></div>
           <div class="settings-row"><label for="images-quality">Quality</label><input class="input" id="images-quality" type="number" min="10" max="100" value="82" /></div>
           <div class="settings-row"><label for="images-target">Target size (KB)</label><input class="input" id="images-target" type="number" min="0" placeholder="0 = no limit" /></div>
-          <div class="settings-row"><label for="images-format">Save as</label><select class="select" id="images-format"><option value="" selected>Keep the format</option><option value="jpg">JPEG</option><option value="png">PNG</option><option value="webp">WebP</option><option value="avif">AVIF</option><option value="tiff">TIFF</option><option value="heic">HEIC</option></select></div>
+          <div class="settings-row"><label for="images-format">Save as</label><select class="select" id="images-format"><option value="" selected>Keep the format</option><option value="jpg">JPEG</option><option value="png">PNG</option><option value="webp">WebP</option><option value="avif">AVIF</option><option value="tiff">TIFF</option></select></div>
           <div class="settings-row"><label for="images-watermark">Watermark text</label><input class="input" id="images-watermark" type="text" placeholder="leave empty for none" /></div>
           <div class="settings-row"><label for="images-corner">Corner</label><select class="select" id="images-corner"><option value="bottom-right" selected>Bottom right</option><option value="bottom-left">Bottom left</option><option value="top-right">Top right</option><option value="top-left">Top left</option></select></div>
         </div>
@@ -666,7 +673,7 @@
         <button class="btn ghost" id="btn-text-close">Close</button>
       </div>
       <div class="modal-body">
-        <p class="hint">Pull the readable text out of PDFs, Word files, slides, ebooks, spreadsheets, OpenDocument files and plain text. A scanned PDF with no text layer is reported, not written as an empty file.</p>
+        <p class="hint">Pull the readable text out of PDFs, Word files, slides, ebooks, spreadsheets, OpenDocument files and plain text. A scanned PDF with no text layer is read with OCR, using the bundled English language data.</p>
         <div class="modal-actions left">
           <button class="btn" id="btn-text-add">Add documents…</button>
           <button class="btn ghost hidden" id="btn-text-cancel">Stop</button>
@@ -740,8 +747,8 @@
         <div class="tool-grid">
           <div class="settings-row"><label for="t13-target-file">File</label><input class="input" id="t13-target-file" type="text" placeholder="Choose a file…" spellcheck="false" /><button class="btn" id="t13-target-choose">Choose…</button></div>
           <div class="settings-row"><label for="t13-target-size">Maximum size (MB)</label><input class="input" id="t13-target-size" type="number" min="0.01" step="0.1" value="25" /></div>
-          <div class="settings-row"><label for="t13-target-format">Output format</label><select class="select" id="t13-target-format"><option value="jpg">Image: JPEG</option><option value="png">Image: PNG</option><option value="webp">Image: WebP</option><option value="avif">Image: AVIF</option><option value="mp3">Audio: MP3</option><option value="m4a">Audio: M4A</option><option value="wav">Audio: WAV</option></select></div>
-          <div class="settings-row"><label for="t13-target-out">Save to</label><input class="input" id="t13-target-out" type="text" placeholder="Same folder as the original" spellcheck="false" /><button class="btn" id="t13-target-out-choose">Choose…</button></div>
+          <div class="settings-row"><label for="t13-target-format">Save as</label><select class="select" id="t13-target-format"><option value="jpg">Image: JPEG</option><option value="png">Image: PNG</option><option value="webp">Image: WebP</option><option value="avif">Image: AVIF</option><option value="mp3">Audio: MP3</option><option value="m4a">Audio: M4A</option><option value="wav">Audio: WAV</option><option value="mp4">Video: MP4</option><option value="pdf">PDF (smaller file)</option></select></div>
+          <div class="settings-row"><label for="t13-target-out">Save to</label><input class="input" id="t13-target-out" type="text" placeholder="Same folder as the file" spellcheck="false" /><button class="btn" id="t13-target-out-choose">Choose…</button></div>
         </div>
         <div class="modal-actions left"><button class="btn" id="t13-target-estimate">Estimate size</button><span class="hint" id="t13-target-status"></span></div>
         <div class="modal-actions"><button class="btn ghost hidden" id="t13-target-cancel">Stop</button><button class="btn primary" id="t13-target-run">Compress to size</button></div>
@@ -792,7 +799,7 @@
             <div class="settings-row"><label for="t13-merge-range">Page ranges</label><input class="input" id="t13-merge-range" type="text" placeholder="1-3,5 (empty = every page)" spellcheck="false" /></div>
             <div class="settings-row"><label for="t13-merge-pdf-out">Output folder</label><input class="input" id="t13-merge-pdf-out" type="text" placeholder="Same folder as the PDF" spellcheck="false" /><button class="btn" id="t13-merge-pdf-out-choose">Choose…</button></div>
           </div>
-          <label class="check"><input type="checkbox" id="t13-merge-extract" /> Put the chosen pages into one file instead of splitting</label>
+          <label class="check"><input type="checkbox" id="t13-merge-extract" /> Put the chosen pages into one file</label>
           <div class="modal-actions"><button class="btn primary" id="t13-merge-pdf-run">Split PDF</button></div>
         </div>
         <div class="t13-sub hidden" data-t13-sub="imgsplit">
@@ -824,7 +831,7 @@
         <video id="t13-rec-preview" class="t13-video hidden" controls></video>
         <div class="tool-grid">
           <div class="settings-row"><label for="t13-rec-trim-start">Trim start (s)</label><input class="input" id="t13-rec-trim-start" type="number" min="0" step="0.1" value="0" /></div>
-          <div class="settings-row"><label for="t13-rec-trim-end">Trim end (s)</label><input class="input" id="t13-rec-trim-end" type="number" min="0" step="0.1" value="0" /></div>
+          <div class="settings-row"><label for="t13-rec-trim-end">Trim end (s, 0 = end)</label><input class="input" id="t13-rec-trim-end" type="number" min="0" step="0.1" value="0" /></div>
           <div class="settings-row"><label for="t13-rec-gif-width">GIF width</label><input class="input" id="t13-rec-gif-width" type="number" min="120" max="1920" value="640" /></div>
           <div class="settings-row"><label for="t13-rec-gif-fps">GIF FPS</label><input class="input" id="t13-rec-gif-fps" type="number" min="5" max="30" value="12" /></div>
         </div>
@@ -845,7 +852,7 @@
           <div class="settings-row"><label for="t13-audio-mode">What to do</label><select class="select" id="t13-audio-mode"><option value="convert">Convert format</option><option value="cut">Cut a section</option><option value="join">Join clips</option><option value="extract">Extract audio from video</option><option value="normalize">Boost and normalise loudness</option></select></div>
           <div class="settings-row"><label for="t13-audio-format">Save as</label><select class="select" id="t13-audio-format"><option value="mp3">MP3</option><option value="m4a">M4A (AAC)</option><option value="wav">WAV</option></select></div>
           <div class="settings-row"><label for="t13-audio-start">Start (seconds)</label><input class="input" id="t13-audio-start" type="number" min="0" step="0.1" value="0" /></div>
-          <div class="settings-row"><label for="t13-audio-end">End (seconds)</label><input class="input" id="t13-audio-end" type="number" min="0" step="0.1" value="0" /></div>
+          <div class="settings-row"><label for="t13-audio-end">End in seconds (0 = end)</label><input class="input" id="t13-audio-end" type="number" min="0" step="0.1" value="0" /></div>
           <div class="settings-row"><label for="t13-audio-lufs">Loudness target</label><input class="input" id="t13-audio-lufs" type="number" min="-30" max="-8" value="-16" /><span class="hint">LUFS</span></div>
           <div class="settings-row"><label for="t13-audio-out">Save to</label><input class="input" id="t13-audio-out" type="text" placeholder="Same folder as the original" spellcheck="false" /><button class="btn" id="t13-audio-out-choose">Choose…</button></div>
         </div>
@@ -876,7 +883,7 @@
         <div class="modal-actions"><button class="btn primary" id="t13-arch-create">Create archive</button></div>
         <h4>Open or extract an archive</h4>
         <div class="tool-grid">
-          <div class="settings-row"><label for="t13-arch-file">Archive</label><input class="input" id="t13-arch-file" type="text" placeholder="Choose a .zip, .7z and more…" spellcheck="false" /><button class="btn" id="t13-arch-file-choose">Choose…</button></div>
+          <div class="settings-row"><label for="t13-arch-file">Archive</label><input class="input" id="t13-arch-file" type="text" placeholder="Choose an archive…" spellcheck="false" /><button class="btn" id="t13-arch-file-choose">Choose…</button></div>
           <div class="settings-row"><label for="t13-arch-pass-open">Password (if any)</label><input class="input" id="t13-arch-pass-open" type="password" autocomplete="off" /></div>
           <div class="settings-row"><label for="t13-arch-extract-to">Extract to</label><input class="input" id="t13-arch-extract-to" type="text" placeholder="A folder beside the archive" spellcheck="false" /><button class="btn" id="t13-arch-extract-choose">Choose…</button></div>
         </div>
@@ -936,7 +943,7 @@
         <div class="t13-cols">
           <div>
             <canvas id="t13-img-canvas" class="t13-canvas t13-img-canvas" width="520" height="340" aria-label="Image preview and markup"></canvas>
-            <div class="modal-actions left"><button class="btn ghost small" id="t13-img-undo">Undo mark</button><button class="btn ghost small" id="t13-img-clear">Clear marks</button><span class="hint" id="t13-img-hint">Pick a markup tool, then drag on the preview.</span></div>
+            <div class="modal-actions left"><button class="btn ghost small" id="t13-img-undo">Undo mark</button><button class="btn ghost small" id="t13-img-clear">Clear marks</button><span class="hint" id="t13-img-hint">Pick a markup tool, then click or drag on the preview.</span></div>
           </div>
           <div>
             <div class="tool-grid">
@@ -998,7 +1005,7 @@
           <div class="settings-row"><label for="t13-vid-file">Video</label><input class="input" id="t13-vid-file" type="text" placeholder="Choose a video…" spellcheck="false" /><button class="btn" id="t13-vid-choose">Choose…</button></div>
           <div class="tool-grid">
             <div class="settings-row"><label for="t13-vid-start">Start (seconds)</label><input class="input" id="t13-vid-start" type="number" min="0" step="0.1" value="0" /></div>
-            <div class="settings-row"><label for="t13-vid-end">End (seconds)</label><input class="input" id="t13-vid-end" type="number" min="0" step="0.1" value="0" /></div>
+            <div class="settings-row"><label for="t13-vid-end">End in seconds (0 = end)</label><input class="input" id="t13-vid-end" type="number" min="0" step="0.1" value="0" /></div>
             <div class="settings-row"><label for="t13-vid-format">Output format</label><select class="select" id="t13-vid-format"><option value="mp4">MP4</option><option value="mkv">MKV</option><option value="mov">MOV</option><option value="webm">WebM</option></select></div>
             <div class="settings-row"><label for="t13-vid-cutmode">Cut method</label><select class="select" id="t13-vid-cutmode"><option value="auto">Auto (copy when safe)</option><option value="copy">Stream copy</option><option value="reencode">Re-encode</option></select></div>
             <div class="settings-row"><label for="t13-vid-out">Save to</label><input class="input" id="t13-vid-out" type="text" placeholder="Same folder as the clip" spellcheck="false" /><button class="btn" id="t13-vid-out-choose">Choose…</button></div>
@@ -1026,7 +1033,7 @@
       <div class="modal-body">
         <div class="inspect-warn"><b>This permanently destroys files.</b> Each file is overwritten with random data, then removed. There is no undo. On solid-state drives and cloud-synced folders, wear levelling or old copies may keep data that this tool cannot reach.</div>
         <div class="modal-actions left"><button class="btn" id="t13-shred-add">Add files…</button><button class="btn ghost" id="t13-shred-clear">Clear list</button><span class="hint" id="t13-shred-count">No files chosen.</span></div>
-        <div class="kneeneeboard-items" id="t13-shred-files"></div>
+        <div class="kneeboard-items" id="t13-shred-files"></div>
         <div class="settings-row"><label for="t13-shred-passes">Overwrite passes</label><input class="input" id="t13-shred-passes" type="number" min="1" max="7" value="3" /><span class="hint">1 to 7 random passes</span></div>
         <div class="modal-actions"><button class="btn ghost hidden" id="t13-shred-cancel">Stop</button><button class="btn danger" id="t13-shred-run">Shred files</button></div>
         <div class="tool-progress hidden" id="t13-shred-progress"><div class="tool-bar"><i></i></div><span></span></div>
@@ -1058,7 +1065,7 @@
       <div class="modal-body">
         <p class="hint">Read words from pictures, scans and image-only PDFs into a text file. The OCR engine runs on this computer with bundled English language data. If a file has no readable text, Omnicast says so plainly.</p>
         <div class="modal-actions left"><button class="btn" id="t15-ocr-add">Add pictures or PDFs…</button><button class="btn ghost" id="t15-ocr-clear">Clear list</button><span class="hint" id="t15-ocr-count">No files chosen.</span></div>
-        <div class="kneeneeboard-items" id="t15-ocr-files"></div>
+        <div class="kneeboard-items" id="t15-ocr-files"></div>
         <div class="tool-grid">
           <div class="settings-row"><label for="t15-ocr-format">Save as</label><select class="select" id="t15-ocr-format"><option value="txt">Plain text (.txt)</option><option value="md">Markdown (.md)</option></select></div>
           <div class="settings-row"><label for="t15-ocr-out">Save to</label><input class="input" id="t15-ocr-out" type="text" placeholder="Same folder as each file" spellcheck="false" /><button class="btn" id="t15-ocr-out-choose">Choose…</button></div>
@@ -1219,7 +1226,7 @@
         <p class="hint">Details are in the local error log on this computer. No file contents are written to it.</p>
         <code class="log-path" id="error-log-path">—</code>
         <div class="modal-actions">
-          <button class="btn ghost" id="btn-error-open-log">Open log file</button>
+          <button class="btn ghost" id="btn-error-open-log">Open error log</button>
           <button class="btn ghost" id="btn-error-open-folder">Show log folder</button>
         </div>
       </div>

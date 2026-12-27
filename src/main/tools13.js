@@ -1043,6 +1043,20 @@ function sevenZipPath() {
   return null;
 }
 
+function sevenZipMessage(output) {
+  const raw = String(output || '');
+  if (/Wrong password|Can not open encrypted archive|Enter password/i.test(raw)) return 'That archive needs the right password.';
+  if (/Can ?not open the file as|Cannot open the file as|Is not archive|Headers Error|Data Error|Unsupported Method|Can ?not open|not supported archive/i.test(raw)) {
+    return 'That archive is damaged, not complete, or not a ZIP/7z archive.';
+  }
+  const line = raw.split(/\r?\n/).find((l) => /ERROR:/i.test(l))?.replace(/^ERROR:\s*/i, '') || raw.split(/\r?\n/)[0];
+  const cleaned = String(line || '')
+    .replace(/\b[A-Za-z]:\\[^\s"'<>|]*/g, '<path>')
+    .replace(/(^|[\s("'`])\/(?:[^\s"'<>|/]+\/)+[^\s"'<>|)]*/g, '$1<path>')
+    .trim();
+  return cleaned || 'The archive could not be read.';
+}
+
 async function sevenZip(args, opts = {}) {
   const bin = sevenZipPath();
   if (!bin) throw new Error('7-Zip support is missing on this build. Reinstall Omnicast.');
@@ -1056,7 +1070,7 @@ async function sevenZip(args, opts = {}) {
       friendly.code = 'PASSWORD';
       throw friendly;
     }
-    throw new Error(text.split(/\r?\n/).find((l) => /ERROR:/i.test(l))?.replace(/^ERROR:\s*/i, '') || err.message.split('\n')[0]);
+    throw new Error(sevenZipMessage(text));
   }
   const text = `${res.stdout || ''}\n${res.stderr || ''}`;
   if (/Wrong password|Can not open encrypted archive|Enter password/i.test(text)) {
@@ -1064,8 +1078,8 @@ async function sevenZip(args, opts = {}) {
     err.code = 'PASSWORD';
     throw err;
   }
-  if (/ERROR:\s*(Can not open|Unsupported|Headers Error|Data Error)/i.test(text)) {
-    throw new Error(text.split(/\r?\n/).find((l) => /ERROR:/i.test(l))?.replace(/^ERROR:\s*/i, '') || 'The archive could not be read.');
+  if (/ERROR:\s*(Can ?not open|Unsupported|Headers Error|Data Error)/i.test(text)) {
+    throw new Error(sevenZipMessage(text));
   }
   return { ...res, text };
 }
@@ -1772,7 +1786,19 @@ async function shredFiles(payload, run) {
       await fsp.unlink(renamed);
       results.push({ path: file, ok: true, passes, bytes: stat.size });
     } catch (err) {
-      results.push({ path: file, ok: false, error: err.message.split('\n')[0] });
+      let msg;
+      if (err && err.code === 'ENOENT') msg = 'That file does not exist.';
+      else if (err && ['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) msg = 'That file is in use by another program, or cannot be written to.';
+      else if (String((err && err.message) || '') === CANCELLED) msg = CANCELLED;
+      else {
+        const first = String((err && err.message) || '')
+          .split('\n')[0]
+          .replace(/\b[A-Za-z]:\\[^\s"'<>|]*/g, '<path>')
+          .replace(/(^|[\s("'`])\/(?:[^\s"'<>|/]+\/)+[^\s"'<>|)]*/g, '$1<path>')
+          .trim();
+        msg = first || 'That file could not be shredded.';
+      }
+      results.push({ path: file, ok: false, error: msg });
     }
   }
   run?.report(1, 'Done');
