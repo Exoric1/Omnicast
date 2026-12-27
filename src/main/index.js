@@ -493,7 +493,11 @@ async function dependencyStatus() {
 
   const check = (name) => {
     try {
-      require(name);
+      // These are pure JavaScript packages; resolving the entry point proves
+      // the module is in the package without loading (and blocking startup for)
+      // hundreds of milliseconds of Excel/PDF code. A runtime failure is still
+      // reported plainly by the tool that needs it.
+      require.resolve(name);
       return { ok: true, detail: null };
     } catch (err) {
       log.error('dependency_probe_failed', { component: name, error: (err && err.message) || String(err) });
@@ -577,6 +581,13 @@ function registerIpc() {
 
   handle('app:deps', () => dependencyStatus());
 
+  // The window reports when the first usable screen (title, catalogue, queue)
+  // is on screen. It is a local timing line only; no user data is included.
+  handle('app:usable', () => {
+    log.timing('startup_usable', Date.now() - PROCESS_STARTED, {});
+    return true;
+  });
+
   // --- window chrome the in-app header drives ------------------------------
   handle('app:zoom', (_e, action) => {
     const allowed = new Set(['in', 'out', 'reset', 'fullscreen']);
@@ -603,19 +614,22 @@ function registerIpc() {
     for (let index = 0; index < list.length; index += 1) {
       const raw = list[index];
       // Let the window paint its loading state and stay responsive on a big drop.
-      if (index > 0 && index % 25 === 0) await new Promise((resolve) => setImmediate(resolve));
+      if (index > 0 && index % 20 === 0) await new Promise((resolve) => setImmediate(resolve));
       // A dropped Blu-ray or DVD folder is resolved to the movie inside it, so
-      // the queue holds a real file instead of an unreadable directory.
-      const discClip = resolveDiscPath(raw);
-      if (!discClip) {
-        try {
-          const st = fsp.statSync(raw);
-          if (st.isDirectory()) {
-            out.push({ path: raw, name: path.basename(raw), isFolder: true, targets: [] });
-            continue;
-          }
-        } catch {
-          /* not a path we can stat: fall through to the usual inspector */
+      // the queue holds a real file instead of an unreadable directory. Plain
+      // files only need one async stat, which leaves the main thread free.
+      let st = null;
+      try {
+        st = await fsp.stat(raw);
+      } catch {
+        st = null;
+      }
+      let discClip = null;
+      if (st && st.isDirectory()) {
+        discClip = resolveDiscPath(raw);
+        if (!discClip) {
+          out.push({ path: raw, name: path.basename(raw), isFolder: true, targets: [] });
+          continue;
         }
       }
       const p = discClip || raw;
@@ -636,7 +650,11 @@ function registerIpc() {
       buttonLabel: 'Add',
     });
     if (res.canceled) return [];
-    const items = res.filePaths.map((p) => inspect(p));
+    const items = [];
+    for (let index = 0; index < res.filePaths.length; index += 1) {
+      if (index > 0 && index % 20 === 0) await new Promise((resolve) => setImmediate(resolve));
+      items.push(inspect(res.filePaths[index]));
+    }
     await touchRecent(items);
     return items;
   });
@@ -972,15 +990,30 @@ function registerIpc() {
     (settings.recent || []).map((entry) => ({ ...entry, missing: !tools.existsNow(entry.path) }))
   );
 
-  handle('recent:remember', async (_e, rawEntry) => {
+  const cleanRecentEntry = (rawEntry) => {
     if (!isPlainObject(rawEntry)) throw new Error('Recent file entry must be an object.');
-    const entry = {
+    return {
       path: cleanPath(rawEntry.path, { field: 'recent path' }),
       name: typeof rawEntry.name === 'string' ? cleanString(rawEntry.name, { field: 'name', max: 260, allowEmpty: true }) : '',
       format: typeof rawEntry.format === 'string' ? cleanString(rawEntry.format, { field: 'format', max: 32, allowEmpty: true }) : null,
       target: typeof rawEntry.target === 'string' ? cleanString(rawEntry.target, { field: 'target', max: 32, allowEmpty: true }) : '',
     };
+  };
+
+  handle('recent:remember', async (_e, rawEntry) => {
+    const entry = cleanRecentEntry(rawEntry);
     const merged = tools.mergeRecent(settings.recent, [entry]);
+    await saveSettings({ recent: merged }).catch(() => {});
+    broadcastSettings();
+    return true;
+  });
+
+  // A finished batch remembers its files in one write, not one per row.
+  handle('recent:rememberMany', async (_e, rawEntries) => {
+    if (!Array.isArray(rawEntries)) throw new Error('Recent file entries must be a list.');
+    const entries = rawEntries.slice(0, 500).map(cleanRecentEntry);
+    if (!entries.length) return true;
+    const merged = tools.mergeRecent(settings.recent, entries);
     await saveSettings({ recent: merged }).catch(() => {});
     broadcastSettings();
     return true;

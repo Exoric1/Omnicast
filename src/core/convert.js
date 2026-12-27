@@ -19,6 +19,50 @@ const { tempFile, ensureDir, safeName } = require('./util');
  * scratch directory and the final artefact to the user's chosen destination.
  */
 
+/**
+ * The list of targets a format can reach never changes while the app runs.
+ * Building it walks the whole engine graph, so compute it once per format and
+ * reuse it: a 200-file drop is 200 lookups instead of 200 graph walks.
+ */
+const targetCache = new Map();
+
+function targetsForFormat(format, platform) {
+  const key = `${platform}\u0000${format}`;
+  let cached = targetCache.get(key);
+  if (!cached) {
+    cached = [];
+    const reach = reachableTargets(format, platform);
+    for (const [target, steps] of reach) {
+      const meta = F.meta(target);
+      cached.push({
+        ext: target,
+        label: meta.label,
+        cat: meta.cat,
+        engines: steps.map((s) => s.engine),
+        steps: steps.length,
+      });
+    }
+    // A file can be rewritten in its own format when a change was asked for —
+    // a trim, a resize, a bitrate, removing metadata — so that is offered too,
+    // named so nobody mistakes it for a copy.
+    const transform = transformEngine(format, platform);
+    if (transform) {
+      const meta = F.meta(format);
+      cached.push({
+        ext: format,
+        label: `${meta.label} (re-encode)`,
+        cat: meta.cat,
+        engines: [transform],
+        steps: 1,
+        same: true,
+      });
+    }
+    cached.sort((a, b) => a.cat.localeCompare(b.cat) || a.ext.localeCompare(b.ext));
+    targetCache.set(key, cached);
+  }
+  return cached.map((t) => ({ ...t, engines: t.engines.slice() }));
+}
+
 /** Everything the UI needs to know about a file before converting it. */
 function inspect(filePath, platform = process.platform) {
   const info = describe(filePath);
@@ -33,37 +77,8 @@ function inspect(filePath, platform = process.platform) {
     statError = err;
   }
 
-  const targets = [];
   const availableHere = info.format ? F.isAvailable(info.format, platform) : false;
-  if (info.format && availableHere) {
-    const reach = reachableTargets(info.format, platform);
-    for (const [target, steps] of reach) {
-      const meta = F.meta(target);
-      targets.push({
-        ext: target,
-        label: meta.label,
-        cat: meta.cat,
-        engines: steps.map((s) => s.engine),
-        steps: steps.length,
-      });
-    }
-    // A file can be rewritten in its own format when a change was asked for —
-    // a trim, a resize, a bitrate, removing metadata — so that is offered too,
-    // named so nobody mistakes it for a copy.
-    const transform = transformEngine(info.format, platform);
-    if (transform) {
-      const meta = F.meta(info.format);
-      targets.push({
-        ext: info.format,
-        label: `${meta.label} (re-encode)`,
-        cat: meta.cat,
-        engines: [transform],
-        steps: 1,
-        same: true,
-      });
-    }
-    targets.sort((a, b) => a.cat.localeCompare(b.cat) || a.ext.localeCompare(b.ext));
-  }
+  const targets = info.format && availableHere ? targetsForFormat(info.format, platform) : [];
 
   return {
     path: filePath,

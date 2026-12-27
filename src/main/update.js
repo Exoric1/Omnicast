@@ -452,7 +452,19 @@ function wire() {
     });
   });
 
-  u.on('download-progress', (p) =>
+  // electron-updater reports every chunk. Repainting the window that often is
+  // wasted work, so progress is coalesced to ten updates a second (the first
+  // tick is always sent at once, and the final state comes from
+  // update-downloaded).
+  let lastProgressAt = 0;
+  let progressTimer = null;
+  let latestProgress = null;
+  const sendProgress = () => {
+    progressTimer = null;
+    if (!latestProgress) return;
+    const p = latestProgress;
+    latestProgress = null;
+    lastProgressAt = Date.now();
     set({
       status: 'downloading',
       percent: Number(p && p.percent) || 0,
@@ -460,10 +472,26 @@ function wire() {
       total: Number(p && p.total) || 0,
       bytesPerSecond: Number(p && p.bytesPerSecond) || 0,
       error: null,
-    })
-  );
+    });
+  };
+  const stopProgress = () => {
+    if (progressTimer) clearTimeout(progressTimer);
+    progressTimer = null;
+    latestProgress = null;
+  };
+
+  u.on('download-progress', (p) => {
+    latestProgress = p;
+    const now = Date.now();
+    if (!lastProgressAt || now - lastProgressAt >= 100) {
+      sendProgress();
+    } else if (!progressTimer) {
+      progressTimer = setTimeout(sendProgress, 100 - (now - lastProgressAt));
+    }
+  });
 
   u.on('update-downloaded', (info) => {
+    stopProgress();
     const done = describe(info);
     set({
       ...done,

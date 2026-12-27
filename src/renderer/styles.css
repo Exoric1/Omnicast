@@ -647,6 +647,9 @@ body {
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease),
               transform var(--dur) var(--ease), background var(--dur) var(--ease);
   animation: row-in 0.22s var(--ease) backwards;
+  /* Large batches: rows outside the viewport skip style and paint work. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 68px;
 }
 .queue-item::before {
   /* a category-coloured spine: the fastest way to read a long queue */
@@ -944,6 +947,21 @@ input[type="range"]:focus-visible { box-shadow: var(--ring); }
   overscroll-behavior: contain;
   user-select: text;
 }
+
+/* Primary and stop actions live outside the scrolling body, so they stay on
+   screen no matter how long a dialog is. */
+.modal-footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 17px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 55%, var(--panel-2));
+}
+.modal-footer .modal-actions { margin-top: 0; }
+.modal-footer .modal-actions.left { margin-top: 0; }
+.modal-footer .modal-actions > .hint { white-space: normal; }
 
 .fmt-group { margin-bottom: 20px; }
 .fmt-group h4 {

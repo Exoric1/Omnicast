@@ -115,6 +115,7 @@ const state = {
 
 let unsubscribeProgress = null;
 let unsubscribeItem = null;
+const pendingRecentEntries = [];
 const previewCache = new Map();
 const previewPending = new Set();
 let loadingCount = 0;
@@ -152,6 +153,7 @@ async function init() {
   $('about-version').textContent = `Version ${state.info.version}`;
 
   log('info', 'Omnicast ready.');
+  window.omnicast.usable?.()?.catch?.(() => {});
 
   // Everything below lands whenever it lands, and updates its own part of the
   // window when it does.
@@ -1353,6 +1355,11 @@ function renderQueue() {
       e.stopPropagation();
       moveItemTo(state.dragId, item.id);
     });
+    // A quick way to check a file without aiming for the small Inspect icon.
+    li.addEventListener('dblclick', (e) => {
+      if (e.target.closest('button, select, input, a')) return;
+      if (item.kind !== 'sequence' && item.path) showInspect(item.path);
+    });
 
     const badge = document.createElement('div');
     badge.className = `file-badge cat-${item.category || 'unknown'}`;
@@ -1967,7 +1974,12 @@ async function runItems(pending, opts = {}) {
 
   state.busy = true;
   setBusyUI(true);
-  renderQueue();
+  // Patch the existing rows instead of rebuilding every target dropdown: on a
+  // 200-file queue a full rebuild is a visible freeze at both ends of the run.
+  for (const item of pending) patchItemRow(item);
+  renderQueueSummary();
+  updateQuickActions();
+  updateStatus();
   $('batch-summary').classList.add('hidden');
 
   $('progress-wrap').classList.remove('hidden');
@@ -2024,6 +2036,31 @@ async function runItems(pending, opts = {}) {
     if (state.busy) repaintTotal();
   }, 500);
 
+  // Engine events can arrive in bursts (200 small files finishing together).
+  // Keep the latest state per row and paint at most once per 40 ms instead of
+  // rebuilding the queue summary for every single event.
+  const progressQueue = new Map();
+  const itemQueue = new Map();
+  let liveTimer = 0;
+  const flushLive = () => {
+    liveTimer = 0;
+    for (const item of progressQueue.values()) updateItemProgress(item);
+    progressQueue.clear();
+    for (const res of itemQueue.values()) {
+      const item = byId.get(res.id);
+      if (!item) continue;
+      applyResult(item, res);
+      patchItemRow(item);
+    }
+    itemQueue.clear();
+    renderQueueSummary();
+    repaintTotal();
+  };
+  const scheduleLive = () => {
+    if (liveTimer) return;
+    liveTimer = setTimeout(flushLive, 40);
+  };
+
   unsubscribeProgress = window.omnicast.onProgress(({ id, progress, note, info }) => {
     const item = byId.get(id);
     if (!item) return;
@@ -2035,17 +2072,15 @@ async function runItems(pending, opts = {}) {
       item.bytesPerSecond = info.bytesPerSecond || null;
       item.retrying = Boolean(info.retrying);
     }
-    updateItemProgress(item);
-    repaintTotal();
+    progressQueue.set(item.id, item);
+    scheduleLive();
   });
 
   unsubscribeItem = window.omnicast.onItem((res) => {
-    const item = byId.get(res.id);
-    if (!item) return;
-    applyResult(item, res);
-    patchItemRow(item);
-    renderQueueSummary();
-    repaintTotal();
+    if (!res || res.id === null || res.id === undefined) return;
+    if (!byId.has(res.id)) return;
+    itemQueue.set(res.id, res);
+    scheduleLive();
   });
 
   const payload = {
@@ -2077,6 +2112,10 @@ async function runItems(pending, opts = {}) {
     };
   }
   clearInterval(etaTimer);
+  if (liveTimer) clearTimeout(liveTimer);
+  liveTimer = 0;
+  progressQueue.clear();
+  itemQueue.clear();
 
   unsubscribeProgress?.();
   unsubscribeProgress = null;
@@ -2099,8 +2138,22 @@ async function runItems(pending, opts = {}) {
 
   state.busy = false;
   setBusyUI(false);
-  renderQueue();
+  for (const item of pending) patchItemRow(item);
+  renderQueueSummary();
+  updateQuickActions();
+  updateStatus();
+  if (!$('nav-file-menu').classList.contains('hidden')) renderFileTab(false);
   renderOptions();
+
+  // One recent-list write for the whole batch, not one per completed file.
+  const recentEntries = pendingRecentEntries.splice(0);
+  if (recentEntries.length) {
+    const saved =
+      typeof window.omnicast.recentRememberMany === 'function'
+        ? window.omnicast.recentRememberMany(recentEntries)
+        : Promise.all(recentEntries.map((entry) => window.omnicast.recentRemember?.(entry)));
+    saved?.then?.(() => refreshRecent())?.catch?.(() => {});
+  }
 
   const summary = response.summary || null;
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
@@ -2176,13 +2229,19 @@ function applyResult(item, res) {
     item.note = '';
     item.speed = null;
     item.etaMs = null;
-    // Remember what this file became, so the recent bar can repeat it.
-    window.omnicast.recentRemember?.({
+    // Remember what this file became, so the recent bar can repeat it. During
+    // a batch these are collected and saved once when the batch ends.
+    const recentEntry = {
       path: item.path,
       name: item.name,
       format: item.format,
       target: item.target,
-    })?.then?.(() => refreshRecent());
+    };
+    if (state.busy && typeof window.omnicast.recentRememberMany === 'function') {
+      pendingRecentEntries.push(recentEntry);
+    } else {
+      window.omnicast.recentRemember?.(recentEntry)?.then?.(() => refreshRecent());
+    }
     log(
       'ok',
       `${item.name} → ${item.outputs.map((o) => basename(o)).join(', ')}  [${
@@ -2290,6 +2349,7 @@ function showSummary(summary, failureLog) {
 function patchItemRow(item) {
   const li = document.querySelector(`.queue-item[data-id="${item.id}"]`);
   if (!li) return;
+  li.draggable = !state.busy;
   li.classList.toggle('busy', item.status === 'busy');
   li.classList.toggle('done', item.status === 'done');
   li.classList.toggle('error', item.status === 'error');
@@ -2307,7 +2367,6 @@ function updateItemProgress(item) {
   if (!li) return;
   const status = li.querySelector('.item-status');
   if (status) status.innerHTML = statusHtml(item);
-  renderQueueSummary();
 }
 
 async function cancelConversion() {
@@ -2941,6 +3000,77 @@ function wireModalA11y() {
   const focusables = (modal) => [...modal.querySelectorAll(selectors)].filter((el) => el.offsetParent !== null);
   const open = new Set();
 
+  // Move each dialog's primary, danger and stop/cancel row out of the scrolling
+  // body into a pinned footer. Rows owned by a Merge/Split or Video Trim/Join
+  // sub-panel follow that panel's hidden state.
+  const footerActionSelector = '.btn.primary, .btn.danger, .btn[id$="-cancel"]';
+  const syncFooter = (modal) => {
+    const footer = modal.querySelector(':scope > .modal-card > .modal-footer');
+    if (!footer) return;
+    for (const row of footer.querySelectorAll(':scope > .modal-actions')) {
+      const subName = row.dataset.footerSub;
+      if (!subName) continue;
+      const sub = [...modal.querySelectorAll('.t13-sub[data-t13-sub]')].find((el) => el.dataset.t13Sub === subName);
+      row.classList.toggle('hidden', !sub || sub.classList.contains('hidden'));
+    }
+    const visible = [...footer.children].some((row) => !row.classList.contains('hidden'));
+    footer.classList.toggle('hidden', !visible);
+  };
+
+  const installFooter = (modal) => {
+    const card = modal.querySelector('.modal-card');
+    const body = modal.querySelector('.modal-body');
+    if (!card || !body) return;
+    const rows = [...body.querySelectorAll('.modal-actions')].filter(
+      (row) => !row.closest('.settings-row') && row.querySelector(footerActionSelector)
+    );
+    let footer = card.querySelector(':scope > .modal-footer');
+    if (!footer) {
+      if (!rows.length) return;
+      footer = document.createElement('div');
+      footer.className = 'modal-footer hidden';
+      card.appendChild(footer);
+    }
+    for (const row of rows) {
+      const sub = row.closest('.t13-sub[data-t13-sub]');
+      if (sub) row.dataset.footerSub = sub.dataset.t13Sub;
+      else delete row.dataset.footerSub;
+      row.classList.add('modal-footer-row');
+      footer.appendChild(row);
+    }
+    syncFooter(modal);
+  };
+
+  const footerPending = new Set();
+  const queueFooterInstall = (modal) => {
+    if (footerPending.has(modal)) return;
+    footerPending.add(modal);
+    setTimeout(() => {
+      footerPending.delete(modal);
+      installFooter(modal);
+    }, 0);
+  };
+
+  const subObserver = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      const target = mutation.target;
+      if (target instanceof HTMLElement) {
+        const modal = target.closest('.modal');
+        if (modal) syncFooter(modal);
+      }
+    }
+  });
+  document.querySelectorAll('.t13-sub[data-t13-sub]').forEach((sub) =>
+    subObserver.observe(sub, { attributes: true, attributeFilter: ['class'] })
+  );
+
+  document.querySelectorAll('.modal').forEach((modal) => {
+    installFooter(modal);
+    const body = modal.querySelector('.modal-body');
+    if (!body) return;
+    new MutationObserver(() => queueFooterInstall(modal)).observe(body, { childList: true, subtree: true });
+  });
+
   document.querySelectorAll('.modal').forEach((modal) => {
     modal.addEventListener('keydown', (e) => {
       if (e.key === 'Tab') {
@@ -2973,6 +3103,7 @@ function wireModalA11y() {
       const visible = !modal.classList.contains('hidden');
       if (visible && !open.has(modal.id)) {
         open.add(modal.id);
+        syncFooter(modal);
         lastFocusedBeforeModal = document.activeElement;
         setTimeout(() => {
           const list = focusables(modal);
@@ -3814,9 +3945,25 @@ function renderInspect(res, path) {
 // log + toasts
 // ---------------------------------------------------------------------------
 
+let logRenderTimer = 0;
+
+function renderLogSoon() {
+  if (logRenderTimer) return;
+  logRenderTimer = setTimeout(() => {
+    logRenderTimer = 0;
+    renderLog();
+    const el = $('log');
+    if (el) el.scrollTop = el.scrollHeight;
+  }, 60);
+}
+
 function log(kind, message) {
   state.log.push({ kind, message, at: new Date() });
   if (state.log.length > 400) state.log.shift();
+  if (state.busy) {
+    renderLogSoon();
+    return;
+  }
   renderLog();
   const el = $('log');
   el.scrollTop = el.scrollHeight;

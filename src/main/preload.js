@@ -17,6 +17,7 @@ function subscribe(channel) {
 
 contextBridge.exposeInMainWorld('omnicast', {
   info: () => ipcRenderer.invoke('app:info'),
+  usable: () => ipcRenderer.invoke('app:usable'),
   deps: () => ipcRenderer.invoke('app:deps'),
   addPaths: (paths) => ipcRenderer.invoke('files:add', paths),
   pickFiles: () => ipcRenderer.invoke('dialog:files'),
@@ -62,6 +63,7 @@ contextBridge.exposeInMainWorld('omnicast', {
   cancelTool: (id) => ipcRenderer.invoke('tools:cancel', id),
   recent: () => ipcRenderer.invoke('recent:list'),
   recentRemember: (entry) => ipcRenderer.invoke('recent:remember', entry),
+  recentRememberMany: (entries) => ipcRenderer.invoke('recent:rememberMany', entries),
   recentClear: () => ipcRenderer.invoke('recent:clear'),
 
   // --- local data, logs and errors ----------------------------------------
