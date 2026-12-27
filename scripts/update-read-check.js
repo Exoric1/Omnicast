@@ -35,7 +35,7 @@ const os = require('os');
 const http = require('http');
 const crypto = require('crypto');
 const semver = require('semver');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const EXE = path.join(ROOT, 'dist', 'win-unpacked', 'Omnicast.exe');
@@ -45,11 +45,27 @@ const FEED = `http://127.0.0.1:${PORT}/`;
 const LIVE = 'https://github.com/Exoric1/Omnicast/releases/latest/download/latest.yml';
 const NEXT = '99.0.1';
 // What a machine that has not updated yet is running: the release before this
-// one. Only meaningful while releases are patch bumps, which is what the
-// update path is tested with.
+// one. The newest local tag below this version is the real answer; the
+// arithmetic fallback covers a checkout with no tags.
 const PREVIOUS = (() => {
   const [major, minor, patch] = VERSION.split('.').map(Number);
-  return `${major}.${minor}.${Math.max(0, patch - 1)}`;
+  try {
+    const tags = execFileSync('git', ['tag', '--list', 'v*', '--sort=-v:refname'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      timeout: 5000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .split(/\r?\n/)
+      .map((t) => t.trim().replace(/^v/, ''))
+      .filter((v) => semver.valid(v));
+    const older = tags.find((v) => semver.lt(v, VERSION));
+    if (older) return older;
+  } catch {
+    /* no git or no tags: fall through */
+  }
+  if (patch > 0) return `${major}.${minor}.${patch - 1}`;
+  return minor > 0 ? `${major}.${minor - 1}.0` : `${Math.max(0, major - 1)}.0.0`;
 })();
 const INSTALLER = `Omnicast-Setup-${NEXT}.exe`;
 
