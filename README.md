@@ -7,15 +7,21 @@ engines. Drop in any mix of files, pick what you want them to become, and conver
 Everything runs locally: no uploads, no accounts, no API keys and no terminal.
 
 
-## What's new in 1.6.0
+## What's new in 1.6.1
 
-**Download 1.6.0:** [Omnicast v1.6.0 on GitHub](https://github.com/Exoric1/Omnicast/releases/tag/v1.6.0) — the Windows setup, the Mac disk image and both update manifests are on that release. The [latest release](https://github.com/Exoric1/Omnicast/releases/latest) link always serves the newest version.
+**Download 1.6.1:** [Omnicast v1.6.1 on GitHub](https://github.com/Exoric1/Omnicast/releases/tag/v1.6.1) — the Windows setup, the Mac disk image and both update manifests are on that release. The [latest release](https://github.com/Exoric1/Omnicast/releases/latest) link always serves the newest version.
 
-- **New interface.** The window uses neutral colours, one accent colour, flat
-  panels and thin dividers. The coloured glow, gradient buttons and numbers,
-  glass blur, pill badges and lifting rows are gone.
-- **Clearer type.** Labels are in normal case, headings and values have their
-  own size, and spacing follows one rhythm.
+- **Security updates.** Every open Dependabot alert is fixed and `npm audit`
+  reports zero vulnerabilities. `papaparse` is 5.7.2, and locked overrides move
+  `unzipper` to 0.12.5, `tar` to 8.2.2, `semver` to 7.8.6, `minimatch` to
+  11.0.28 for the vulnerable branches, `uuid` to 11.1.1 and `phin` to 3.7.1.
+- **Safer archive handling.** Unpacking a map pack now drops entries whose real
+  names climb out of the folder, are absolute or use names Windows cannot hold,
+  instead of renaming them onto a safe file. The archive tool also refuses
+  entries with links, drive letters, alternate data streams or reserved device
+  names.
+- **Repository files.** Added `CODE_OF_CONDUCT.md`, `SECURITY.md` and issue
+  templates for bugs and feature requests.
 - **Nothing else changed.** Every feature, shortcut, setting and the update
   flow work as before.
 

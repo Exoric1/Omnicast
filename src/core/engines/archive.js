@@ -431,18 +431,47 @@ function planExtraction(zip) {
 }
 
 /**
+ * One entry-name segment that is safe to create on disk as-is.
+ *
+ * Names from an archive are never rewritten into something "nicer": a name
+ * that cannot be used safely is dropped, so a hostile entry can not land on
+ * top of an honest file with the same name.
+ */
+function safeSegment(segment) {
+  if (!segment || segment === '.' || segment === '..') return false;
+  if (segment.includes('/') || segment.includes('\\') || segment.includes(':') || segment.includes('\0')) return false;
+  if (process.platform === 'win32') {
+    if (/[*?"<>|]/.test(segment)) return false;
+    if (/[. ]$/.test(segment)) return false;
+    if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment)) return false;
+  }
+  return true;
+}
+
+/**
  * Write a pack's contents into `destDir`.
  *
  * Entry names come from the archive, so they are treated as hostile: anything
- * absolute, empty, or climbing out of the destination is dropped rather than
- * written, and the destination is re-checked after joining.
+ * absolute, empty, climbing out of the destination, or using a name Windows
+ * cannot hold as a normal file is dropped rather than written, and the
+ * destination is re-checked after joining.
  */
 async function extract(zip, destDir, mapName = (n) => n) {
   const written = [];
   const skipped = [];
+  const destRoot = path.resolve(destDir);
   for (const name of Object.keys(zip.files)) {
     const entry = zip.files[name];
     if (entry.dir) continue;
+
+    // JSZip tidies dangerous names while loading the zip and keeps the
+    // original in `unsafeOriginalName`. Check the name the archive really
+    // held, so a climbing entry is dropped instead of landing on a safe file.
+    const original = String(entry.unsafeOriginalName || name).replace(/\\/g, '/');
+    if (original.startsWith('/') || /^[A-Za-z]:/.test(original) || original.split('/').includes('..')) {
+      skipped.push(name);
+      continue;
+    }
 
     const mapped = mapName(name);
     if (mapped == null) {
@@ -450,11 +479,25 @@ async function extract(zip, destDir, mapName = (n) => n) {
       continue;
     }
 
-    const segments = mapped.split(/[\\/]+/).filter((s) => s && s !== '.' && s !== '..');
+    const clean = mapped.replace(/\\/g, '/');
+    if (clean.startsWith('/') || /^[A-Za-z]:/.test(clean)) {
+      skipped.push(name);
+      continue;
+    }
+    const parts = clean.split('/');
+    if (parts.includes('..')) {
+      skipped.push(name);
+      continue;
+    }
+    const segments = parts.filter((s) => s && s !== '.');
     if (!segments.length) continue;
+    if (segments.some((s) => !safeSegment(s))) {
+      skipped.push(name);
+      continue;
+    }
 
-    const target = path.join(destDir, ...segments);
-    const rel = path.relative(destDir, target);
+    const target = path.join(destRoot, ...segments);
+    const rel = path.relative(destRoot, target);
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
       skipped.push(name);
       continue;
@@ -499,7 +542,9 @@ async function mappackRead(input, inFmt, output, outFmt, opts = {}, ctx = {}) {
     outputs.push(...written);
     notes.push(
       `Unpacked ${written.length} file${written.length === 1 ? '' : 's'} into ${destDir}` +
-        (skipped.length ? `, leaving the pack's own index in place` : '')
+        (skipped.length
+          ? `, skipping ${skipped.length} entr${skipped.length === 1 ? 'y' : 'ies'} that could not be written safely`
+          : '')
     );
   } else if (opts.unpack && pack.storage !== 'zip') {
     notes.push('Nothing was unpacked: this pack is not a zip container.');

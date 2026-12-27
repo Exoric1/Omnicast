@@ -390,15 +390,12 @@ async function publishFromFolder({ tag, dir, token, keepOld = false, checkOnly =
 
   if (!checkOnly && onDisk.length) {
     const currentAssets = release.assets || [];
-    const names = new Set(currentAssets.map((a) => a.name));
-    const replace = onDisk.filter((f) => names.has(path.basename(f)));
-    for (const f of replace) {
-      const asset = currentAssets.find((a) => a.name === path.basename(f));
-      await api(`/repos/${OWNER}/${REPO}/releases/assets/${asset.id}`, { method: 'DELETE', token });
-      say(`   replacing ${asset.name}`);
-    }
     for (const f of onDisk) {
-      if (replace.includes(f)) continue;
+      const asset = currentAssets.find((a) => a.name === path.basename(f));
+      if (asset) {
+        await api(`/repos/${OWNER}/${REPO}/releases/assets/${asset.id}`, { method: 'DELETE', token });
+        say(`   replacing ${asset.name}`);
+      }
       await uploadAsset(release.id, f, token);
     }
   }

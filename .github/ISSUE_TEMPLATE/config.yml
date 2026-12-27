@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Download the latest Omnicast
+    url: https://github.com/Exoric1/Omnicast/releases/latest
+    about: The Windows installer and the macOS disk image for the current version.
+  - name: Report a security problem privately
+    url: https://github.com/Exoric1/Omnicast/security/advisories/new
+    about: Please do not open a public issue for a vulnerability. See SECURITY.md.

@@ -1165,6 +1165,7 @@ function parseSevenZipList(text, archive) {
       size: Number(map.Size) || 0,
       dir: folder,
       encrypted: map.Encrypted === '+',
+      link: Boolean(map['Symbolic Link'] || map['Hard Link']),
     });
   }
   return entries;
@@ -1189,7 +1190,16 @@ async function archiveList(payload) {
 function safeArchiveEntries(entries) {
   for (const e of entries) {
     const p = String(e.path || '');
-    if (!p || p.startsWith('/') || p.startsWith('\\') || /^[A-Za-z]:/.test(p) || p.split(/[\\/]/).includes('..')) {
+    if (!p || p.includes('\0') || e.link) return false;
+    if (p.startsWith('/') || p.startsWith('\\') || /^[A-Za-z]:/.test(p)) return false;
+    const parts = p.split(/[\\/]/);
+    if (parts.includes('..')) return false;
+    // A colon in a name can mean a drive or an NTFS alternate data stream.
+    if (parts.some((part) => part.includes(':'))) return false;
+    if (
+      process.platform === 'win32' &&
+      parts.some((part) => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))
+    ) {
       return false;
     }
   }
