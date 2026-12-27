@@ -991,9 +991,12 @@ async function runBatchFeatures() {
     setTimeout(() => controller.abort(), 1500);
     const { summary } = await runBatch(jobs, { concurrency: 3, signal: controller.signal, onProgress: () => {} });
     if (!summary.cancelled) throw new Error(`nothing was cancelled: ${JSON.stringify(summary)}`);
+    if (summary.finished !== summary.done + summary.failed + summary.skipped || summary.left !== summary.cancelled) {
+      throw new Error(`stopped work was counted as finished: ${JSON.stringify(summary)}`);
+    }
     const seconds = (Date.now() - started) / 1000;
     if (seconds > 25) throw new Error(`took ${seconds.toFixed(1)}s to stop`);
-    return `${summary.cancelled} cancelled after ${seconds.toFixed(1)}s`;
+    return `${summary.cancelled} stopped, ${summary.left} left ready after ${seconds.toFixed(1)}s`;
   });
 
   await check('a failure log names the file and the reason', async () => {

@@ -42,6 +42,11 @@
   };
   const openModal = (id) => $(id)?.classList.remove('hidden');
   const closeModal = (id) => $(id)?.classList.add('hidden');
+  /** Keep IPC failure text in the log and show one plain sentence to the user. */
+  function plainCatch(err) {
+    window.omnicast?.reportError?.({ message: `Tools action failed: ${(err && err.message) || err}` })?.catch?.(() => {});
+    return { ok: false, error: 'That action could not be finished. Check the file and try again.' };
+  }
 
   // --- settings -----------------------------------------------------------
   const S = {
@@ -152,7 +157,8 @@
     try {
       return await startFn(id);
     } catch (err) {
-      return { ok: false, error: err?.message || String(err) };
+      window.omnicast?.reportError?.({ message: `Tool run failed: ${(err && err.message) || err}` })?.catch?.(() => {});
+      return { ok: false, error: 'That action could not be finished. Check the file and try again.' };
     } finally {
       if (activeRun && activeRun.id === id) activeRun = null;
       cancel?.classList.add('hidden');
@@ -230,7 +236,7 @@
       const dir = $('t13-folder-dir').value.trim();
       const target = $('t13-folder-target').value;
       const recursive = $('t13-folder-recursive').checked;
-      const res = await T.folderScan({ dir, target, recursive, keepTree: $('t13-folder-keeptree').checked }).catch((e) => ({ ok: false, error: e.message }));
+      const res = await T.folderScan({ dir, target, recursive, keepTree: $('t13-folder-keeptree').checked }).catch(plainCatch);
       if (!res.ok) {
         $('t13-folder-hint').textContent = res.error;
         return;
@@ -307,12 +313,12 @@
   }
   function wireContext() {
     $('t13-context-install').addEventListener('click', async () => {
-      const res = await T.contextInstall({ enable: true }).catch((e) => ({ ok: false, error: e.message }));
+      const res = await T.contextInstall({ enable: true }).catch(plainCatch);
       showResult('t13-context-result', res.ok ? resultRow(true, res.message || 'Menu entry added.') : failBlock(res.error));
       await refreshContext();
     });
     $('t13-context-remove').addEventListener('click', async () => {
-      const res = await T.contextInstall({ enable: false }).catch((e) => ({ ok: false, error: e.message }));
+      const res = await T.contextInstall({ enable: false }).catch(plainCatch);
       showResult('t13-context-result', res.ok ? resultRow(true, res.message || 'Menu entry removed.') : failBlock(res.error));
       await refreshContext();
     });
@@ -357,7 +363,7 @@
       const targetMB = Number($('t13-target-size').value) || S.targetSizeMB;
       const format = $('t13-target-format').value;
       $('t13-target-status').textContent = 'Estimating…';
-      const res = await T.targetEstimate({ path, targetMB, format }).catch((e) => ({ ok: false, error: e.message }));
+      const res = await T.targetEstimate({ path, targetMB, format }).catch(plainCatch);
       if (!res.ok) {
         $('t13-target-status').textContent = res.error;
         return;
@@ -414,7 +420,7 @@
       quality: 92,
     };
     $('t13-paste-status').textContent = 'Reading the clipboard…';
-    const res = await T.paste(payload).catch((e) => ({ ok: false, error: e.message }));
+    const res = await T.paste(payload).catch(plainCatch);
     if (!res.ok) {
       $('t13-paste-status').textContent = res.error;
       showResult('t13-paste-result', '');
@@ -510,7 +516,7 @@
       }
       const isImage = ['png', 'jpg', 'jpeg', 'webp'].includes(extOf(payload.output));
       const res = isImage
-        ? await T.imageMerge(payload).catch((e) => ({ ok: false, error: e.message }))
+        ? await T.imageMerge(payload).catch(plainCatch)
         : await runLong('merge', 't13-merge-cancel', (runId) => T.mergeFiles({ ...payload, runId }));
       if (!res.ok) {
         showResult('t13-merge-result', failBlock(res.error));
@@ -545,10 +551,10 @@
       const ranges = $('t13-merge-range').value.trim();
       if ($('t13-merge-extract').checked) {
         const out = joinPath(dir, `${base(file).replace(/\.pdf$/i, '')}${ranges ? `-pages` : '-all'}.pdf`);
-        const res = await bridge.pdfExtract({ path: file, output: out, range: ranges }).catch((e) => ({ ok: false, error: e.message }));
+        const res = await bridge.pdfExtract({ path: file, output: out, range: ranges }).catch(plainCatch);
         showResult('t13-merge-result', res.ok ? `<div class="t13-row ok"><span>Done</span><span class="t13-name" title="${esc(res.output)}">${esc(res.output)}</span><span class="hint">${res.pages} pages</span>${revealBtn(res.output)}</div>` : failBlock(res.error));
       } else {
-        const res = await bridge.pdfSplit({ path: file, outputDir: dir, ranges }).catch((e) => ({ ok: false, error: e.message }));
+        const res = await bridge.pdfSplit({ path: file, outputDir: dir, ranges }).catch(plainCatch);
         showResult(
           't13-merge-result',
           res.ok
@@ -574,7 +580,7 @@
         return;
       }
       const dir = $('t13-merge-img-out').value.trim() || file.replace(/[\\/][^\\/]*$/, '');
-      const res = await T.imageSplit({ path: file, outputDir: dir, rows: Number($('t13-merge-rows').value) || 2, cols: Number($('t13-merge-cols2').value) || 2 }).catch((e) => ({ ok: false, error: e.message }));
+      const res = await T.imageSplit({ path: file, outputDir: dir, rows: Number($('t13-merge-rows').value) || 2, cols: Number($('t13-merge-cols2').value) || 2 }).catch(plainCatch);
       showResult(
         't13-merge-result',
         res.ok
@@ -671,7 +677,8 @@
           };
           showResult('t13-rec-result', '');
         } catch (err) {
-          $('t13-rec-status').textContent = `The recording could not be saved: ${err.message}`;
+          window.omnicast?.reportError?.({ message: `Recording save failed: ${(err && err.message) || err}` })?.catch?.(() => {});
+          $('t13-rec-status').textContent = 'The recording could not be saved. Try recording again.';
         }
       };
       rec.recorder.start(500);
@@ -685,7 +692,8 @@
       $('t13-rec-status').textContent = 'Recording…';
     } catch (err) {
       rec.recorder = null;
-      $('t13-rec-status').textContent = `Recording could not start: ${err.message || 'permission was refused'}`;
+      window.omnicast?.reportError?.({ message: `Recording start failed: ${(err && err.message) || err}` })?.catch?.(() => {});
+      $('t13-rec-status').textContent = 'Recording could not start. Check the screen recording permission, then try again.';
     }
   }
 
@@ -879,7 +887,7 @@
       const file = $('t13-arch-file').value.trim();
       const password = $('t13-arch-pass-open').value;
       $('t13-arch-status').textContent = 'Reading the archive…';
-      const res = await T.archiveList({ path: file, password }).catch((e) => ({ ok: false, error: e.message }));
+      const res = await T.archiveList({ path: file, password }).catch(plainCatch);
       if (!res.ok) {
         $('t13-arch-status').textContent = res.error;
         showResult('t13-arch-result', failBlock(res.error));
@@ -984,7 +992,7 @@
 
   async function loadPdfForEditor(file) {
     if (!file) return;
-    const info = await T.pdfInfo({ path: file }).catch((e) => ({ ok: false, error: e.message }));
+    const info = await T.pdfInfo({ path: file }).catch(plainCatch);
     if (!info.ok) {
       $('t13-pdfedit-info').textContent = info.error;
       return;
@@ -1106,7 +1114,7 @@
         signatures,
         overwrite: $('t13-pdfedit-overwrite').checked,
       };
-      const res = await T.pdfSave(payload).catch((e) => ({ ok: false, error: e.message }));
+      const res = await T.pdfSave(payload).catch(plainCatch);
       if (!res.ok) {
         showResult('t13-pdfedit-result', failBlock(res.error));
         return;
@@ -1242,13 +1250,13 @@
 
   async function loadImageForEditor(file) {
     if (!file) return;
-    const info = await T.imageInfo({ path: file }).catch((e) => ({ ok: false, error: e.message }));
+    const info = await T.imageInfo({ path: file }).catch(plainCatch);
     if (!info.ok) {
       $('t13-img-info').textContent = info.error;
       return;
     }
     $('t13-img-info').textContent = 'Loading the preview…';
-    const read = await T.imageRead(file).catch((e) => ({ ok: false, error: e.message }));
+    const read = await T.imageRead(file).catch(plainCatch);
     if (!read.ok) {
       $('t13-img-info').textContent = read.error;
       return;
@@ -1367,7 +1375,7 @@
         annotations: im.annotations.map((a) => ({ ...a, points: a.points ? a.points.map((p) => ({ x: p.x, y: p.y })) : undefined })),
         stripMeta: $('t13-img-strip').checked,
       };
-      const res = await T.imageSave(payload).catch((e) => ({ ok: false, error: e.message }));
+      const res = await T.imageSave(payload).catch(plainCatch);
       if (!res.ok) {
         showResult('t13-img-result', failBlock(res.error));
         return;
@@ -1442,12 +1450,12 @@
       });
     }
     $('t13-ren-preview').addEventListener('click', async () => {
-      const plan = await T.planRename(renamePayload()).catch((e) => ({ ok: false, error: e.message }));
+      const plan = await T.planRename(renamePayload()).catch(plainCatch);
       renderRenamePlan(plan);
     });
     $('t13-ren-apply').addEventListener('click', async () => {
       if (!renameReady) return;
-      const res = await T.applyRename(renamePayload()).catch((e) => ({ ok: false, error: e.message }));
+      const res = await T.applyRename(renamePayload()).catch(plainCatch);
       if (!res.ok) {
         $('t13-ren-status').textContent = res.error;
         return;
@@ -1480,7 +1488,7 @@
   }
   async function probeVideoFile(file) {
     if (!file) return;
-    const res = await T.videoProbe({ path: file }).catch((e) => ({ ok: false, error: e.message }));
+    const res = await T.videoProbe({ path: file }).catch(plainCatch);
     if (!res.ok) {
       $('t13-vid-info').textContent = res.error;
       return;

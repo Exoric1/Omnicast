@@ -3,6 +3,7 @@
 const fsp = require('fs/promises');
 const path = require('path');
 const { readTextFile, writeTextEncoded } = require('../util');
+const log = require('../log');
 const text = require('./text');
 
 /**
@@ -132,7 +133,8 @@ function parseJsonl(raw) {
       try {
         return JSON.parse(line);
       } catch (err) {
-        throw new Error(`Line ${i + 1} is not valid JSON: ${err.message}`);
+        log.warn('tool_error', { tool: 'data_engine', action: 'parse JSON lines', line: i + 1, error: (err && err.message) || String(err) });
+        throw err;
       }
     });
 }
@@ -147,7 +149,10 @@ function parseDelimited(raw, delim, withHeader) {
   });
   if (res.errors?.length) {
     const fatal = res.errors.find((e) => e.type === 'Delimiter' || e.code === 'UndetectableDelimiter');
-    if (fatal && !res.data.length) throw new Error(`Could not parse delimited file: ${fatal.message}`);
+    if (fatal && !res.data.length) {
+      log.warn('tool_error', { tool: 'data_engine', action: 'parse delimited data', error: String(fatal.message || 'Delimited parse failed') });
+      throw new Error(String(fatal.message || 'Delimited parse failed'));
+    }
   }
   return res.data;
 }

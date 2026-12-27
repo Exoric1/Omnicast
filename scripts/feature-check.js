@@ -416,7 +416,15 @@ async function main() {
     log: state.log.slice(-8).map((l) => l.message),
   }))()`);
 
-  check('Cancel really stops the batch', cancelled.busy === 0 && cancelled.ready >= 1, JSON.stringify(cancelled.summary));
+  check(
+    'Cancel really stops the batch and stopped files are not counted as finished',
+    cancelled.busy === 0 &&
+      cancelled.ready >= 1 &&
+      Boolean(cancelled.summary) &&
+      cancelled.summary.finished === cancelled.summary.done + cancelled.summary.failed + cancelled.summary.skipped &&
+      cancelled.summary.left >= 1,
+    JSON.stringify(cancelled.summary)
+  );
 
   // Retry: a damaged file fails, the retry button runs it again on its own.
   const brokenDir = path.join(OUT, 'retry');

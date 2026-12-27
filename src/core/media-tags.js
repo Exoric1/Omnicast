@@ -15,6 +15,7 @@ const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
 const { toolError } = require('./plain-error');
+const log = require('./log');
 const os = require('os');
 const { runProcess } = require('./util');
 const { ffmpegPath, ffprobePath } = require('./bins');
@@ -125,13 +126,15 @@ async function readTags(filePath) {
   if (!file) throw new Error('Choose a music file first.');
   if (!fs.existsSync(file)) throw new Error('That file does not exist.');
   let data;
+  const shown = path.basename(file);
   try {
     data = await probe(file);
   } catch (err) {
-    throw new Error('That file could not be read as music. It may be damaged or not an audio file.');
+    log.warn('tool_error', { tool: 'music_tags', action: 'read music tags from', file: shown, error: (err && err.message) || String(err) });
+    throw new Error(`The music file "${shown}" could not be read. It may be damaged or not an audio file. Try another copy.`);
   }
   const { audio, tags } = tagsFromProbe(data);
-  if (!audio) throw new Error('That file holds no audio track.');
+  if (!audio) throw new Error(`The music file "${shown}" holds no audio track. Choose a file with sound.`);
   const ext = extOf(file);
   const cover = await coverDataUrl(file, data);
   const stat = fs.statSync(file);
@@ -179,13 +182,15 @@ async function writeTags(payload) {
     );
   }
   let source;
+  const shown = path.basename(file);
   try {
     source = await probe(file);
   } catch (err) {
-    throw new Error('That file could not be read as music. It may be damaged or not an audio file.');
+    log.warn('tool_error', { tool: 'music_tags', action: 'save the tags for', file: shown, error: (err && err.message) || String(err) });
+    throw new Error(`The music file "${shown}" could not be read. It may be damaged or not an audio file. Try another copy.`);
   }
   const before = tagsFromProbe(source);
-  if (!before.audio) throw new Error('That file holds no audio track.');
+  if (!before.audio) throw new Error(`The music file "${shown}" holds no audio track. Choose a file with sound.`);
 
   const raw = payload && typeof payload.tags === 'object' && payload.tags ? payload.tags : {};
   const tags = {};

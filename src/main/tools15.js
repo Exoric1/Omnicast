@@ -21,6 +21,7 @@ const { runProcess, readTextFile } = require('../core/util');
 const bins = require('../core/bins');
 const { inspect, convertJob } = require('../core/convert');
 const { toolError } = require('../core/plain-error');
+const log = require('../core/log');
 const F = require('../core/formats');
 const presets = require('../core/presets');
 const ocr = require('../core/ocr');
@@ -356,7 +357,8 @@ async function watchAdd(payload) {
     try {
       await startFolderWatcher(entry);
     } catch (err) {
-      error: toolError(err, { action: 'watch', file: dir, next: 'check that the folder can still be read, then start watching again.', tool: 'watch' })
+      const error = toolError(err, { action: 'watch', file: dir, next: 'check that the folder can still be read, then start watching again.', tool: 'watch' });
+      log.warn('watch_add_failed', { error });
     }
   }
   return watchSnapshot();
@@ -503,9 +505,15 @@ async function burnSubtitles(payload, run) {
   const outputDir = String((payload && payload.outputDir) || '').trim() || path.dirname(video);
   const fontName = cleanFontName(payload && payload.fontName);
   const fontSize = Math.max(10, Math.min(96, Math.round(Number(payload && payload.fontSize) || 24)));
-  await fsp.mkdir(outputDir, { recursive: true });
-  const output = uniquePath(path.join(outputDir, `${splitName(video).name}-subtitled.mp4`));
-  const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'omnicast-subs-'));
+  let tempDir;
+  let output;
+  try {
+    await fsp.mkdir(outputDir, { recursive: true });
+    output = uniquePath(path.join(outputDir, `${splitName(video).name}-subtitled.mp4`));
+    tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'omnicast-subs-'));
+  } catch (err) {
+    return { ok: false, error: toolError(err, { action: 'prepare the output folder for', file: video, next: 'choose another output folder or check that the temp folder has free space.', tool: 'subtitles' }) };
+  }
   const subCopy = path.join(tempDir, `subs.${subExt}`);
 
   try {

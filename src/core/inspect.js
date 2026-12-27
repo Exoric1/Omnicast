@@ -942,7 +942,7 @@ async function inspectFile(filePath) {
       safety: {
         level: 'caution',
         findings: [],
-        line: `The file could not be scanned completely (${err.message}), so safety cannot be confirmed.`,
+        line: `${toolError(err, { action: 'scan', file: path.basename(filePath), next: 'try another copy of the file.', tool: 'inspect' })} Safety cannot be confirmed.`,
       },
       notes: [],
     };

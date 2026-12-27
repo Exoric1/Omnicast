@@ -245,6 +245,7 @@ function wireEvents() {
   $('outdir').addEventListener('input', (e) => {
     state.outputDir = e.target.value.trim();
     $('btn-reset-out').classList.toggle('hidden', state.outputDir === '');
+    queueLastOutputDirSave(state.outputDir);
   });
 
   $('conflict').addEventListener('change', (e) => {
@@ -543,7 +544,7 @@ async function addViaDialog() {
     if (items && items.length) await ingest(items);
   } catch (err) {
     reportUiError('Could not add files', err?.message || 'The file picker could not read those files.');
-    toast('Could not add files', err?.message || 'The file picker could not read those files.', 'bad');
+    toast('Could not add files', 'Those files could not be read. Check that they still exist, then try again.', 'bad');
   } finally {
     hideLoading();
   }
@@ -557,7 +558,7 @@ async function addPaths(paths) {
     if (Array.isArray(items)) await ingest(items);
   } catch (err) {
     reportUiError('Could not add files', err?.message || 'Those files could not be read.');
-    toast('Could not add files', err?.message || 'Those files could not be read.', 'bad');
+    toast('Could not add files', 'Those files could not be read. Check that they still exist, then try again.', 'bad');
   } finally {
     hideLoading();
   }
@@ -568,11 +569,27 @@ async function chooseOutputDir() {
   if (dir) setOutputDir(dir);
 }
 
-function setOutputDir(dir) {
-  state.outputDir = dir || '';
+let lastOutputDirTimer = null;
+
+/** Save the chosen output folder after a short pause, so the next launch opens there. */
+function queueLastOutputDirSave(dir) {
+  const clean = dir || '';
+  state.settings.lastOutputDir = clean;
+  if (lastOutputDirTimer) clearTimeout(lastOutputDirTimer);
+  lastOutputDirTimer = setTimeout(() => {
+    lastOutputDirTimer = null;
+    window.omnicast.setSettings?.({ lastOutputDir: state.settings.lastOutputDir || '' }).catch?.(() => {});
+  }, 250);
+}
+
+function setOutputDir(dir, options = {}) {
+  const clean = dir || '';
+  const changed = state.outputDir !== clean;
+  state.outputDir = clean;
   $('outdir').value = state.outputDir;
   $('btn-reset-out').classList.toggle('hidden', state.outputDir === '');
   updateStatus();
+  if (!options.fromSettings && changed) queueLastOutputDirSave(clean);
 }
 
 function resetOutputDir() {
@@ -918,13 +935,13 @@ function applySettingsSlice(data, initial = false) {
   // save it only overrides the field when the default itself changed.
   if (Object.prototype.hasOwnProperty.call(data, 'defaultOutputDir')) {
     if (initial) {
-      if (next.defaultOutputDir) setOutputDir(next.defaultOutputDir);
-      else if (next.lastOutputDir && !state.outputDir) setOutputDir(next.lastOutputDir);
+      if (next.defaultOutputDir) setOutputDir(next.defaultOutputDir, { fromSettings: true });
+      else if (next.lastOutputDir && !state.outputDir) setOutputDir(next.lastOutputDir, { fromSettings: true });
     } else if (before.defaultOutputDir !== next.defaultOutputDir) {
       setOutputDir(next.defaultOutputDir || '');
     }
   } else if (initial && next.lastOutputDir && !state.outputDir) {
-    setOutputDir(next.lastOutputDir);
+    setOutputDir(next.lastOutputDir, { fromSettings: true });
   }
 
   renderSettingsControls();
@@ -2051,7 +2068,13 @@ async function runItems(pending, opts = {}) {
   try {
     response = await window.omnicast.start(payload);
   } catch (err) {
-    response = { ok: false, error: err.message, results: [], summary: null };
+    window.omnicast?.reportError?.({ message: `Conversion request failed: ${err?.message || err}` })?.catch?.(() => {});
+    response = {
+      ok: false,
+      error: 'The conversion could not start. Check the files and try again.',
+      results: [],
+      summary: null,
+    };
   }
   clearInterval(etaTimer);
 
@@ -2081,6 +2104,8 @@ async function runItems(pending, opts = {}) {
 
   const summary = response.summary || null;
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
+  const left = summary ? summaryLeft(summary) : 0;
+  const finishedCount = summary ? summaryFinished(summary) : 0;
 
   if (!summary && response.error) {
     log('bad', response.error);
@@ -2090,7 +2115,17 @@ async function runItems(pending, opts = {}) {
 
   if (summary && !opts.single) showSummary(summary, response.failureLog);
 
-  if (summary && summary.done) {
+  if (summary && left > 0) {
+    toast(
+      'Batch stopped',
+      `${summary.done} converted · ${left} left ready${summary.failed ? ` · ${summary.failed} failed` : ''}.`,
+      summary.failed ? 'bad' : 'ok'
+    );
+    log(
+      'info',
+      `Batch stopped at your request: ${summary.done} converted, ${summary.skipped || 0} skipped, ${summary.failed} failed, ${left} left ready, ${seconds}s.`
+    );
+  } else if (summary && summary.done) {
     toast(
       `${summary.done} file${summary.done === 1 ? '' : 's'} converted`,
       `${summary.failed ? `${summary.failed} failed · ` : ''}${
@@ -2100,7 +2135,7 @@ async function runItems(pending, opts = {}) {
     );
     log(
       'info',
-      `Batch complete: ${summary.done} converted, ${summary.skipped || 0} skipped, ${summary.failed} failed, ${summary.cancelled || 0} cancelled, ${seconds}s.`
+      `Batch complete: ${summary.done} converted, ${summary.skipped || 0} skipped, ${summary.failed} failed, ${seconds}s.`
     );
   } else if (summary && summary.failed) {
     toast('Nothing converted', 'Every file failed. See the activity log and the failure report.', 'bad');
@@ -2108,7 +2143,17 @@ async function runItems(pending, opts = {}) {
     toast('Everything was skipped', `${summary.skipped} file${summary.skipped === 1 ? ' was' : 's were'} already converted.`, 'ok');
   }
 
-  setProgress(1, '', '');
+  if (summary && left > 0) {
+    const total = pending.length;
+    const fraction = total ? finishedCount / total : 0;
+    setProgress(
+      fraction,
+      `${Math.round(fraction * 100)}% — ${finishedCount} of ${total} files finished · stopped`,
+      ''
+    );
+  } else {
+    setProgress(1, '', '');
+  }
   setTimeout(() => $('progress-wrap').classList.add('hidden'), 1200);
   updateStatus();
 }
@@ -2168,6 +2213,20 @@ async function retryItem(item) {
   await runItems([item], { single: true, includeDone: true });
 }
 
+/** Files that finished: converted, failed or skipped. Stopped files are not here. */
+function summaryFinished(summary) {
+  if (!summary) return 0;
+  if (Number.isFinite(Number(summary.finished))) return Number(summary.finished);
+  return (Number(summary.done) || 0) + (Number(summary.failed) || 0) + (Number(summary.skipped) || 0);
+}
+
+/** Files back in the queue as ready after a stop. */
+function summaryLeft(summary) {
+  if (!summary) return 0;
+  if (summary.left !== undefined) return Math.max(0, Number(summary.left) || 0);
+  return Math.max(0, Number(summary.cancelled) || 0);
+}
+
 /**
  * The end-of-batch summary: what worked, what did not, and where the failure
  * report is.
@@ -2175,11 +2234,12 @@ async function retryItem(item) {
 function showSummary(summary, failureLog) {
   const el = $('batch-summary');
   el.innerHTML = '';
+  const left = summaryLeft(summary);
   const parts = [
     ['ok', `${summary.done} converted`],
     summary.skipped ? ['skip', `${summary.skipped} skipped`] : null,
     summary.failed ? ['bad', `${summary.failed} failed`] : null,
-    summary.cancelled ? ['bad', `${summary.cancelled} cancelled`] : null,
+    left ? ['stop', `Stopped · ${left} left ready`] : null,
     summary.retried ? ['ok', `${summary.retried} on a retry`] : null,
   ].filter(Boolean);
 
@@ -2847,18 +2907,18 @@ function wireErrorScreen() {
 
 /** Log and show a renderer failure, once, with the local log location. */
 function reportUiError(title, detail) {
-  const message = String(detail || 'Unknown error').slice(0, 500);
+  const technical = String(detail || 'Unknown error').slice(0, 500);
   try {
-    state.log.push({ kind: 'bad', message: `${title}: ${message}`, at: new Date() });
+    state.log.push({ kind: 'bad', message: `${title}. Details are in the local error log.`, at: new Date() });
     if (state.log.length > 400) state.log.shift();
     renderLog();
   } catch {
     /* the UI may not be ready yet */
   }
-  window.omnicast?.reportError?.({ message: `${title}: ${message}` })?.catch?.(() => {});
+  window.omnicast?.reportError?.({ message: `${title}: ${technical}` })?.catch?.(() => {});
   if (Date.now() - lastErrorReportedAt < 500) return;
   lastErrorReportedAt = Date.now();
-  showError(title, message);
+  showError(title, 'Something went wrong. Check the file or action and try again. Details are in the local error log.');
 }
 
 /** Close the topmost open modal, or return false when none is open. */

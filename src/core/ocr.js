@@ -14,6 +14,7 @@
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
+const log = require('./log');
 const os = require('os');
 const { unpacked, ffmpegPath } = require('./bins');
 const { runProcess } = require('./util');
@@ -118,9 +119,12 @@ async function prepareImage(input, opts = {}) {
     }
     return buf;
   } catch (err) {
+    log.warn('tool_error', { tool: 'ocr', action: 'open the picture', file: path.basename(String(input || '')), error: (err && err.message) || String(err) });
+    const name = path.basename(String(input || '')).replace(/[\r\n\t"]/g, ' ').trim();
+    const shown = name ? `"${name.length > 80 ? `${name.slice(0, 77)}…` : name}"` : 'the picture';
     const bin = ffmpegPath();
     if (!bin) {
-      throw new Error('That picture could not be opened for OCR. It may be damaged or in an unsupported picture format.');
+      throw new Error(`Could not open ${shown}; it may be damaged or in an unsupported picture format. Try another copy.`);
     }
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'omnicast-ocr-'));
     const out = path.join(dir, 'page.png');
@@ -133,7 +137,8 @@ async function prepareImage(input, opts = {}) {
       return await fsp.readFile(out);
     } catch (fallbackErr) {
       if (opts.signal && opts.signal.aborted) throw cancelledError();
-      throw new Error('That picture could not be opened for OCR. It may be damaged or in an unsupported picture format.');
+      log.warn('tool_error', { tool: 'ocr', action: 'open the picture', file: path.basename(String(input || '')), error: (fallbackErr && fallbackErr.message) || String(fallbackErr) });
+      throw new Error(`Could not open ${shown}; it may be damaged or in an unsupported picture format. Try another copy.`);
     } finally {
       await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
     }

@@ -20,6 +20,7 @@ const { runProcess, humanSize } = require('../core/util');
 const bins = require('../core/bins');
 const { inspect, convertJob } = require('../core/convert');
 const { toolError } = require('../core/plain-error');
+const log = require('../core/log');
 const everyday = require('./everyday');
 
 const IMAGE_EXT = new Set(['jpg', 'jpeg', 'png', 'webp', 'avif', 'tif', 'tiff', 'gif', 'bmp']);
@@ -106,17 +107,27 @@ async function probeMedia(file) {
 async function folderScan(payload, ctx = {}) {
   const dir = String(payload?.dir || '').trim();
   if (!dir) return { ok: false, error: 'Choose a folder first.' };
-  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return { ok: false, error: 'That folder does not exist.' };
+  let folderDir = false;
+  try {
+    folderDir = fs.existsSync(dir) && fs.statSync(dir).isDirectory();
+  } catch {
+    folderDir = false;
+  }
+  if (!folderDir) return { ok: false, error: 'That folder does not exist.' };
   const folder = require('../core/folder');
   const target = String(payload?.target || '').toLowerCase().replace(/^\./, '');
   const recursive = payload?.recursive !== false;
   const outputDir = String(payload?.outputDir || '') || path.join(dir, 'converted');
-  const plan = await folder.planFolder(
-    { root: dir, target, outputDir, keepTree: payload?.keepTree === true, skipExisting: false, recursive },
-    inspect
-  );
-  const files = plan.jobs.map((j) => ({ path: j.inputPath, relDir: j.relDir || '', format: j.inputFormat, target: j.targetFormat }));
-  return { ok: true, dir, target, recursive, files, skipped: plan.skipped || [], truncated: Boolean(plan.truncated) };
+  try {
+    const plan = await folder.planFolder(
+      { root: dir, target, outputDir, keepTree: payload?.keepTree === true, skipExisting: false, recursive },
+      inspect
+    );
+    const files = plan.jobs.map((j) => ({ path: j.inputPath, relDir: j.relDir || '', format: j.inputFormat, target: j.targetFormat }));
+    return { ok: true, dir, target, recursive, files, skipped: plan.skipped || [], truncated: Boolean(plan.truncated) };
+  } catch (err) {
+    return { ok: false, error: toolError(err, { action: 'scan', file: dir, next: 'check that the folder can be read, then try again.', tool: 'folder_batch' }) };
+  }
 }
 
 async function folderBatch(payload, run, ctx = {}) {
@@ -131,10 +142,15 @@ async function folderBatch(payload, run, ctx = {}) {
   const keepTree = payload?.keepTree === true;
   const outputDir = String(payload?.outputDir || '') || path.join(dir, 'converted');
   const folder = require('../core/folder');
-  const plan = await folder.planFolder(
-    { root: dir, target, outputDir, keepTree, skipExisting: Boolean(payload?.skipExisting), recursive },
-    inspect
-  );
+  let plan;
+  try {
+    plan = await folder.planFolder(
+      { root: dir, target, outputDir, keepTree, skipExisting: Boolean(payload?.skipExisting), recursive },
+      inspect
+    );
+  } catch (err) {
+    return { ok: false, error: toolError(err, { action: 'scan', file: dir, next: 'check that the folder can be read, then try again.', tool: 'folder_batch' }) };
+  }
   if (!plan.jobs.length) {
     return {
       ok: false,
@@ -344,6 +360,14 @@ async function contextStatus(platform = process.platform) {
 }
 
 async function contextInstall(payload) {
+  try {
+    return await contextInstallInner(payload);
+  } catch (err) {
+    return { ok: false, error: toolError(err, { action: 'update the Explorer and Finder menu', subject: 'the menu entry', next: 'try again, or set it up again from Settings.', tool: 'context_menu' }) };
+  }
+}
+
+async function contextInstallInner(payload) {
   const enable = payload?.enable !== false;
   const platform = process.platform;
   if (platform === 'win32') {
@@ -598,13 +622,18 @@ async function targetRun(payload, run) {
   const kind = kindOf(file);
   if (kind === 'unknown') return { ok: false, error: 'Target size mode works on images, audio, video and PDFs.' };
   const outputDir = String(payload?.outputDir || '') || path.dirname(file);
-  await fsp.mkdir(outputDir, { recursive: true });
+  let source;
   const { name } = splitName(file);
-  const source = fs.statSync(file).size;
-  if (source <= targetBytes && !payload?.force) {
-    const copy = uniquePath(path.join(outputDir, `${name}-small${path.extname(file)}`));
-    await fsp.copyFile(file, copy);
-    return { ok: true, kind, output: copy, targetBytes, sourceBytes: source, actualBytes: source, withinTarget: true, note: 'The original already fits the target size, so it was copied.' };
+  try {
+    await fsp.mkdir(outputDir, { recursive: true });
+    source = fs.statSync(file).size;
+    if (source <= targetBytes && !payload?.force) {
+      const copy = uniquePath(path.join(outputDir, `${name}-small${path.extname(file)}`));
+      await fsp.copyFile(file, copy);
+      return { ok: true, kind, output: copy, targetBytes, sourceBytes: source, actualBytes: source, withinTarget: true, note: 'The original already fits the target size, so it was copied.' };
+    }
+  } catch (err) {
+    return { ok: false, error: toolError(err, { action: 'prepare the output folder for', file, next: 'choose another output folder or try again.', tool: 'target_size' }) };
   }
   try {
     if (kind === 'image') {
@@ -700,6 +729,24 @@ async function targetRun(payload, run) {
 // ---------------------------------------------------------------------------
 
 async function pasteConvert(payload) {
+  const source = String(payload?.source || '');
+  try {
+    return await pasteConvertInner(payload);
+  } catch (err) {
+    return {
+      ok: false,
+      error: toolError(err, {
+        action: 'convert',
+        file: source,
+        subject: 'the pasted image',
+        next: 'copy the image again or save it as a file first.',
+        tool: 'paste',
+      }),
+    };
+  }
+}
+
+async function pasteConvertInner(payload) {
   const format = ['png', 'jpg', 'webp', 'pdf', 'bmp', 'tiff'].includes(payload?.format) ? payload.format : 'png';
   const outputDir = String(payload?.outputDir || '') || os.tmpdir();
   await fsp.mkdir(outputDir, { recursive: true });
@@ -761,8 +808,8 @@ async function imageMerge(payload) {
   const columns = Math.max(1, Math.min(20, Number(payload?.columns) || Math.ceil(Math.sqrt(paths.length))));
   const background = payload?.background || '#ffffff';
   const gap = Math.max(0, Math.min(200, Number(payload?.gap) || 0));
-  const sharp = require('sharp');
   try {
+    const sharp = require('sharp');
     const metas = [];
     for (const p of paths) {
       // eslint-disable-next-line no-await-in-loop
@@ -829,8 +876,8 @@ async function imageSplit(payload) {
   const rows = Math.max(1, Math.min(50, Number(payload?.rows) || 2));
   const cols = Math.max(1, Math.min(50, Number(payload?.cols) || 2));
   if (rows * cols < 2) return { ok: false, error: 'Pick at least two parts (for example 2 rows or 2 columns).' };
-  const sharp = require('sharp');
   try {
+    const sharp = require('sharp');
     const meta = await sharp(file, { failOn: 'none' }).metadata();
     const width = meta.width || 0;
     const height = meta.height || 0;
@@ -885,11 +932,15 @@ async function recordSave(payload) {
   const bytes = payload?.bytes;
   if (!bytes || !bytes.length) return { ok: false, error: 'The recording was empty.' };
   const dir = path.join(os.tmpdir(), 'omnicast-recordings');
-  await fsp.mkdir(dir, { recursive: true });
   const file = path.join(dir, `recording-${Date.now()}.webm`);
-  const buf = Buffer.from(bytes);
-  await fsp.writeFile(file, buf);
-  return { ok: true, path: file, size: buf.length };
+  try {
+    await fsp.mkdir(dir, { recursive: true });
+    const buf = Buffer.from(bytes);
+    await fsp.writeFile(file, buf);
+    return { ok: true, path: file, size: buf.length };
+  } catch (err) {
+    return { ok: false, error: toolError(err, { action: 'save', subject: 'the recording', next: 'check that the temp folder can be written to, then try again.', tool: 'recorder' }) };
+  }
 }
 
 async function recordExport(payload, run) {
@@ -905,8 +956,8 @@ async function recordExport(payload, run) {
   if (end && duration && end > duration) end = duration;
   if (end && end <= start) return { ok: false, error: 'The end time must be after the start time.' };
   const trim = ['-ss', String(start), ...(end ? ['-to', String(end)] : [])];
-  await fsp.mkdir(path.dirname(output), { recursive: true });
   try {
+    await fsp.mkdir(path.dirname(output), { recursive: true });
     if (format === 'gif') {
       const fps = Math.max(5, Math.min(30, Number(payload?.gifFps) || 12));
       const width = Math.max(120, Math.min(1920, Number(payload?.gifWidth) || 640));
@@ -935,7 +986,11 @@ async function audioStudio(payload, run) {
   if (mode === 'join' && paths.length < 2) return { ok: false, error: 'Add at least two files to join.' };
   const format = ['mp3', 'm4a', 'wav'].includes(payload?.format) ? payload.format : 'mp3';
   const outputDir = String(payload?.outputDir || '') || path.dirname(paths[0]);
-  await fsp.mkdir(outputDir, { recursive: true });
+  try {
+    await fsp.mkdir(outputDir, { recursive: true });
+  } catch (err) {
+    return { ok: false, error: toolError(err, { action: 'prepare the output folder for', file: outputDir, next: 'choose another output folder or try again.', tool: 'audio' }) };
+  }
   const lufs = Math.max(-30, Math.min(-8, Number(payload?.lufs) || -16));
   const normalize = mode === 'normalize' || payload?.normalize === true;
   const codecArgs = (fmt) => {
@@ -1044,43 +1099,50 @@ function sevenZipPath() {
   return null;
 }
 
-function sevenZipMessage(output) {
+function sevenZipMessage(output, archiveFile = '') {
   const raw = String(output || '');
-  if (/Wrong password|Can not open encrypted archive|Enter password/i.test(raw)) return 'That archive needs the right password.';
-  if (/Can ?not open the file as|Cannot open the file as|Is not archive|Headers Error|Data Error|Unsupported Method|Can ?not open|not supported archive/i.test(raw)) {
-    return 'That archive is damaged, not complete, or not a ZIP/7z archive.';
+  const name = path.basename(String(archiveFile || '').trim());
+  const safe = name.replace(/[\r\n\t"]/g, ' ').trim();
+  const shown = safe ? `"${safe.length > 80 ? `${safe.slice(0, 77)}…` : safe}"` : 'the archive';
+  if (/Wrong password|Can not open encrypted archive|Enter password/i.test(raw)) {
+    return `Could not open ${shown}; it needs the right password. Check the password, then try again.`;
   }
-  const line = raw.split(/\r?\n/).find((l) => /ERROR:/i.test(l))?.replace(/^ERROR:\s*/i, '') || raw.split(/\r?\n/)[0];
-  const cleaned = String(line || '')
-    .replace(/\b[A-Za-z]:\\[^\s"'<>|]*/g, '<path>')
-    .replace(/(^|[\s("'`])\/(?:[^\s"'<>|/]+\/)+[^\s"'<>|)]*/g, '$1<path>')
-    .trim();
-  return cleaned || 'The archive could not be read.';
+  if (/Can ?not open the file as|Cannot open the file as|Is not archive|Headers Error|Data Error|Unsupported Method|Can ?not open|not supported archive/i.test(raw)) {
+    return `Could not open ${shown}; the archive is damaged, not complete, or not a valid archive. Try another copy.`;
+  }
+  return null;
 }
 
 async function sevenZip(args, opts = {}) {
   const bin = sevenZipPath();
   if (!bin) throw new Error('7-Zip support is missing on this build. Reinstall Omnicast.');
   let res;
+  const archiveFile = opts.archive || '';
   try {
     res = await runProcess(bin, args, opts);
   } catch (err) {
     const text = `${err.message || ''}\n${err.stderr || ''}`;
-    if (/Wrong password|Can not open encrypted archive|Enter password/i.test(text)) {
-      const friendly = new Error('That archive needs the right password.');
-      friendly.code = 'PASSWORD';
+    const known = sevenZipMessage(text, archiveFile);
+    if (known) {
+      log.warn('tool_error', { tool: 'archive', action: 'open the archive', file: path.basename(archiveFile) || undefined, error: text.slice(0, 300) });
+      const friendly = new Error(known);
+      if (/password/i.test(known)) friendly.code = 'PASSWORD';
       throw friendly;
     }
-    throw new Error(sevenZipMessage(text));
+    // Keep the tool's own text on the error so the caller logs it and shows
+    // one plain sentence with the archive name.
+    throw err;
   }
   const text = `${res.stdout || ''}\n${res.stderr || ''}`;
-  if (/Wrong password|Can not open encrypted archive|Enter password/i.test(text)) {
-    const err = new Error('That archive needs the right password.');
-    err.code = 'PASSWORD';
+  const known = sevenZipMessage(text, archiveFile);
+  if (known) {
+    log.warn('tool_error', { tool: 'archive', action: 'open the archive', file: path.basename(archiveFile) || undefined, error: text.slice(0, 300) });
+    const err = new Error(known);
+    if (/password/i.test(known)) err.code = 'PASSWORD';
     throw err;
   }
   if (/ERROR:\s*(Can ?not open|Unsupported|Headers Error|Data Error)/i.test(text)) {
-    throw new Error(sevenZipMessage(text));
+    throw new Error(text.split(/\r?\n/).find((l) => /ERROR:/i.test(l)) || text);
   }
   return { ...res, text };
 }
@@ -1115,7 +1177,7 @@ async function archiveList(payload) {
   const password = String(payload?.password || '');
   const args = ['l', '-slt', password ? `-p${password}` : '-p-', '-sccUTF-8', '--', file];
   try {
-    const { text } = await sevenZip(args);
+    const { text } = await sevenZip(args, { archive: file });
     const entries = parseSevenZipList(text, file);
     const format = /Type = (7z|zip|tar|gzip|xz|bzip2|rar)/.exec(text)?.[1] || extOf(file) || 'archive';
     return { ok: true, path: file, format, entries, encrypted: entries.some((e) => e.encrypted), count: entries.filter((e) => !e.dir).length };
@@ -1147,6 +1209,7 @@ async function archiveExtract(payload, run) {
   const args = ['x', '-y', `-o${outputDir}`, password ? `-p${password}` : '-p-', '-sccUTF-8', '--', file];
   try {
     await sevenZip(args, {
+      archive: file,
       signal: run?.signal,
       onStderr: () => run?.report(0.6, 'Extracting'),
     });
@@ -1178,7 +1241,11 @@ async function packArchive(payload, run) {
   }
   if (!base || base === path.parse(base).root) base = path.dirname(abs[0]);
   const rels = abs.map((p) => path.relative(base, p));
-  await fsp.mkdir(path.dirname(output), { recursive: true });
+  try {
+    await fsp.mkdir(path.dirname(output), { recursive: true });
+  } catch (err) {
+    return { ok: false, error: toolError(err, { action: 'create the archive', file: output, next: 'choose another save folder, then try again.', tool: 'archive' }) };
+  }
   const password = String(payload?.password || '');
   const args = ['a', '-y', `-t${format}`];
   if (password) {
@@ -1188,7 +1255,7 @@ async function packArchive(payload, run) {
   }
   args.push('--', output, ...rels);
   try {
-    await sevenZip(args, { cwd: base, signal: run?.signal, onStderr: () => run?.report(0.5, 'Packing') });
+    await sevenZip(args, { archive: output, cwd: base, signal: run?.signal, onStderr: () => run?.report(0.5, 'Packing') });
     const size = fs.statSync(output).size;
     run?.report(1, 'Done');
     return { ok: true, output, format, inputs: paths.length, size, encrypted: Boolean(password) };
@@ -1397,7 +1464,6 @@ function annotationSvg(annotations, width, height) {
 async function imageEditSave(payload) {
   const file = String(payload?.path || '');
   if (!file) return { ok: false, error: 'Choose an image first.' };
-  const sharp = require('sharp');
   const info = await imageEditInfo({ path: file });
   if (!info.ok) return info;
   const format = ['png', 'jpg', 'webp', 'avif'].includes(payload?.format) ? payload.format : (['png', 'jpeg', 'jpg', 'webp', 'avif'].includes(info.format) ? (info.format === 'jpeg' ? 'jpg' : info.format) : 'png');
@@ -1407,6 +1473,7 @@ async function imageEditSave(payload) {
   const rotate = ((Number(payload?.rotate) || 0) % 360 + 360) % 360;
   const crop = payload?.crop && typeof payload.crop === 'object' ? payload.crop : null;
   try {
+    const sharp = require('sharp');
     let pipeline = sharp(file, { failOn: 'none' });
     if (crop) {
       const left = Math.max(0, Math.round(Number(crop.left) || 0));
@@ -1475,7 +1542,12 @@ function buildRenamePlan(payload) {
   if (mode === 'replace' && !find) return { ok: false, error: 'Enter the text to find.' };
 
   // List files in the folder (not sub-folders), sorted for a stable preview.
-  const entries = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort((a, b) => a.localeCompare(b));
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort((a, b) => a.localeCompare(b));
+  } catch (err) {
+    return { ok: false, error: toolError(err, { action: 'read', file: dir, next: 'check that the folder can be read, then try again.', tool: 'renamer' }) };
+  }
   const selected = entries.filter((name) => !onlyExt || extOf(name) === onlyExt);
   if (!selected.length) return { ok: false, error: 'That folder holds no files to rename.' };
 
@@ -1609,7 +1681,11 @@ async function videoTrim(payload, run) {
   if (duration && start >= duration) return { ok: false, error: 'The start time is past the end of the clip.' };
   const outExt = ['mp4', 'mkv', 'mov', 'webm'].includes(extOf(payload?.output)) ? extOf(payload.output) : 'mp4';
   const outputDir = String(payload?.outputDir || '') || path.dirname(file);
-  await fsp.mkdir(outputDir, { recursive: true });
+  try {
+    await fsp.mkdir(outputDir, { recursive: true });
+  } catch (err) {
+    return { ok: false, error: toolError(err, { action: 'prepare the output folder for', file, next: 'choose another output folder or try again.', tool: 'video' }) };
+  }
   const output = String(payload?.output || '') || uniquePath(path.join(outputDir, `${splitName(file).name}-trim.${outExt}`));
   const mode = ['auto', 'copy', 'reencode'].includes(payload?.mode) ? payload.mode : 'auto';
 
@@ -1675,7 +1751,11 @@ async function videoJoin(payload, run) {
   }
   const output = String(payload?.output || '');
   if (!output) return { ok: false, error: 'Choose where to save the joined clip.' };
-  await fsp.mkdir(path.dirname(output), { recursive: true });
+  try {
+    await fsp.mkdir(path.dirname(output), { recursive: true });
+  } catch (err) {
+    return { ok: false, error: toolError(err, { action: 'prepare the output folder for', file: output, next: 'choose another save folder or try again.', tool: 'video' }) };
+  }
   const metas = [];
   for (const p of paths) {
     try {
@@ -1696,7 +1776,12 @@ async function videoJoin(payload, run) {
       (m.pixFmt || '') === (first.pixFmt || '')
   );
   const total = metas.reduce((s, m) => s + (m.duration || 0), 0);
-  const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'omnicast-join-'));
+  let tmpDir;
+  try {
+    tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'omnicast-join-'));
+  } catch (err) {
+    return { ok: false, error: toolError(err, { action: 'prepare a temporary folder for', file: paths[0], next: 'check that the temp folder has free space, then try again.', tool: 'video' }) };
+  }
   try {
     let mode = 'copy';
     if (compatible && payload?.mode !== 'reencode') {
@@ -1879,18 +1964,22 @@ function registerIpc({ handle, long, quick, host, getSettings, onIncoming }) {
   handle('t13:imageSplit', quick((p) => imageSplit(p)));
 
   handle('t13:screenSources', async () => {
-    const { desktopCapturer } = require('electron');
-    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 240, height: 150 } });
-    return {
-      ok: true,
-      sources: sources.map((s) => ({ id: s.id, name: s.name, thumbnail: s.thumbnail.toDataURL() })),
-    };
+    try {
+      const { desktopCapturer } = require('electron');
+      const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 240, height: 150 } });
+      return {
+        ok: true,
+        sources: sources.map((s) => ({ id: s.id, name: s.name, thumbnail: s.thumbnail.toDataURL() })),
+      };
+    } catch (err) {
+      return { ok: false, error: toolError(err, { action: 'list screens and windows for', subject: 'screen recording', next: 'check the screen recording permission, then try again.', tool: 'recorder' }) };
+    }
   });
   handle('t13:recordSave', async (_e, payload) => {
     try {
       return await recordSave(payload);
     } catch (err) {
-      return { ok: false, error: toolError(err, { action: 'save the recording', subject: 'the recording', next: 'try recording again.', tool: 'recorder' }) };
+      return { ok: false, error: toolError(err, { action: 'save', subject: 'the recording', next: 'try recording again.', tool: 'recorder' }) };
     }
   });
   handle('t13:recordExport', long((p, run) => recordExport(p, run)));

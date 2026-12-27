@@ -12,7 +12,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { inspect, convertJob } = require('../core/convert');
-const { toolError } = require('../core/plain-error');
+const { toolError, safeName } = require('../core/plain-error');
+const log = require('../core/log');
 
 /**
  * A plain sentence for a file-system failure, with no paths in it. Any other
@@ -21,11 +22,20 @@ const { toolError } = require('../core/plain-error');
  */
 function plainFileError(err, options = {}) {
   const code = err && err.code;
-  if (code === 'ENOENT') return 'That file or folder does not exist.';
-  if (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY') return 'The file is in use by another program, or the folder cannot be written to.';
-  if (code === 'EEXIST' || code === 'ENOTDIR') return 'The save folder is a file, not a folder. Choose another folder.';
-  if (code === 'ENOSPC') return 'There is no space left on the disk.';
   const { action = 'finish that job', file = '', next = 'try again.' } = options;
+  if (['ENOENT', 'EPERM', 'EACCES', 'EBUSY', 'EEXIST', 'ENOTDIR', 'ENOSPC'].includes(code)) {
+    try {
+      log.warn('tool_error', { tool: 'everyday', action, file: safeName(file) || undefined, error: (err && err.message) || String(err) });
+    } catch {
+      /* logging must not hide the message */
+    }
+    const safe = safeName(file);
+    const shown = safe ? `"${safe}"` : 'the file';
+    if (code === 'ENOENT') return `Could not ${action} ${shown}; check that it still exists, then try again.`;
+    if (code === 'ENOSPC') return `Could not ${action} ${shown}; free some disk space, then try again.`;
+    if (code === 'EEXIST' || code === 'ENOTDIR') return `Could not ${action} ${shown}; choose another folder, then try again.`;
+    return `Could not ${action} ${shown}; close any program using it or choose another folder, then try again.`;
+  }
   return toolError(err, { action, file, next, tool: 'everyday' });
 }
 
@@ -134,7 +144,9 @@ function parseRanges(text, pageCount) {
 async function pdfInfo(payload) {
   const file = String(payload?.path || '');
   if (!file) return { ok: false, error: 'Choose a PDF first.' };
-  if (!fs.existsSync(file)) return { ok: false, error: 'That PDF could not be opened: it does not exist.' };
+  if (!fs.existsSync(file)) {
+    return { ok: false, error: `That PDF "${safeName(file) || 'PDF'}" could not be opened: it does not exist. Check that it is still there, then try again.` };
+  }
   const { PDFDocument } = require('pdf-lib');
   try {
     const bytes = await fsp.readFile(file);
@@ -149,18 +161,20 @@ async function pdfInfo(payload) {
       pagesList: Array.from({ length: Math.min(12, doc.getPageCount()) }, (_v, i) => i + 1),
     };
   } catch (err) {
-    return { ok: false, error: 'That PDF could not be opened: it is damaged, incomplete, or not a real PDF file.' };
+    toolError(err, { action: 'open', file, next: 'try another copy of the PDF.', tool: 'pdf' });
+    return { ok: false, error: `That PDF "${safeName(file) || 'PDF'}" could not be opened: it is damaged, incomplete, or not a real PDF file. Try another copy of the PDF.` };
   }
 }
 
 async function loadPdf(file) {
-  if (!fs.existsSync(file)) throw new Error('That PDF does not exist.');
+  if (!fs.existsSync(file)) throw new Error(`That PDF "${safeName(file) || 'PDF'}" could not be opened: it does not exist. Check that it is still there, then try again.`);
   const { PDFDocument } = require('pdf-lib');
   try {
     const bytes = await fsp.readFile(file);
     return { doc: await PDFDocument.load(bytes, { ignoreEncryption: true }), bytes };
   } catch (err) {
-    throw new Error('That PDF could not be opened: it is damaged, incomplete, or not a real PDF file.');
+    toolError(err, { action: 'open', file, next: 'try another copy of the PDF.', tool: 'pdf' });
+    throw new Error(`That PDF "${safeName(file) || 'PDF'}" could not be opened: it is damaged, incomplete, or not a real PDF file. Try another copy of the PDF.`);
   }
 }
 
@@ -408,7 +422,12 @@ async function imageBatch(payload, run) {
   const stripMeta = payload?.stripMeta !== false;
   const watermark = payload?.watermark && String(payload.watermark.text || '').trim() ? payload.watermark : null;
   const outputDir = String(payload?.outputDir || '');
-  const sharp = require('sharp');
+  let sharp;
+  try {
+    sharp = require('sharp');
+  } catch (err) {
+    return { ok: false, error: toolError(err, { action: 'resize the pictures with', subject: 'the picture engine', next: 'reinstall Omnicast from its installer.', tool: 'pictures' }), done: [], failed: [] };
+  }
   if (outputDir) {
     const outStat = await fsp.stat(outputDir).catch(() => null);
     if (outStat && !outStat.isDirectory()) {
@@ -444,9 +463,9 @@ async function imageBatch(payload, run) {
         await pipeline.metadata();
       } catch (err) {
         const reason = sniffed === 'heic'
-          ? 'This build has no HEIC decoder (its HEVC codec is not included). Save it as PNG or JPEG first.'
+          ? `Could not open "${safeName(file)}"; this build has no HEIC decoder. Save it as PNG or JPEG first.`
           : /unsupported image format/i.test(String(err.message || ''))
-            ? 'That picture is damaged or is not a real image file.'
+            ? `Could not open "${safeName(file)}"; the picture is damaged or is not a real image file. Try another copy.`
             : toolError(err, { action: 'open', file, next: 'try another copy or choose another format.', tool: 'pictures' });
         failed.push({ path: file, error: reason });
         continue;
@@ -580,7 +599,11 @@ async function makeBundle(payload, run, ctx = {}) {
       }
       out.setProducer('Omnicast');
       out.setTitle(path.basename(output, '.pdf'));
-      await savePdf(out, output);
+      try {
+        await savePdf(out, output);
+      } catch (err) {
+        return { ok: false, error: plainFileError(err, { action: 'save', file: output, next: 'choose another save folder or try again.' }), failed };
+      }
       run?.report(1, 'Done');
       return { ok: true, output, pages, inputs: used, failed, mode };
     } finally {
@@ -594,7 +617,11 @@ async function makeBundle(payload, run, ctx = {}) {
   const format = payload?.format === 'jpg' ? 'jpg' : 'png';
   const outStat = await fsp.stat(outputDir).catch(() => null);
   if (outStat && !outStat.isDirectory()) return { ok: false, error: 'The output folder is a file, not a folder. Choose another folder.' };
-  await fsp.mkdir(outputDir, { recursive: true });
+  try {
+    await fsp.mkdir(outputDir, { recursive: true });
+  } catch (err) {
+    return { ok: false, error: plainFileError(err, { action: 'create', file: outputDir, next: 'choose another output folder.', tool: 'bundle' }) };
+  }
   const done = [];
   for (let i = 0; i < paths.length; i += 1) {
     if (stopped(run?.signal)) return { ok: false, cancelled: true, error: CANCELLED, done, failed };
@@ -650,7 +677,11 @@ async function documentsToText(payload, run, ctx = {}) {
   const outputDir = String(payload?.outputDir || '');
   if (!outputDir) return { ok: false, error: 'Choose an output folder.' };
   const target = payload?.format === 'md' ? 'md' : 'txt';
-  await fsp.mkdir(outputDir, { recursive: true });
+  try {
+    await fsp.mkdir(outputDir, { recursive: true });
+  } catch (err) {
+    return { ok: false, error: plainFileError(err, { action: 'create', file: outputDir, next: 'choose another output folder.' }) };
+  }
   const done = [];
   const failed = [];
 

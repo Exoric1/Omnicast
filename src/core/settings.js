@@ -169,10 +169,17 @@ async function load(userDataDir) {
     return { data: sanitise(JSON.parse(text)), path: file, problem: null };
   } catch (err) {
     const missing = err.code === 'ENOENT';
+    if (!missing) {
+      try {
+        require('./log').warn('settings_load_failed', { error: (err && err.message) || String(err) });
+      } catch {
+        /* logging must not hide the settings */
+      }
+    }
     return {
       data: defaults(),
       path: file,
-      problem: missing ? null : `Settings could not be read (${err.message}); defaults are in use.`,
+      problem: missing ? null : 'Settings could not be read, so defaults are in use. Save your settings again to replace the damaged file.',
     };
   }
 }

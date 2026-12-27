@@ -105,20 +105,20 @@ function inspect(filePath, platform = process.platform) {
  * original text is kept after it for anyone who needs the detail.
  */
 const DAMAGE_PATTERNS = [
-  [/could not load the "sharp" module/i, 'The image engine (sharp) could not load on this build. Reinstall Omnicast from its installer. (Windows needs @img/sharp-win32-x64; macOS needs @img/sharp-darwin-x64 and @img/sharp-libvips-darwin-x64.)'],
+  [/could not load the "sharp" module/i, 'The picture engine could not load on this build. Reinstall Omnicast from its installer.'],
   [/moov atom not found/i, 'The file is incomplete or damaged: its index is missing. Re-copy or re-download it.'],
-  [/invalid data found when processing input|failed to read frame size|error opening input|could not find codec parameters/i, 'The file is damaged or is not the format its name says.'],
-  [/unexpected end of file|end of file/i, 'The file is cut short. It was not fully copied or downloaded.'],
-  [/input file contains unsupported image format|unsupported image format/i, 'The picture is damaged or is not a real image file.'],
-  [/premature end of (png|jpeg) file|png error|jpeg error/i, 'The picture is truncated or damaged.'],
-  [/corrupted zip|end of central directory|invalid zip|incorrect header check|bad zip/i, 'The file is damaged or incomplete: it is not a valid archive for its type.'],
-  [/corrupt header|xml parse error|couldn't find end of start tag/i, 'The picture is damaged or is not a valid SVG file.'],
-  [/invalid pdf structure|no pdf header|failed to parse pdf/i, 'The PDF is damaged or is not a real PDF file.'],
-  [/unexpected end of json|expected property name|deficient indentation|unterminated .*array|invalid yaml|yaml exception/i, 'The file is damaged or is not valid data for its type.'],
+  [/invalid data found when processing input|failed to read frame size|error opening input|could not find codec parameters/i, 'The file is damaged or is not the format its name says. Try another copy or choose another format.'],
+  [/unexpected end of file|end of file/i, 'The file is cut short. It was not fully copied or downloaded. Copy it again.'],
+  [/input file contains unsupported image format|unsupported image format/i, 'The picture is damaged or is not a real image file. Try another copy.'],
+  [/premature end of (png|jpeg) file|png error|jpeg error/i, 'The picture is truncated or damaged. Try another copy.'],
+  [/corrupted zip|end of central directory|invalid zip|incorrect header check|bad zip/i, 'The file is damaged or incomplete: it is not a valid archive for its type. Try another copy.'],
+  [/corrupt header|xml parse error|couldn't find end of start tag/i, 'The picture is damaged or is not a valid SVG file. Try another copy.'],
+  [/invalid pdf structure|no pdf header|failed to parse pdf/i, 'The PDF is damaged or is not a real PDF file. Try another copy.'],
+  [/unexpected end of json|expected property name|deficient indentation|unterminated .*array|invalid yaml|yaml exception/i, 'The file is damaged or is not valid data for its type. Try another copy or choose another format.'],
   [/\bEEXIST\b.*mkdir|\bENOTDIR\b/i, 'The save folder is a file, not a folder. Choose another folder.'],
-  [/no such file or directory/i, 'The file disappeared before it could be read.'],
-  [/permission denied|EBUSY|resource busy|\bEPERM\b|\bEACCES\b/i, 'The file is in use by another program, or this folder cannot be written to.'],
-  [/no space left|ENOSPC/i, 'There is no space left on the disk.'],
+  [/no such file or directory/i, 'The file disappeared before it could be read. Add it again.'],
+  [/permission denied|EBUSY|resource busy|\bEPERM\b|\bEACCES\b/i, 'The file is in use by another program, or this folder cannot be written to. Close the program or choose another folder.'],
+  [/no space left|ENOSPC/i, 'There is no space left on the disk. Free some space, then try again.'],
 ];
 
 /**
@@ -141,14 +141,17 @@ function friendlyError(err, fileName) {
   if (err?.code === 'UNSUPPORTED' || err?.code === 'SAME_FORMAT' || err?.code === 'UNKNOWN_SOURCE') return message;
   for (const [pattern, text] of DAMAGE_PATTERNS) {
     if (!pattern.test(message)) continue;
-    // Keep the engine's own line, but last and short: it is the detail, not the
-    // message the user has to read first.
+    // The engine's own line is technical detail: keep it on the error for the
+    // log, never in the sentence the user reads.
     const detail = redactPaths(message.split('\n').filter(Boolean).slice(-1)[0] || '');
     if (err && typeof err === 'object') {
       err.code = 'DAMAGED';
       err.engineDetail = detail;
     }
-    return `${text}${detail ? ` (${detail.slice(0, 160)})` : ''}`;
+    const base = path.basename(String(fileName || '').trim());
+    const safe = base.replace(/[\r\n\t"]/g, ' ').trim();
+    const shown = safe ? `"${safe.length > 80 ? `${safe.slice(0, 77)}…` : safe}"` : 'the file';
+    return `Could not convert ${shown}; ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
   }
   if (isPlainEngineMessage(message)) return redactPaths(message);
   const technical = redactPaths(message) || 'The engine gave no detail.';
@@ -379,19 +382,19 @@ async function convertJob(job, ctx = {}) {
       const label = engines.ENGINE_INFO[step.engine]?.label || step.engine;
       err.stage = { engine: step.engine, label, from: step.from, to: step.to, step: i + 1, totalSteps: total };
       const readable = friendlyError(err, path.basename(inputPath));
-      if (err.lastResort) {
-        // The window gets one plain sentence. The engine's own error stays in
-        // the local log file, where it helps without confusing anyone.
-        err.message = readable;
+      // The window gets one plain sentence. The engine's own error and the
+      // chain step stay in the local log file, where they help without
+      // confusing anyone. A chained job still says which step failed.
+      err.message = total > 1 ? `${readable.replace(/[.!?]$/, '')} (step ${i + 1} of ${total} failed).` : readable;
+      if (err.lastResort || err.code === 'DAMAGED') {
         log.warn('conversion_error', {
           error: err.engineDetail || 'The engine gave no detail.',
           file: path.basename(inputPath),
           code: err.code || 'ERROR',
           engine: step.engine,
+          label,
           step: `${i + 1}/${total}`,
         });
-      } else {
-        err.message = `${readable} (while converting ${step.from} to ${step.to} with ${label}, step ${i + 1} of ${total})`;
       }
       throw err;
     }

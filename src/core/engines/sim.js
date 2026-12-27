@@ -3,6 +3,7 @@
 const fsp = require('fs/promises');
 const path = require('path');
 const { readTextFile, writeTextEncoded } = require('../util');
+const log = require('../log');
 const markup = require('./text');
 
 /**
@@ -102,7 +103,8 @@ function parsePlan(raw) {
   try {
     doc = parser.parse(stripBom(raw));
   } catch (err) {
-    throw new Error(`This flight plan is not valid XML: ${err.message}`);
+    log.warn('tool_error', { tool: 'sim_engine', action: 'parse flight plan XML', error: (err && err.message) || String(err) });
+    throw err;
   }
 
   const root = doc['SimBase.Document'] || doc;
@@ -138,7 +140,8 @@ function parseJsonFile(raw, format) {
   } catch (err) {
     // Not JSON after all: a kneeboard index written as a section file still reads.
     if (format === 'kneeboard') return planOrSectionsFrom(parseSections(raw), '');
-    throw new Error(`This ${format === 'locpak' ? 'localisation pack' : 'file'} is not valid JSON: ${err.message}`);
+    log.warn('tool_error', { tool: 'sim_engine', action: 'parse JSON data', format, error: (err && err.message) || String(err) });
+    throw err;
   }
 }
 

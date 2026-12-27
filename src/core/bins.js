@@ -29,7 +29,7 @@ function resolveBins() {
     const mod = require('ffmpeg-static');
     const candidate = unpacked(typeof mod === 'string' ? mod : mod?.default);
     if (candidate && fs.existsSync(candidate)) ffmpeg = candidate;
-    else ffmpegError = `bundled ffmpeg missing at ${candidate}`;
+    else ffmpegError = 'bundled ffmpeg binary is missing';
   } catch (e) {
     ffmpegError = `ffmpeg-static not installed: ${e.message}`;
   }

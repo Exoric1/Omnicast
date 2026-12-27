@@ -73,7 +73,7 @@ async function runBatch(jobs, ctx = {}) {
 
   async function worker() {
     while (true) {
-      if (stopped) return;
+      if (stopped || ctx.signal?.aborted) return;
       const index = next;
       next += 1;
       if (index >= list.length) return;
@@ -93,6 +93,7 @@ async function runBatch(jobs, ctx = {}) {
         stopped = true;
         return;
       }
+      if (ctx.signal?.aborted) return;
     }
   }
 
@@ -101,13 +102,25 @@ async function runBatch(jobs, ctx = {}) {
   await Promise.all(workers);
 
   // Jobs that never started because of a stop are reported, not silently lost.
+  // They stay in the queue as ready files, so they are marked separately from
+  // work that was actually running when the user stopped the batch.
+  const aborted = Boolean(ctx.signal?.aborted);
   for (let i = 0; i < list.length; i += 1) {
     if (!results[i]) {
-      results[i] = { job: list[i], ok: false, cancelled: true, error: 'Cancelled before it started.', code: 'CANCELLED' };
-      try {
-        ctx.onItem?.(results[i]);
-      } catch {
-        /* ignore */
+      results[i] = {
+        job: list[i],
+        ok: false,
+        cancelled: true,
+        notStarted: true,
+        error: aborted ? 'Stopped before it started.' : 'Cancelled before it started.',
+        code: 'CANCELLED',
+      };
+      if (!aborted) {
+        try {
+          ctx.onItem?.(results[i]);
+        } catch {
+          /* ignore */
+        }
       }
     }
   }
@@ -119,6 +132,8 @@ async function runBatch(jobs, ctx = {}) {
     failed: summary.failed,
     skipped: summary.skipped,
     cancelled: summary.cancelled,
+    finished: summary.finished,
+    left: summary.left,
   });
   return { results, summary };
 }
@@ -212,12 +227,20 @@ async function runOne(job, ctx) {
 
 function summarise(results, elapsedMs) {
   const count = (fn) => results.filter(fn).length;
+  const done = count((r) => r.ok);
+  const failed = count((r) => !r.ok && !r.cancelled && !r.skipped);
+  const skipped = count((r) => r.skipped);
+  const cancelled = count((r) => !r.ok && r.cancelled);
   return {
     total: results.length,
-    done: count((r) => r.ok),
-    failed: count((r) => !r.ok && !r.cancelled && !r.skipped),
-    skipped: count((r) => r.skipped),
-    cancelled: count((r) => !r.ok && r.cancelled),
+    done,
+    failed,
+    skipped,
+    // Stopped files are neither finished nor failed: they return to the queue.
+    cancelled,
+    notStarted: count((r) => !r.ok && r.cancelled && r.notStarted),
+    finished: done + failed + skipped,
+    left: cancelled,
     retried: count((r) => r.retried && r.ok),
     elapsedMs,
   };

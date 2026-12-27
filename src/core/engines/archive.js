@@ -7,6 +7,7 @@ const JSZip = require('jszip');
 
 const { canon, meta } = require('../formats');
 const { safeName, ensureDir } = require('../util');
+const { toolError } = require('../plain-error');
 
 /**
  * Map packs (`.mappack`).
@@ -194,7 +195,7 @@ async function inspectPack(file) {
       // A zip header on something that will not open: report the bytes instead
       // of failing outright, because the file is still a file.
       pack.storage = 'binary';
-      pack.notes.push(`The pack begins like a zip but would not open (${err.message}).`);
+      pack.notes.push(toolError(err, { action: 'open the zipped pack', file: name, next: 'try another copy of the file.', tool: 'archive' }));
     }
     if (zip) {
       pack.entries = zipEntries(zip);

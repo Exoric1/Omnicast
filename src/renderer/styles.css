@@ -1240,6 +1240,7 @@ input[type="range"]:focus-visible { box-shadow: var(--ring); }
 }
 .batch-summary .sum.ok { color: var(--ok); border-color: rgb(var(--cat-data) / 0.36); }
 .batch-summary .sum.skip { color: var(--muted); }
+.batch-summary .sum.stop { color: var(--muted); border-color: var(--line-strong); border-style: dashed; }
 .batch-summary .sum.bad { color: var(--bad); border-color: rgb(var(--cat-video) / 0.36); }
 .batch-summary .sum-time { font-family: var(--mono); font-size: 11px; color: var(--dim); }
 .batch-summary .btn, .batch-summary .icon-btn { margin-left: auto; }

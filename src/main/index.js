@@ -195,8 +195,11 @@ function ensureLogFile() {
   return file;
 }
 
-function notifyFatal(title, message) {
-  log.error('fatal_error', { title, message });
+function notifyFatal(title, detail) {
+  // The original text is for the local log only; the window gets one plain
+  // sentence it can act on.
+  log.error('fatal_error', { title, error: detail });
+  const message = 'Omnicast hit an unexpected problem. Open the error log for details, then restart the app.';
   if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
     try {
       mainWindow.webContents.send('app:fatal', { title, message });
@@ -394,15 +397,14 @@ function startBackgroundWork() {
 /** A plain-English explanation for a missing or unloadable sharp binary. */
 function describeSharpFailure(err) {
   const raw = String((err && err.message) || err || '');
+  log.error('sharp_probe_failed', { error: raw });
   if (/could not load the "sharp" module|cannot find module|dlopen|mach-o|sharp-darwin|libvips|incompatible architecture/i.test(raw)) {
     return (
-      'Pictures are unavailable: this build is missing its image engine (sharp / libvips) for this computer. ' +
-      'On macOS the app must carry the @img/sharp-darwin-x64 and @img/sharp-libvips-darwin-x64 binaries. ' +
-      'Reinstall Omnicast from its installer, or open Settings > Run diagnostics for the full detail. ' +
-      `(${raw})`
+      'Pictures are unavailable: this build is missing its image engine for this computer. ' +
+      'Reinstall Omnicast from its installer, or open Settings > Run diagnostics for the full detail.'
     );
   }
-  return `Pictures are unavailable: the image engine (sharp) could not load. (${raw})`;
+  return 'Pictures are unavailable: the image engine could not load. Reinstall Omnicast from its installer.';
 }
 
 function probeSharp() {
@@ -416,7 +418,8 @@ function probeSharp() {
       vips: (sharp.versions && sharp.versions.vips) || null,
     };
   } catch (err) {
-    sharpState = { ok: false, detail: describeSharpFailure(err), error: String((err && err.message) || err) };
+    const detail = describeSharpFailure(err);
+    sharpState = { ok: false, detail, error: String((err && err.message) || err) };
   }
   return sharpState;
 }
@@ -493,7 +496,8 @@ async function dependencyStatus() {
       require(name);
       return { ok: true, detail: null };
     } catch (err) {
-      return { ok: false, detail: `This build is missing part of it (${err.message}).` };
+      log.error('dependency_probe_failed', { component: name, error: (err && err.message) || String(err) });
+      return { ok: false, detail: 'This build is missing part of it. Reinstall Omnicast from its installer.' };
     }
   };
 
@@ -508,7 +512,7 @@ async function dependencyStatus() {
       label: 'Audio and video',
       purpose: 'Converts and trims video and audio, pulls frames out of a clip, and writes MP4, MKV, MP3, WAV and the rest.',
       ok: Boolean(bins.ffmpeg),
-      detail: bins.ffmpeg ? 'Ready.' : bins.ffmpegError || 'The FFmpeg binary is missing, so audio and video cannot be converted.',
+      detail: bins.ffmpeg ? 'Ready.' : 'The audio and video engine is missing, so audio and video cannot be converted. Reinstall Omnicast from its installer.',
     },
     {
       id: 'images',
@@ -553,7 +557,7 @@ function registerIpc() {
       node: process.versions.node,
       platform: process.platform,
       ffmpeg: Boolean(bins.ffmpeg),
-      ffmpegError: bins.ffmpegError || null,
+      ffmpegError: bins.ffmpegError ? 'The audio and video engine is unavailable. Reinstall Omnicast from its installer.' : null,
       imageEngine: (() => {
         const s = probeSharp();
         return { ok: s.ok, detail: s.detail };
@@ -749,7 +753,8 @@ function registerIpc() {
   handle('shell:open', async (_e, p) => {
     const target = cleanPath(p, { field: 'path' });
     const err = await shell.openPath(target);
-    return err || true;
+    if (!err) return true;
+    return toolError(err, { action: 'open', file: target, next: 'check that it still exists, then try again.', tool: 'shell' });
   });
 
   handle('app:tempDir', () => os.tmpdir());
@@ -993,7 +998,9 @@ function registerIpc() {
     const file = ensureLogFile();
     if (!file) return { ok: false, error: 'Logging is unavailable on this build.' };
     const err = await shell.openPath(file);
-    return err ? { ok: false, error: err } : { ok: true };
+    return err
+      ? { ok: false, error: toolError(err, { action: 'open the error log', file, next: 'open it from the log folder instead.', tool: 'log' }) }
+      : { ok: true };
   });
   handle('log:openFolder', async () => {
     const file = ensureLogFile();
@@ -1015,7 +1022,9 @@ function registerIpc() {
   handle('data:openFolder', async () => {
     const dir = app.getPath('userData');
     const err = await shell.openPath(dir);
-    return err ? { ok: false, error: err } : { ok: true };
+    return err
+      ? { ok: false, error: toolError(err, { action: 'open', subject: 'the app data folder', next: 'open it from Settings > Storage and privacy, or try again.', tool: 'log' }) }
+      : { ok: true };
   });
   handle('data:clearCache', async () => {
     tools.inspectCache.clear();
@@ -1436,9 +1445,7 @@ if (!gotLock) {
     try {
       dialog.showErrorBox(
         'Omnicast could not start',
-        `${(err && err.message) || String(err)}\n\nDetails were written to the local error log:\n${
-          log.getFile() || '(log unavailable)'
-        }`
+        'Omnicast could not start. Details were written to the local error log. Restart the app, or reinstall Omnicast from its installer.'
       );
     } catch {
       /* no display available */

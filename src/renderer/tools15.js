@@ -36,6 +36,11 @@
   };
   const openModal = (id) => $(id)?.classList.remove('hidden');
   const closeModal = (id) => $(id)?.classList.add('hidden');
+  /** Keep IPC failure text in the log and show one plain sentence to the user. */
+  function plainCatch(err) {
+    window.omnicast?.reportError?.({ message: `Tools action failed: ${(err && err.message) || err}` })?.catch?.(() => {});
+    return { ok: false, error: 'That action could not be finished. Check the file and try again.' };
+  }
 
   async function pickPaths() {
     const items = await window.omnicast.pickFiles().catch(() => []);
@@ -82,7 +87,8 @@
     try {
       return await startFn(id);
     } catch (err) {
-      return { ok: false, error: (err && err.message) || String(err) };
+      window.omnicast?.reportError?.({ message: `Tool run failed: ${(err && err.message) || err}` })?.catch?.(() => {});
+      return { ok: false, error: 'That action could not be finished. Check the file and try again.' };
     } finally {
       if (activeRun && activeRun.id === id) activeRun = null;
       cancel?.classList.add('hidden');
@@ -227,7 +233,7 @@
       : '<p class="hint">No folders watched yet.</p>';
     box.querySelectorAll('[data-watch-remove]').forEach((btn) =>
       btn.addEventListener('click', async () => {
-        const res = await T.watchRemove({ id: btn.dataset.watchRemove }).catch((e) => ({ ok: false, error: e.message }));
+        const res = await T.watchRemove({ id: btn.dataset.watchRemove }).catch(plainCatch);
         if (res && res.ok) watchData = res;
         else $('t15-watch-hint').textContent = (res && res.error) || 'The folder could not be removed.';
         renderWatch();
@@ -290,7 +296,7 @@
         $('t15-watch-hint').textContent = 'Choose a preset first.';
         return;
       }
-      const res = await T.watchAdd(payload).catch((e) => ({ ok: false, error: e.message }));
+      const res = await T.watchAdd(payload).catch(plainCatch);
       if (!res || !res.ok) {
         $('t15-watch-hint').textContent = (res && res.error) || 'The folder could not be added.';
         return;
@@ -302,14 +308,14 @@
       renderWatch();
     });
     $('t15-watch-start').addEventListener('click', async () => {
-      const res = await T.watchStart().catch((e) => ({ ok: false, error: e.message }));
+      const res = await T.watchStart().catch(plainCatch);
       if (res && res.ok) watchData = res;
       else $('t15-watch-hint').textContent = (res && res.error) || 'Watching could not start.';
       renderWatch();
       notify('Watch folders', watchData.running ? 'Watching for new files.' : 'Watching did not start.', watchData.running ? 'ok' : 'bad');
     });
     $('t15-watch-stop').addEventListener('click', async () => {
-      const res = await T.watchStop().catch((e) => ({ ok: false, error: e.message }));
+      const res = await T.watchStop().catch(plainCatch);
       if (res && res.ok) watchData = res;
       renderWatch();
       notify('Watch folders', 'Watching stopped.', 'ok');
@@ -417,7 +423,7 @@
       return;
     }
     info.textContent = 'Reading tags…';
-    const res = await T.musicRead({ path: file }).catch((e) => ({ ok: false, error: e.message }));
+    const res = await T.musicRead({ path: file }).catch(plainCatch);
     if (!res || !res.ok) {
       info.textContent = (res && res.error) || 'That file could not be read.';
       tagState = { path: file, cover: null, coverPath: '', removeCover: false, editable: false, hasCover: false, coverEditable: false };
@@ -497,7 +503,7 @@
       if (tagState.coverPath) payload.coverPath = tagState.coverPath;
       if (tagState.removeCover && !tagState.coverPath) payload.removeCover = true;
       $('t15-tags-status').textContent = 'Saving…';
-      const res = await T.musicSave(payload).catch((e) => ({ ok: false, error: e.message }));
+      const res = await T.musicSave(payload).catch(plainCatch);
       $('t15-tags-status').textContent = '';
       if (!res || !res.ok) {
         showResult('t15-tags-result', failBlock((res && res.error) || 'The tags could not be saved.'));
