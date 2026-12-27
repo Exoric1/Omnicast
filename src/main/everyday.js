@@ -12,24 +12,21 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { inspect, convertJob } = require('../core/convert');
+const { toolError } = require('../core/plain-error');
 
-/** Remove local drive paths from library text before it reaches the window. */
-function stripPaths(text) {
-  return String(text || '')
-    .replace(/\b[A-Za-z]:\\[^\s"'<>|]*/g, '<path>')
-    .replace(/(^|[\s("'`])\/(?:[^\s"'<>|/]+\/)+[^\s"'<>|)]*/g, '$1<path>')
-    .trim();
-}
-
-/** A plain sentence for a file-system failure, with no paths in it. */
-function plainFileError(err, fallback) {
+/**
+ * A plain sentence for a file-system failure, with no paths in it. Any other
+ * failure gets the shared last-resort sentence with the file name and one next
+ * step; technical text goes to the log.
+ */
+function plainFileError(err, options = {}) {
   const code = err && err.code;
   if (code === 'ENOENT') return 'That file or folder does not exist.';
   if (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY') return 'The file is in use by another program, or the folder cannot be written to.';
   if (code === 'EEXIST' || code === 'ENOTDIR') return 'The save folder is a file, not a folder. Choose another folder.';
   if (code === 'ENOSPC') return 'There is no space left on the disk.';
-  const first = stripPaths(String((err && err.message) || '').split('\n')[0]);
-  return first || fallback || 'That did not work.';
+  const { action = 'finish that job', file = '', next = 'try again.' } = options;
+  return toolError(err, { action, file, next, tool: 'everyday' });
 }
 
 // ---------------------------------------------------------------------------
@@ -194,7 +191,7 @@ async function pdfMerge(payload) {
     const size = await savePdf(out, output);
     return { ok: true, output, pages, size, inputs: paths.length };
   } catch (err) {
-    return { ok: false, error: `The PDFs could not be merged: ${plainFileError(err)}` };
+    return { ok: false, error: plainFileError(err, { action: 'merge the PDFs starting with', file: paths[0], next: 'try another copy of each PDF.' }) };
   }
 }
 
@@ -213,7 +210,7 @@ async function pdfExtract(payload) {
     const size = await savePdf(out, output);
     return { ok: true, output, pages: copied.length, size };
   } catch (err) {
-    return { ok: false, error: `The pages could not be copied: ${plainFileError(err)}` };
+    return { ok: false, error: plainFileError(err, { action: 'copy pages from', file, next: 'try another copy of the PDF.' }) };
   }
 }
 
@@ -251,7 +248,7 @@ async function pdfSplit(payload) {
     }
     return { ok: true, written, pages: doc.getPageCount() };
   } catch (err) {
-    return { ok: false, error: `The PDF could not be split: ${plainFileError(err)}` };
+    return { ok: false, error: plainFileError(err, { action: 'split', file, next: 'try another copy of the PDF.' }) };
   }
 }
 
@@ -273,7 +270,7 @@ async function pdfRotate(payload) {
     const size = await savePdf(doc, output);
     return { ok: true, output, pages: targets.length, degrees, size };
   } catch (err) {
-    return { ok: false, error: `The pages could not be rotated: ${plainFileError(err)}` };
+    return { ok: false, error: plainFileError(err, { action: 'rotate pages in', file, next: 'try another copy of the PDF.' }) };
   }
 }
 
@@ -298,7 +295,7 @@ async function pdfDeletePages(payload) {
     const size = await savePdf(out, output);
     return { ok: true, output, pages: keep.length, removed: remove.size, size };
   } catch (err) {
-    return { ok: false, error: `The pages could not be deleted: ${plainFileError(err)}` };
+    return { ok: false, error: plainFileError(err, { action: 'delete pages from', file, next: 'try another copy of the PDF.' }) };
   }
 }
 
@@ -327,7 +324,7 @@ async function pdfCompress(payload) {
       level: payload?.level || 'balanced',
     };
   } catch (err) {
-    return { ok: false, error: `The PDF could not be compressed: ${plainFileError(err)}` };
+    return { ok: false, error: plainFileError(err, { action: 'compress', file, next: 'try another copy of the PDF.' }) };
   }
 }
 
@@ -450,7 +447,7 @@ async function imageBatch(payload, run) {
           ? 'This build has no HEIC decoder (its HEVC codec is not included). Save it as PNG or JPEG first.'
           : /unsupported image format/i.test(String(err.message || ''))
             ? 'That picture is damaged or is not a real image file.'
-            : `That picture could not be opened: ${stripPaths(String(err.message || '').split('\n')[0])}`;
+            : toolError(err, { action: 'open', file, next: 'try another copy or choose another format.', tool: 'pictures' });
         failed.push({ path: file, error: reason });
         continue;
       }
@@ -494,7 +491,7 @@ async function imageBatch(payload, run) {
         format: outFormat,
       });
     } catch (err) {
-      failed.push({ path: file, error: plainFileError(err, 'That picture could not be saved.') });
+      failed.push({ path: file, error: plainFileError(err, { action: 'save', file, next: 'try another folder or another copy of the picture.' }) });
     }
   }
 
@@ -575,7 +572,7 @@ async function makeBundle(payload, run, ctx = {}) {
           pages += copied.length;
           used += 1;
         } catch (err) {
-          failed.push({ path: file, error: plainFileError(err) });
+          failed.push({ path: file, error: plainFileError(err, { action: 'make a PDF page from', file, next: 'try another copy or another format.' }) });
         }
       }
       if (!pages) {
@@ -626,7 +623,7 @@ async function makeBundle(payload, run, ctx = {}) {
       );
       for (const outPath of res.outputs || []) done.push({ input: file, output: outPath });
     } catch (err) {
-      failed.push({ path: file, error: plainFileError(err) });
+      failed.push({ path: file, error: plainFileError(err, { action: 'make images from', file, next: 'try another copy or choose another format.' }) });
     }
   }
   run?.report(1, 'Done');
@@ -682,7 +679,7 @@ async function documentsToText(payload, run, ctx = {}) {
       );
       done.push({ input: file, output: res.primary, outputs: res.outputs || [] });
     } catch (err) {
-      failed.push({ path: file, error: plainFileError(err) });
+      failed.push({ path: file, error: plainFileError(err, { action: 'read text from', file, next: 'try another copy or save it as a different format first.' }) });
     }
   }
   run?.report(1, 'Done');

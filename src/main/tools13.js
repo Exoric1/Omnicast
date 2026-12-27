@@ -19,6 +19,7 @@ const { pathToFileURL } = require('url');
 const { runProcess, humanSize } = require('../core/util');
 const bins = require('../core/bins');
 const { inspect, convertJob } = require('../core/convert');
+const { toolError } = require('../core/plain-error');
 const everyday = require('./everyday');
 
 const IMAGE_EXT = new Set(['jpg', 'jpeg', 'png', 'webp', 'avif', 'tif', 'tiff', 'gif', 'bmp']);
@@ -585,7 +586,7 @@ async function targetEstimate(payload) {
     }
     return { ok: true, kind, sourceBytes: source, targetBytes, estimatedBytes, pages: doc.getPageCount() };
   } catch (err) {
-    return { ok: false, error: `The size could not be estimated: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'estimate the size of', file, next: 'try another file or choose a different target.', tool: 'target_size' }) };
   }
 }
 
@@ -690,7 +691,7 @@ async function targetRun(payload, run) {
     return { ok: true, kind, output: out, targetBytes, sourceBytes: source, actualBytes: actual, withinTarget: actual <= targetBytes, renderScale: meta?.scale, quality: meta?.q };
   } catch (err) {
     if (err.name === 'AbortError' || stopped(run?.signal)) return { ok: false, cancelled: true, error: CANCELLED };
-    return { ok: false, error: `The file could not be compressed to that size: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'compress', file, next: 'try a larger target size or another copy.', tool: 'target_size' }) };
   }
 }
 
@@ -816,7 +817,7 @@ async function imageMerge(payload) {
     const size = fs.statSync(output).size;
     return { ok: true, output, width, height, inputs: paths.length, size };
   } catch (err) {
-    return { ok: false, error: `The images could not be joined: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'join the images into', file: output, next: 'try different pictures or another output name.', tool: 'image_merge' }) };
   }
 }
 
@@ -854,7 +855,7 @@ async function imageSplit(payload) {
     }
     return { ok: true, written, rows, cols, width, height };
   } catch (err) {
-    return { ok: false, error: `The image could not be split: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'split', file, next: 'try another copy of the picture or fewer parts.', tool: 'image_split' }) };
   }
 }
 
@@ -919,7 +920,7 @@ async function recordExport(payload, run) {
     return { ok: true, output, format, size, duration };
   } catch (err) {
     if (err.name === 'AbortError' || stopped(run?.signal)) return { ok: false, cancelled: true, error: CANCELLED };
-    return { ok: false, error: `The recording could not be exported: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'export', file: output, next: 'try another format or another save folder.', tool: 'recorder' }) };
   }
 }
 
@@ -1005,7 +1006,7 @@ async function audioStudio(payload, run) {
     return { ok: true, mode, format: outExt, output: out, outputDir, size };
   } catch (err) {
     if (err.name === 'AbortError' || stopped(run?.signal)) return { ok: false, cancelled: true, error: CANCELLED };
-    return { ok: false, error: `The audio could not be processed: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'process', file: paths[0], next: 'try another file or another output format.', tool: 'audio_studio' }) };
   }
 }
 
@@ -1119,7 +1120,7 @@ async function archiveList(payload) {
     const format = /Type = (7z|zip|tar|gzip|xz|bzip2|rar)/.exec(text)?.[1] || extOf(file) || 'archive';
     return { ok: true, path: file, format, entries, encrypted: entries.some((e) => e.encrypted), count: entries.filter((e) => !e.dir).length };
   } catch (err) {
-    return { ok: false, error: err.message };
+    return { ok: false, error: toolError(err, { action: 'read', file, next: 'try another copy of the archive or check the password.', tool: 'archive' }) };
   }
 }
 
@@ -1153,7 +1154,7 @@ async function archiveExtract(payload, run) {
     return { ok: true, path: file, outputDir, extracted: listed.count };
   } catch (err) {
     if (err.name === 'AbortError' || stopped(run?.signal)) return { ok: false, cancelled: true, error: CANCELLED };
-    return { ok: false, error: err.message };
+    return { ok: false, error: toolError(err, { action: 'extract', file, next: 'try another copy of the archive or check the password.', tool: 'archive' }) };
   }
 }
 
@@ -1163,7 +1164,11 @@ async function packArchive(payload, run) {
   const format = payload?.format === '7z' ? '7z' : 'zip';
   if (!paths.length) return { ok: false, error: 'Add at least one file or folder.' };
   if (!output) return { ok: false, error: 'Choose where to save the archive.' };
-  for (const p of paths) if (!fs.existsSync(p)) return { ok: false, error: `Not found: ${path.basename(p)}` };
+  for (const p of paths) {
+    if (!fs.existsSync(p)) {
+      return { ok: false, error: `Could not find "${path.basename(p)}"; check that it is still in that folder, then try again.` };
+    }
+  }
   const abs = paths.map((p) => path.resolve(p));
   // Common parent, so the archive holds clean relative paths instead of the
   // whole drive tree.
@@ -1189,7 +1194,7 @@ async function packArchive(payload, run) {
     return { ok: true, output, format, inputs: paths.length, size, encrypted: Boolean(password) };
   } catch (err) {
     if (err.name === 'AbortError' || stopped(run?.signal)) return { ok: false, cancelled: true, error: CANCELLED };
-    return { ok: false, error: `The archive could not be created: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'create the archive', file: output, next: 'choose another save folder or try again.', tool: 'archive' }) };
   }
 }
 
@@ -1229,7 +1234,7 @@ async function pdfEditorInfo(payload) {
     }
     return { ok: true, path: file, pages, fields, size: fs.statSync(file).size };
   } catch (err) {
-    return { ok: false, error: `That PDF could not be opened: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'open', file, next: 'try another copy of the PDF.', tool: 'pdf_editor' }) };
   }
 }
 
@@ -1322,7 +1327,7 @@ async function pdfEditorSave(payload, run) {
     run?.report(1, 'Done');
     return { ok: true, output, pages: out.getPageCount(), order: finalOrder, forms: formApplied, signatures: signatures.length, size: bytes.length, overwritten: overwrite };
   } catch (err) {
-    return { ok: false, error: `The PDF could not be saved: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'save', file, next: 'choose another save location or try again.', tool: 'pdf_editor' }) };
   }
 }
 
@@ -1348,7 +1353,7 @@ async function imageEditInfo(payload) {
       hasIcc: Boolean(meta.icc),
     };
   } catch (err) {
-    return { ok: false, error: `That image could not be opened: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'open', file, next: 'try another copy or choose another picture.', tool: 'image_editor' }) };
   }
 }
 
@@ -1444,7 +1449,7 @@ async function imageEditSave(payload) {
       annotations: (payload?.annotations || []).length,
     };
   } catch (err) {
-    return { ok: false, error: `The image could not be saved: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'save', file: output, next: 'choose another save folder or try again.', tool: 'image_editor' }) };
   }
 }
 
@@ -1552,7 +1557,7 @@ async function applyRename(payload) {
         /* leave it for the user to see */
       }
     }
-    return { ok: false, error: `Renaming stopped: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'rename', file: changes[0]?.from || dir, next: 'close any program using the files, then try again.', tool: 'renamer' }) };
   }
 }
 
@@ -1567,7 +1572,7 @@ async function videoProbe(payload) {
     const meta = await probeMedia(file);
     return { ok: true, path: file, ...meta, duration: meta.duration, size: fs.statSync(file).size };
   } catch (err) {
-    return { ok: false, error: `That video could not be read: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'read', file, next: 'try another copy of the video.', tool: 'video' }) };
   }
 }
 
@@ -1590,7 +1595,12 @@ async function keyframeTimes(file) {
 async function videoTrim(payload, run) {
   const file = String(payload?.path || '');
   if (!file || !fs.existsSync(file)) return { ok: false, error: 'Choose a video first.' };
-  const meta = await probeMedia(file);
+  let meta;
+  try {
+    meta = await probeMedia(file);
+  } catch (err) {
+    return { ok: false, error: toolError(err, { action: 'read', file, next: 'try another copy of the video.', tool: 'video' }) };
+  }
   const duration = meta.duration || 0;
   const start = Math.max(0, Number(payload?.start) || 0);
   let end = Number(payload?.end) || 0;
@@ -1651,21 +1661,29 @@ async function videoTrim(payload, run) {
     return { ok: true, output, mode: used, start, end: end || duration, duration, size, fast: used === 'copy' };
   } catch (err) {
     if (err.name === 'AbortError' || stopped(run?.signal)) return { ok: false, cancelled: true, error: CANCELLED };
-    return { ok: false, error: `The clip could not be trimmed: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'trim', file, next: 'try another copy of the clip or a different start time.', tool: 'video' }) };
   }
 }
 
 async function videoJoin(payload, run) {
   const paths = (Array.isArray(payload?.paths) ? payload.paths : []).filter(Boolean);
   if (paths.length < 2) return { ok: false, error: 'Add at least two clips to join.' };
-  for (const p of paths) if (!fs.existsSync(p)) return { ok: false, error: `Not found: ${path.basename(p)}` };
+  for (const p of paths) {
+    if (!fs.existsSync(p)) {
+      return { ok: false, error: `Could not find "${path.basename(p)}"; check that it is still in that folder, then try again.` };
+    }
+  }
   const output = String(payload?.output || '');
   if (!output) return { ok: false, error: 'Choose where to save the joined clip.' };
   await fsp.mkdir(path.dirname(output), { recursive: true });
   const metas = [];
   for (const p of paths) {
-    // eslint-disable-next-line no-await-in-loop
-    metas.push(await probeMedia(p));
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      metas.push(await probeMedia(p));
+    } catch (err) {
+      return { ok: false, error: toolError(err, { action: 'read', file: p, next: 'try another copy of the video.', tool: 'video' }) };
+    }
   }
   const first = metas[0];
   const compatible = metas.every(
@@ -1702,7 +1720,7 @@ async function videoJoin(payload, run) {
     return { ok: true, output, mode, inputs: paths.length, duration: total, size, fast: mode === 'copy' };
   } catch (err) {
     if (err.name === 'AbortError' || stopped(run?.signal)) return { ok: false, cancelled: true, error: CANCELLED };
-    return { ok: false, error: `The clips could not be joined: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'join the clips starting with', file: paths[0], next: 'try clips with the same shape and sound, or another output format.', tool: 'video' }) };
   } finally {
     await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
   }
@@ -1791,12 +1809,7 @@ async function shredFiles(payload, run) {
       else if (err && ['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) msg = 'That file is in use by another program, or cannot be written to.';
       else if (String((err && err.message) || '') === CANCELLED) msg = CANCELLED;
       else {
-        const first = String((err && err.message) || '')
-          .split('\n')[0]
-          .replace(/\b[A-Za-z]:\\[^\s"'<>|]*/g, '<path>')
-          .replace(/(^|[\s("'`])\/(?:[^\s"'<>|/]+\/)+[^\s"'<>|)]*/g, '$1<path>')
-          .trim();
-        msg = first || 'That file could not be shredded.';
+        msg = toolError(err, { action: 'shred', file, next: 'close any program using the file, then try again.', tool: 'shredder' });
       }
       results.push({ path: file, ok: false, error: msg });
     }
@@ -1836,7 +1849,7 @@ async function checksumFile(payload, run) {
       hash: hash.digest('hex'),
     };
   } catch (err) {
-    return { ok: false, error: `The checksum could not be computed: ${err.message.split('\n')[0]}` };
+    return { ok: false, error: toolError(err, { action: 'compute a checksum for', file, next: 'try another copy of the file.', tool: 'checksum' }) };
   }
 }
 
@@ -1877,7 +1890,7 @@ function registerIpc({ handle, long, quick, host, getSettings, onIncoming }) {
     try {
       return await recordSave(payload);
     } catch (err) {
-      return { ok: false, error: err.message };
+      return { ok: false, error: toolError(err, { action: 'save the recording', subject: 'the recording', next: 'try recording again.', tool: 'recorder' }) };
     }
   });
   handle('t13:recordExport', long((p, run) => recordExport(p, run)));
@@ -1913,7 +1926,7 @@ function registerIpc({ handle, long, quick, host, getSettings, onIncoming }) {
       }
       return { ok: true, dataUrl: `data:${mime};base64,${base64Of(out)}`, width: info?.width || 0, height: info?.height || 0 };
     } catch (err) {
-      return { ok: false, error: err.message };
+      return { ok: false, error: toolError(err, { action: 'read', file, next: 'try another copy or choose another picture.', tool: 'image_editor' }) };
     }
   });
 

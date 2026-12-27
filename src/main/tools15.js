@@ -20,6 +20,7 @@ const path = require('path');
 const { runProcess, readTextFile } = require('../core/util');
 const bins = require('../core/bins');
 const { inspect, convertJob } = require('../core/convert');
+const { toolError } = require('../core/plain-error');
 const F = require('../core/formats');
 const presets = require('../core/presets');
 const ocr = require('../core/ocr');
@@ -61,10 +62,6 @@ function ffprobeBin() {
   return bin;
 }
 
-function firstLine(err) {
-  return String((err && err.message) || err || 'Something went wrong.').split('\n')[0].trim();
-}
-
 function abortError() {
   const err = new Error(CANCELLED);
   err.name = 'AbortError';
@@ -103,7 +100,7 @@ async function ocrRun(payload, run) {
       const info = inspect(file);
       const isPdf = info.format === 'pdf';
       if (!isPdf && info.category !== 'image') {
-        throw new Error(`${base} is not a picture or a PDF, so OCR cannot read it.`);
+        throw new Error(`The file "${base}" is not a picture or a PDF, so OCR cannot read it.`);
       }
       if (info.format && !F.isAvailable(info.format)) {
         throw new Error(F.unavailableReason(info.format));
@@ -140,7 +137,7 @@ async function ocrRun(payload, run) {
       if ((run && run.signal && run.signal.aborted) || err?.name === 'AbortError' || err?.code === 'CANCELLED') {
         return { ok: false, cancelled: true, error: CANCELLED, done, failed, results };
       }
-      const entry = { input: file, name: base, ok: false, error: firstLine(err) };
+      const entry = { input: file, name: base, ok: false, error: toolError(err, { action: 'read text from', file: base, next: 'try a clearer picture or another file.', tool: 'ocr' }) };
       results.push(entry);
       failed.push(entry);
     }
@@ -270,7 +267,7 @@ async function processWatchedFile(entryId, file) {
       input: file,
       name: path.basename(file),
       ok: false,
-      error: firstLine(err),
+      error: toolError(err, { action: 'convert', file: path.basename(file), next: 'try another copy or choose another format.', tool: 'watch' }),
     });
   }
 }
@@ -290,7 +287,7 @@ async function startFolderWatcher(entry) {
     excludeDir: outputDir,
     onFile: (file) => enqueueWatchFile(entry.id, file),
     onError: (err) => {
-      logWatch({ folderId: entry.id, folder: entry.dir, name: '', ok: false, error: firstLine(err) });
+      logWatch({ folderId: entry.id, folder: entry.dir, name: '', ok: false, error: toolError(err, { action: 'watch', file: entry.dir, next: 'check that the folder can still be read, then start watching again.', tool: 'watch' }) });
     },
   });
   await watcher.ready;
@@ -302,7 +299,7 @@ async function startAllWatchers() {
     try {
       await startFolderWatcher(entry);
     } catch (err) {
-      logWatch({ folderId: entry.id, folder: entry.dir, name: '', ok: false, error: `Could not watch ${entry.dir}: ${firstLine(err)}` });
+      error: toolError(err, { action: 'watch', file: entry.dir, next: 'check that the folder can still be read, then start watching again.', tool: 'watch' })
     }
   }
   watchState.running = true;
@@ -353,13 +350,13 @@ async function watchAdd(payload) {
   try {
     await watchCtx.setSettings({ watchFolders: next });
   } catch (err) {
-    return { ok: false, error: `The watch list could not be saved: ${firstLine(err)}` };
+    return { ok: false, error: toolError(err, { action: 'save the watch list for', file: dir, next: 'try again.', tool: 'watch' }) };
   }
   if (watchState.running) {
     try {
       await startFolderWatcher(entry);
     } catch (err) {
-      logWatch({ folderId: entry.id, folder: dir, name: '', ok: false, error: `Could not watch ${dir}: ${firstLine(err)}` });
+      error: toolError(err, { action: 'watch', file: dir, next: 'check that the folder can still be read, then start watching again.', tool: 'watch' })
     }
   }
   return watchSnapshot();
@@ -383,7 +380,7 @@ async function watchRemove(payload) {
   try {
     await watchCtx.setSettings({ watchFolders: folders.filter((f) => f.id !== id) });
   } catch (err) {
-    return { ok: false, error: `The watch list could not be saved: ${firstLine(err)}` };
+    return { ok: false, error: toolError(err, { action: 'save the watch list for', file: entry.dir, next: 'try again.', tool: 'watch' }) };
   }
   return watchSnapshot();
 }
@@ -394,7 +391,7 @@ async function watchStart() {
   try {
     await watchCtx.setSettings({ watchRunning: true });
   } catch (err) {
-    return { ok: false, error: `The watch state could not be saved: ${firstLine(err)}` };
+    return { ok: false, error: toolError(err, { action: 'save the watch settings for', file: (currentFolders()[0] || {}).dir || 'watched-folders', next: 'try again.', tool: 'watch' }) };
   }
   await startAllWatchers();
   return watchSnapshot();
@@ -490,14 +487,14 @@ async function burnSubtitles(payload, run) {
       return { ok: false, error: 'That subtitle file has no readable cues. Check that it is an .srt, .vtt or .ass file with subtitles in it.' };
     }
   } catch (err) {
-    return { ok: false, error: `That subtitle file could not be read: ${firstLine(err)}` };
+    return { ok: false, error: toolError(err, { action: 'read', file: subtitle, next: 'check that it is an .srt, .vtt or .ass file with subtitles in it.', tool: 'subtitles' }) };
   }
 
   let info;
   try {
     info = await probeVideo(video);
   } catch (err) {
-    return { ok: false, error: `That video could not be read: ${firstLine(err)}` };
+    return { ok: false, error: toolError(err, { action: 'read', file: video, next: 'try another copy of the video.', tool: 'subtitles' }) };
   }
   if (!info.width || !info.height) {
     return { ok: false, error: 'That file has no picture track, so subtitles cannot be burned into it.' };
@@ -559,7 +556,7 @@ async function burnSubtitles(payload, run) {
     if ((run && run.signal && run.signal.aborted) || err?.name === 'AbortError') {
       return { ok: false, cancelled: true, error: CANCELLED };
     }
-    return { ok: false, error: `The subtitles could not be burned into that video: ${firstLine(err)}` };
+    return { ok: false, error: toolError(err, { action: 'burn subtitles into', file: video, next: 'try another copy of the video or subtitle file.', tool: 'subtitles' }) };
   } finally {
     await fsp.rm(tempDir, { recursive: true, force: true }).catch(() => {});
   }
@@ -573,7 +570,7 @@ async function musicRead(payload) {
   try {
     return await mediaTags.readTags(payload && payload.path);
   } catch (err) {
-    return { ok: false, error: firstLine(err) };
+    return { ok: false, error: toolError(err, { action: 'read music tags from', file: payload && payload.path, next: 'try another copy or check that it is an audio file.', tool: 'music_tags' }) };
   }
 }
 
@@ -581,7 +578,7 @@ async function musicSave(payload) {
   try {
     return await mediaTags.writeTags(payload || {});
   } catch (err) {
-    return { ok: false, error: firstLine(err) };
+    return { ok: false, error: toolError(err, { action: 'save the tags for', file: payload && payload.path, next: 'close any program using the file, then try again.', tool: 'music_tags' }) };
   }
 }
 
@@ -600,7 +597,7 @@ async function imageCleanupRun(payload, run) {
     if ((run && run.signal && run.signal.aborted) || err?.name === 'AbortError') {
       return { ok: false, cancelled: true, error: CANCELLED };
     }
-    return { ok: false, error: firstLine(err) };
+    return { ok: false, error: toolError(err, { action: 'clean up', file: payload && payload.path, next: 'try another copy of the picture or choose another format.', tool: 'image_cleanup' }) };
   }
 }
 

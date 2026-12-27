@@ -1,5 +1,7 @@
 'use strict';
 
+const { toolError } = require('./plain-error');
+
 /**
  * The real file scan behind the inspector and the file tab.
  *
@@ -1106,7 +1108,7 @@ async function previewFile(filePath) {
     }
     return { ok: true, kind: 'none', label: 'No preview available', format: null };
   } catch (err) {
-    return { ok: false, kind: 'none', error: err.message, format };
+    return { ok: false, kind: 'none', error: toolError(err, { action: 'preview', file: filePath, next: 'try another copy of the file.', tool: 'preview' }), format };
   }
 }
 

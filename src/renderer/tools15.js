@@ -99,7 +99,7 @@
     box.innerHTML = list
       .map(
         (p, i) =>
-          `<span class="kb-item">${esc(base(p))}<button class="kb-remove" data-remove="${i}" title="Remove ${esc(base(p))}" aria-label="Remove ${esc(base(p))}">✕</button></span>`
+          `<span class="kb-item" title="${esc(base(p))}">${esc(base(p))}<button class="kb-remove" data-remove="${i}" title="Remove ${esc(base(p))}" aria-label="Remove ${esc(base(p))}">✕</button></span>`
       )
       .join('');
     const count = $(countId);
@@ -152,12 +152,12 @@
       const rows = results
         .map((r, i) =>
           r.ok
-            ? `<div class="t13-row ok"><span>Read</span><span class="t13-name">${esc(r.name)}</span><span class="hint">${esc(
+            ? `<div class="t13-row ok"><span>Read</span><span class="t13-name" title="${esc(r.name)}">${esc(r.name)}</span><span class="hint">${esc(
                 `${r.pages || 1} page${(r.pages || 1) === 1 ? '' : 's'}, ${r.confidence || 0}% confidence, ${bytes(r.bytes)}`
               )}</span>${revealBtn(r.output)}<button class="btn ghost small" data-ocr-copy="${i}">Copy text</button></div>${
                 r.text ? `<details class="t15-details"><summary>Show text from ${esc(r.name)}</summary><pre class="t15-text">${esc(r.text)}</pre></details>` : ''
               }`
-            : `<div class="t13-row bad"><span>Could not read</span><span class="t13-name">${esc(r.name)}</span><span class="hint">${esc(r.error || 'No readable text.')}</span></div>`
+            : `<div class="t13-row bad"><span>Could not read</span><span class="t13-name" title="${esc(r.name)}">${esc(r.name)}</span><span class="hint">${esc(r.error || 'No readable text.')}</span></div>`
         )
         .join('');
       const summary = res.ok
@@ -372,7 +372,7 @@
       }
       showResult(
         't15-subs-result',
-        `<div class="t13-row ok"><span>Done</span><span class="t13-name">${esc(base(res.output))}</span><span class="hint">${esc(
+        `<div class="t13-row ok"><span>Done</span><span class="t13-name" title="${esc(base(res.output))}">${esc(base(res.output))}</span><span class="hint">${esc(
           `${res.font} ${res.fontSize}, ${(Number(res.duration) || 0).toFixed(1)}s, ${bytes(res.bytes)}`
         )}</span>${revealBtn(res.output)}</div><p class="hint">The subtitles are now part of the picture. The sound was copied without re-encoding.</p>`
       );
@@ -510,7 +510,7 @@
       tagState.hasCover = Boolean(res.hasCover);
       showResult(
         't15-tags-result',
-        `<div class="t13-row ok"><span>Saved</span><span class="t13-name">${esc(base(res.path))}</span><span class="hint">Tags saved; the audio was copied, not re-encoded.</span></div>`
+        `<div class="t13-row ok"><span>Saved</span><span class="t13-name" title="${esc(base(res.path))}">${esc(base(res.path))}</span><span class="hint">Tags saved; the audio was copied, not re-encoded.</span></div>`
       );
       renderTagCover();
       notify('Tags saved', `${base(res.path)}: audio copied, not re-encoded.`, 'ok');
@@ -600,7 +600,7 @@
       if (res.scale > 1) how.push(`${res.scale}× upscale`);
       showResult(
         't15-clean-result',
-        `<div class="t13-row ok"><span>Done</span><span class="t13-name">${esc(base(res.output))}</span><span class="hint">${esc(
+        `<div class="t13-row ok"><span>Done</span><span class="t13-name" title="${esc(base(res.output))}">${esc(base(res.output))}</span><span class="hint">${esc(
           `${res.sourceWidth}×${res.sourceHeight} → ${res.width}×${res.height}, ${bytes(res.bytes)}`
         )}</span>${revealBtn(res.output)}</div>${how.length ? `<p class="hint">${esc(how.join(', '))}.</p>` : ''}${
           res.note ? `<p class="hint">${esc(res.note)}</p>` : ''

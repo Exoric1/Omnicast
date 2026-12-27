@@ -1325,7 +1325,7 @@ input[type="range"]:focus-visible { box-shadow: var(--ring); }
   .side-pane > .panel, .side-pane > .panel:first-child { flex: 1 1 0; min-width: 230px; max-height: none; }
   .side-pane > .panel:last-child { flex: 1 1 0; }
   .log { max-height: 150px; }
-  .queue-item { grid-template-columns: 38px minmax(0, 1fr) 156px 92px auto; }
+  .queue-item { grid-template-columns: 10px 38px minmax(0, 1fr) 156px 92px auto; gap: 9px; }
   .item-status { width: 92px; font-size: 11px; }
   .dropzone { margin: 12px; }
   .dropzone-inner { padding: 18px; }
@@ -1335,11 +1335,11 @@ input[type="range"]:focus-visible { box-shadow: var(--ring); }
   .step-index { margin-bottom: 6px; }
 }
 
-/* Small in both directions — a 1180x780 window at 150% is only 776x477 CSS px.
-   There is not enough height for a fixed header, a queue and two panels, so the
-   middle becomes one column that scrolls: every row stays whole and every
-   control stays reachable. */
-@media (max-width: 980px) and (max-height: 660px) {
+/* Narrow windows, including a 900x700 window at 100% and a 1180x780 window at
+   150% (776x477 CSS px). A fixed header, a full queue and two panels leave no
+   height for the rows, so the middle becomes one column that scrolls: every row
+   stays whole and every control stays reachable. */
+@media (max-width: 980px) {
   .content { display: flex; flex-direction: column; overflow-y: auto; }
   .queue-pane { flex: 0 0 auto; overflow: visible; }
   .queue { flex: 0 0 auto; }
@@ -1359,6 +1359,7 @@ input[type="range"]:focus-visible { box-shadow: var(--ring); }
     gap: 7px 10px;
     align-items: start;
   }
+  .queue-item > .drag-handle { display: none; }
   .queue-item > .file-badge { grid-column: 1; grid-row: 1 / 3; align-self: start; }
   .queue-item > .file-main { grid-column: 2; grid-row: 1; }
   .queue-item > .item-target { grid-column: 2; grid-row: 2; }
@@ -1527,12 +1528,15 @@ input[type="range"]:focus-visible { box-shadow: var(--ring); }
 .kneeboard-items { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; }
 .kb-item {
   display: inline-flex; align-items: center; gap: 6px;
+  max-width: 100%; min-width: 0;
   padding: 3px 6px 3px 10px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--fill);
   font-size: 11.5px;
+  overflow-wrap: anywhere;
 }
+.kb-item .kb-remove { flex: 0 0 auto; }
 .kb-remove {
   appearance: none; border: 0; background: none; color: var(--dim);
   cursor: pointer; font-size: 11px; line-height: 1; padding: 2px 3px;

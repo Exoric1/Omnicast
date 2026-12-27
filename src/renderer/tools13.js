@@ -178,7 +178,7 @@
     box.innerHTML = list
       .map(
         (p, i) =>
-          `<span class="kb-item">${esc(base(p))}<button class="kb-remove" data-remove="${kind}:${i}" title="Remove ${esc(base(p))}" aria-label="Remove ${esc(base(p))}">✕</button></span>`
+          `<span class="kb-item" title="${esc(base(p))}">${esc(base(p))}<button class="kb-remove" data-remove="${kind}:${i}" title="Remove ${esc(base(p))}" aria-label="Remove ${esc(base(p))}">✕</button></span>`
       )
       .join('');
     const count = $(countId);
@@ -193,7 +193,7 @@
   }
 
   function resultRow(ok, text, extra) {
-    return `<div class="t13-row ${ok ? 'ok' : 'bad'}"><span>${ok ? 'Done' : 'Failed'}</span><span class="t13-name">${esc(text)}</span>${
+    return `<div class="t13-row ${ok ? 'ok' : 'bad'}"><span>${ok ? 'Done' : 'Failed'}</span><span class="t13-name" title="${esc(text)}">${esc(text)}</span>${
       extra ? `<span class="hint">${esc(extra)}</span>` : ''
     }</div>`;
   }
@@ -390,7 +390,7 @@
         : `Still over the ${payload.targetMB} MB target by ${bytes(res.actualBytes - res.targetBytes)}.`;
       showResult(
         't13-target-result',
-        `<div class="t13-row ${res.withinTarget ? 'ok' : 'bad'}"><span>${res.withinTarget ? 'Done' : 'Over'}</span><span class="t13-name">${esc(base(res.output))}</span><span class="hint">${bytes(res.sourceBytes)} to ${bytes(res.actualBytes)}</span>${revealBtn(res.output)}</div><p class="hint">${esc(verdict)} ${esc(res.note || '')}</p>`
+        `<div class="t13-row ${res.withinTarget ? 'ok' : 'bad'}"><span>${res.withinTarget ? 'Done' : 'Over'}</span><span class="t13-name" title="${esc(base(res.output))}">${esc(base(res.output))}</span><span class="hint">${bytes(res.sourceBytes)} to ${bytes(res.actualBytes)}</span>${revealBtn(res.output)}</div><p class="hint">${esc(verdict)} ${esc(res.note || '')}</p>`
       );
       notify('Target size finished', `${base(res.output)}: ${bytes(res.actualBytes)}`, res.withinTarget ? 'ok' : 'bad');
     });
@@ -424,7 +424,7 @@
     const preview = await T.imageRead(res.output).catch(() => null);
     showResult(
       't13-paste-result',
-      `${preview?.ok ? `<img class="t13-preview" alt="Converted clipboard image" src="${preview.dataUrl}" />` : ''}<div class="t13-row ok"><span>Done</span><span class="t13-name">${esc(res.output)}</span>${revealBtn(res.output)}</div>`
+      `${preview?.ok ? `<img class="t13-preview" alt="Converted clipboard image" src="${preview.dataUrl}" />` : ''}<div class="t13-row ok"><span>Done</span><span class="t13-name" title="${esc(res.output)}">${esc(res.output)}</span>${revealBtn(res.output)}</div>`
     );
     notify('Pasted and converted', base(res.output), 'ok');
   }
@@ -519,7 +519,7 @@
       const detail = isImage ? `${res.width}x${res.height} from ${res.inputs} images` : `${res.pages} pages from ${res.inputs} files${res.failed?.length ? `, ${res.failed.length} skipped` : ''}`;
       showResult(
         't13-merge-result',
-        `<div class="t13-row ok"><span>Done</span><span class="t13-name">${esc(res.output)}</span><span class="hint">${esc(detail)}</span>${revealBtn(res.output)}</div>${
+        `<div class="t13-row ok"><span>Done</span><span class="t13-name" title="${esc(res.output)}">${esc(res.output)}</span><span class="hint">${esc(detail)}</span>${revealBtn(res.output)}</div>${
           res.failed?.length ? `<div class="t13-list">${res.failed.map((f) => resultRow(false, base(f.path || f.input || ''), f.error)).join('')}</div>` : ''
         }`
       );
@@ -546,7 +546,7 @@
       if ($('t13-merge-extract').checked) {
         const out = joinPath(dir, `${base(file).replace(/\.pdf$/i, '')}${ranges ? `-pages` : '-all'}.pdf`);
         const res = await bridge.pdfExtract({ path: file, output: out, range: ranges }).catch((e) => ({ ok: false, error: e.message }));
-        showResult('t13-merge-result', res.ok ? `<div class="t13-row ok"><span>Done</span><span class="t13-name">${esc(res.output)}</span><span class="hint">${res.pages} pages</span>${revealBtn(res.output)}</div>` : failBlock(res.error));
+        showResult('t13-merge-result', res.ok ? `<div class="t13-row ok"><span>Done</span><span class="t13-name" title="${esc(res.output)}">${esc(res.output)}</span><span class="hint">${res.pages} pages</span>${revealBtn(res.output)}</div>` : failBlock(res.error));
       } else {
         const res = await bridge.pdfSplit({ path: file, outputDir: dir, ranges }).catch((e) => ({ ok: false, error: e.message }));
         showResult(
@@ -725,7 +725,7 @@
     }
     showResult(
       't13-rec-result',
-      `<div class="t13-row ok"><span>Done</span><span class="t13-name">${esc(res.output)}</span><span class="hint">${esc(format.toUpperCase())} ${bytes(res.size)}</span>${revealBtn(res.output)}</div>`
+      `<div class="t13-row ok"><span>Done</span><span class="t13-name" title="${esc(res.output)}">${esc(res.output)}</span><span class="hint">${esc(format.toUpperCase())} ${bytes(res.size)}</span>${revealBtn(res.output)}</div>`
     );
     notify('Recording exported', base(res.output), 'ok');
   }
@@ -793,8 +793,8 @@
         return;
       }
       const rows = res.done
-        ? res.done.map((d) => `<div class="t13-row ok"><span>Done</span><span class="t13-name">${esc(base(d.output))}</span><span class="hint">${bytes(d.size)}</span>${revealBtn(d.output)}</div>`).join('')
-        : `<div class="t13-row ok"><span>Done</span><span class="t13-name">${esc(base(res.output))}</span><span class="hint">${bytes(res.size)}</span>${revealBtn(res.output)}</div>`;
+        ? res.done.map((d) => `<div class="t13-row ok"><span>Done</span><span class="t13-name" title="${esc(base(d.output))}">${esc(base(d.output))}</span><span class="hint">${bytes(d.size)}</span>${revealBtn(d.output)}</div>`).join('')
+        : `<div class="t13-row ok"><span>Done</span><span class="t13-name" title="${esc(base(res.output))}">${esc(base(res.output))}</span><span class="hint">${bytes(res.size)}</span>${revealBtn(res.output)}</div>`;
       showResult('t13-audio-result', `<div class="t13-list">${rows}</div>`);
       notify('Audio studio finished', res.done ? `${res.done.length} files written.` : base(res.output), 'ok');
     });
@@ -862,7 +862,7 @@
       }
       showResult(
         't13-arch-result',
-        `<div class="t13-row ok"><span>Done</span><span class="t13-name">${esc(res.output)}</span><span class="hint">${esc(String(res.format).toUpperCase())} ${bytes(res.size)}${res.encrypted ? ', password protected' : ''}</span>${revealBtn(res.output)}</div>`
+        `<div class="t13-row ok"><span>Done</span><span class="t13-name" title="${esc(res.output)}">${esc(res.output)}</span><span class="hint">${esc(String(res.format).toUpperCase())} ${bytes(res.size)}${res.encrypted ? ', password protected' : ''}</span>${revealBtn(res.output)}</div>`
       );
       $('t13-arch-file').value = res.output;
     });
@@ -912,7 +912,7 @@
       }
       showResult(
         't13-arch-result',
-        `<div class="t13-row ok"><span>Done</span><span class="t13-name">${esc(res.outputDir)}</span><span class="hint">${res.extracted} file${res.extracted === 1 ? '' : 's'} extracted</span><button class="btn ghost small" data-reveal="${esc(res.outputDir)}">Show folder</button></div>`
+        `<div class="t13-row ok"><span>Done</span><span class="t13-name" title="${esc(res.outputDir)}">${esc(res.outputDir)}</span><span class="hint">${res.extracted} file${res.extracted === 1 ? '' : 's'} extracted</span><button class="btn ghost small" data-reveal="${esc(res.outputDir)}">Show folder</button></div>`
       );
       notify('Archive extracted', `${res.extracted} files`, 'ok');
     });
@@ -937,7 +937,7 @@
       .map((original, pos) => {
         const p = pdf.info.pages[original];
         const rot = pdf.rotations[original] || 0;
-        return `<div class="t13-row"><span>${pos + 1}.</span><span class="t13-name">Page ${original + 1} (${p.width}x${p.height})${rot ? `, turned ${rot}°` : ''}</span>
+        return `<div class="t13-row"><span>${pos + 1}.</span><span class="t13-name" title="Page ${original + 1} (${p.width}x${p.height})${rot ? `, turned ${rot}°` : ''}">Page ${original + 1} (${p.width}x${p.height})${rot ? `, turned ${rot}°` : ''}</span>
           <button class="btn ghost small" data-pdf-up="${pos}" ${pos === 0 ? 'disabled' : ''} title="Move earlier">↑</button>
           <button class="btn ghost small" data-pdf-down="${pos}" ${pos === pdf.order.length - 1 ? 'disabled' : ''} title="Move later">↓</button>
           <button class="btn ghost small" data-pdf-rot="${original}" title="Turn 90 degrees">↻</button>
@@ -1114,7 +1114,7 @@
       const bits = [`${res.pages} pages`, res.forms.length ? `${res.forms.length} form field${res.forms.length === 1 ? '' : 's'} filled` : '', res.signatures ? `${res.signatures} signature${res.signatures === 1 ? '' : 's'}` : ''].filter(Boolean);
       showResult(
         't13-pdfedit-result',
-        `<div class="t13-row ok"><span>${res.overwritten ? 'Saved' : 'Saved as new'}</span><span class="t13-name">${esc(res.output)}</span><span class="hint">${esc(bits.join(', '))}</span>${revealBtn(res.output)}</div>`
+        `<div class="t13-row ok"><span>${res.overwritten ? 'Saved' : 'Saved as new'}</span><span class="t13-name" title="${esc(res.output)}">${esc(res.output)}</span><span class="hint">${esc(bits.join(', '))}</span>${revealBtn(res.output)}</div>`
       );
       notify('PDF saved', res.output, 'ok');
       if (res.overwritten) await loadPdfForEditor(pdf.path);
@@ -1374,7 +1374,7 @@
       }
       showResult(
         't13-img-result',
-        `<div class="t13-row ok"><span>Saved</span><span class="t13-name">${esc(res.output)}</span><span class="hint">${res.width}x${res.height}, ${bytes(res.size)}${res.exifRemoved ? ', metadata stripped' : ''}</span>${revealBtn(res.output)}</div>`
+        `<div class="t13-row ok"><span>Saved</span><span class="t13-name" title="${esc(res.output)}">${esc(res.output)}</span><span class="hint">${res.width}x${res.height}, ${bytes(res.size)}${res.exifRemoved ? ', metadata stripped' : ''}</span>${revealBtn(res.output)}</div>`
       );
       notify('Image saved', base(res.output), 'ok');
     });
@@ -1532,7 +1532,7 @@
       const how = res.mode === 'copy' ? 'Stream copy (no re-encode)' : 'Re-encoded';
       showResult(
         't13-vid-result',
-        `<div class="t13-row ok"><span>Done</span><span class="t13-name">${esc(base(res.output))}</span><span class="hint">${esc(how)}, ${res.duration.toFixed(1)}s, ${bytes(res.size)}</span>${revealBtn(res.output)}</div>`
+        `<div class="t13-row ok"><span>Done</span><span class="t13-name" title="${esc(base(res.output))}">${esc(base(res.output))}</span><span class="hint">${esc(how)}, ${res.duration.toFixed(1)}s, ${bytes(res.size)}</span>${revealBtn(res.output)}</div>`
       );
       notify('Clip trimmed', `${how} in ${base(res.output)}`, 'ok');
     });
@@ -1565,7 +1565,7 @@
       const how = res.mode === 'copy' ? 'Stream copy (no re-encode)' : 'Re-encoded to a common shape';
       showResult(
         't13-vid-result',
-        `<div class="t13-row ok"><span>Done</span><span class="t13-name">${esc(base(res.output))}</span><span class="hint">${esc(how)}, ${res.duration.toFixed(1)}s, ${bytes(res.size)}</span>${revealBtn(res.output)}</div>`
+        `<div class="t13-row ok"><span>Done</span><span class="t13-name" title="${esc(base(res.output))}">${esc(base(res.output))}</span><span class="hint">${esc(how)}, ${res.duration.toFixed(1)}s, ${bytes(res.size)}</span>${revealBtn(res.output)}</div>`
       );
       notify('Clips joined', `${how}`, 'ok');
     });
@@ -1621,8 +1621,8 @@
       const res = await runLong('shred', 't13-shred-cancel', (runId) => T.shred({ ...payload, runId }));
       const rows = (res.results || []).map((r) =>
         r.ok
-          ? `<div class="t13-row ok"><span>Shredded</span><span class="t13-name">${esc(base(r.path))}</span><span class="hint">${r.passes} passes, ${bytes(r.bytes)}</span></div>`
-          : `<div class="t13-row bad"><span>Failed</span><span class="t13-name">${esc(base(r.path))}</span><span class="hint">${esc(r.error)}</span></div>`
+          ? `<div class="t13-row ok"><span>Shredded</span><span class="t13-name" title="${esc(base(r.path))}">${esc(base(r.path))}</span><span class="hint">${r.passes} passes, ${bytes(r.bytes)}</span></div>`
+          : `<div class="t13-row bad"><span>Failed</span><span class="t13-name" title="${esc(base(r.path))}">${esc(base(r.path))}</span><span class="hint">${esc(r.error)}</span></div>`
       );
       showResult('t13-shred-result', rows.length ? `<div class="t13-list">${rows}</div>` : failBlock(res.error));
       if (res.shredded) {

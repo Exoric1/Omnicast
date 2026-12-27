@@ -17,6 +17,7 @@ const path = require('path');
 const os = require('os');
 const { unpacked, ffmpegPath } = require('./bins');
 const { runProcess } = require('./util');
+const { toolError } = require('./plain-error');
 
 const PDF_FORMAT = 'pdf';
 const OCR_IMAGE_FORMATS = new Set([
@@ -80,8 +81,7 @@ async function startWorker(logger) {
       errorHandler: () => {},
     });
   } catch (err) {
-    const line = String(err && err.message ? err.message : err).split('\n')[0];
-    throw new Error(`The offline OCR engine could not start: ${line}`);
+    throw new Error(toolError(err, { action: 'start', subject: 'the offline OCR engine', next: 'reinstall Omnicast from its installer.', tool: 'ocr' }));
   }
 }
 
@@ -156,8 +156,7 @@ async function recognizePdf(file, worker, opts = {}) {
   try {
     opened = await openPdf(file);
   } catch (err) {
-    const line = String(err && err.message ? err.message : err).split('\n')[0];
-    throw new Error(`That PDF could not be opened: ${line}`);
+    throw new Error(toolError(err, { action: 'read text from', file, next: 'try another copy of the PDF or save it as a picture first.', tool: 'ocr' }));
   }
   const { doc, dispose } = opened;
   const pages = [];

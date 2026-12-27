@@ -8,6 +8,7 @@ const { detect, describe } = require('./detect');
 const { planRoute, reachableTargets, transformEngine } = require('./plan');
 const engines = require('./engines');
 const log = require('./log');
+const { redactPaths, isPlainMessage } = require('./plain-error');
 const { tempFile, ensureDir, safeName } = require('./util');
 
 /**
@@ -120,28 +121,13 @@ const DAMAGE_PATTERNS = [
   [/no space left|ENOSPC/i, 'There is no space left on the disk.'],
 ];
 
-/** Remove local drive paths from engine text before it reaches the window. */
-function redactPaths(text) {
-  return String(text || '')
-    .replace(/\b[A-Za-z]:\\[^\s"'<>|]*/g, '<path>')
-    .replace(/(^|[\s("'`])\/(?:[^\s"'<>|/]+\/)+[^\s"'<>|)]*/g, '$1<path>')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 /**
  * A message the engines already wrote for people, such as "This file has no
  * subtitle track to extract." Those pass through untouched. Raw library text
  * (single words, stack lines, error codes, paths) does not.
  */
 function isPlainEngineMessage(message) {
-  const text = String(message || '').trim();
-  if (!text || /[\r\n]/.test(text)) return false;
-  if (/^[A-Za-z]?Error\b|\b(?:ENOENT|EACCES|EPERM|EBUSY|ENOSPC|EINVAL|EPIPE|EZOOM|SIG[A-Z]+)\b/i.test(text)) return false;
-  if (/(?:Cannot read propert|is not a function|undefined is not|null is not|Command failed|spawn |exit(?:ed)? (?:with )?code|Invalid array length|allocation failed|out of memory|ffmpeg|ffprobe|libvips|sharp|stderr|stdout|\b[A-Za-z]:\\|(?:^|[\s("'`])\/(?:[^\s"'<>|/]+\/)+)/i.test(text)) return false;
-  if (/\.[cm]?js\b|\.json\b|\.dll\b|\.dylib\b|\.exe\b/i.test(text)) return false;
-  const words = text.split(/\s+/).filter(Boolean).length;
-  return words >= 4 && /^[A-Z"'\u201c]/.test(text) && /[.!?]$/.test(text);
+  return isPlainMessage(message);
 }
 
 /**

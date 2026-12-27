@@ -8,6 +8,7 @@ const { Readable } = require('stream');
 const { execFile } = require('child_process');
 const { isAllowedFeedUrl, feedPolicyReason } = require('../core/feed-policy');
 const fileLog = require('../core/log');
+const { lastResort } = require('../core/plain-error');
 
 /**
  * In-app updates.
@@ -133,6 +134,47 @@ function redact(value) {
 // ---------------------------------------------------------------------------
 // state plumbing
 // ---------------------------------------------------------------------------
+
+/** The installer file name for the current platform and version. */
+function updateFileName(version) {
+  if (!version) return '';
+  return IS_MAC ? `Omnicast-${version}-mac-${MAC_ARCH}.dmg` : `Omnicast-Setup-${version}.exe`;
+}
+
+/**
+ * The window and the update dialog get one plain sentence: what failed, the
+ * installer file name (or Omnicast for a check), and a short next step. The
+ * updater's own technical text goes to the update log only.
+ */
+function updateError(err, phase) {
+  const version = state.latestVersion || state.downloadedVersion || '';
+  const installer = updateFileName(version);
+  const common = {
+    next: 'check your internet connection, then try again.',
+    tool: 'update',
+    onDetail: (detail) => log('error', `Update ${phase} failed: ${redact(detail)}`),
+  };
+  if (phase === 'load') {
+    return lastResort(err, { ...common, action: 'load the updater for', subject: 'Omnicast', next: 'restart Omnicast and try again.' });
+  }
+  if (phase === 'download') {
+    return lastResort(
+      err,
+      installer
+        ? { ...common, action: 'download the update', file: installer }
+        : { ...common, action: 'download', subject: 'the update' }
+    );
+  }
+  if (phase === 'install') {
+    return lastResort(
+      err,
+      installer
+        ? { ...common, action: 'start the update', file: installer, next: 'open the downloaded installer yourself, or try again.' }
+        : { ...common, action: 'start', subject: 'the update', next: 'open the downloaded installer yourself, or try again.' }
+    );
+  }
+  return lastResort(err, { ...common, action: 'check for updates for', subject: 'Omnicast' });
+}
 
 function snapshot() {
   return { ...state, log: logLines.slice(-30) };
@@ -313,7 +355,7 @@ function updaterReady() {
   try {
     return createUpdater();
   } catch (err) {
-    set({ status: 'error', error: `The updater could not be loaded: ${err.message}` });
+    set({ status: 'error', error: updateError(err, 'load') });
     return null;
   }
 }
@@ -442,7 +484,7 @@ function wire() {
     if (state.status === 'installing') return;
     set({
       status: 'error',
-      error: redact((err && err.message) || String(err)) || 'The update check failed.',
+      error: updateError(err, state.status === 'downloading' ? 'download' : 'check'),
       canDownload: state.latestVersion != null,
     });
   });
@@ -495,7 +537,7 @@ async function checkForUpdates({ trigger = 'manual' } = {}) {
       set({ status: 'unsupported', error: null, checkedAt: Date.now() });
     }
   } catch (err) {
-    set({ status: 'error', error: redact((err && err.message) || String(err)), checkedAt: Date.now() });
+    set({ status: 'error', error: updateError(err, 'check'), checkedAt: Date.now() });
   }
 
   return snapshot();
@@ -638,7 +680,7 @@ async function downloadMacUpdate() {
       error: null,
     });
   } catch (err) {
-    set({ status: 'error', error: redact((err && err.message) || String(err)) });
+    set({ status: 'error', error: updateError(err, 'download') });
   }
   return snapshot();
 }
@@ -666,7 +708,7 @@ async function downloadUpdate() {
       set({ downloadedVersion: state.latestVersion, status: 'ready', percent: 100, canInstall: true });
     }
   } catch (err) {
-    set({ status: 'error', error: redact((err && err.message) || String(err)) });
+    set({ status: 'error', error: updateError(err, 'download') });
   }
 
   return snapshot();
@@ -712,7 +754,7 @@ function installUpdate() {
     try {
       u.quitAndInstall(true, true);
     } catch (err) {
-      set({ status: 'error', error: (err && err.message) || String(err) });
+      set({ status: 'error', error: updateError(err, 'install') });
     }
   });
 
@@ -784,7 +826,7 @@ async function inspectUpdater() {
     info.available = Boolean(autoUpdater && typeof autoUpdater.checkForUpdates === 'function');
     info.version = require('electron-updater/package.json').version;
   } catch (err) {
-    info.error = err.message;
+    info.error = updateError(err, 'load');
   }
 
   return info;

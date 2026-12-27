@@ -16,6 +16,7 @@
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
+const { toolError } = require('./plain-error');
 
 const OUT_FORMATS = ['png', 'jpg', 'webp', 'avif'];
 
@@ -224,8 +225,7 @@ async function cleanupImage(payload) {
   } catch (err) {
     if (err && err.message && /choose background removal/i.test(err.message)) throw err;
     if (err && err.message && /picture pixels could not be read/i.test(err.message)) throw err;
-    const line = String((err && err.message) || err).split('\n')[0];
-    throw new Error(`That image could not be cleaned up: ${line}`);
+    throw new Error(toolError(err, { action: 'clean up', file, next: 'try another copy of the picture or choose another format.', tool: 'image_cleanup' }));
   }
 }
 

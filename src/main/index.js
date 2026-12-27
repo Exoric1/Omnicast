@@ -26,6 +26,7 @@ const { runDoctor, formatReport } = require('./doctor');
 const cli = require('./cli');
 const updater = require('./update');
 const log = require('../core/log');
+const { toolError } = require('../core/plain-error');
 const {
   isPlainObject,
   cleanString,
@@ -139,6 +140,30 @@ function isTrustedSender(event) {
   }
 }
 
+/** Pull the file a tool request is about, for a last-resort error message. */
+function payloadFile(args) {
+  for (const arg of args) {
+    if (!arg || typeof arg !== 'object') continue;
+    for (const key of ['path', 'file', 'video', 'output', 'outputDir', 'dir', 'subtitle', 'coverPath']) {
+      const value = arg[key];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+    if (Array.isArray(arg.paths) && arg.paths.length) return String(arg.paths[0] || '');
+  }
+  return '';
+}
+
+function plainIpcError(channel, args, err) {
+  const file = payloadFile(args);
+  return toolError(err, {
+    action: file ? 'finish that request for' : 'finish',
+    file,
+    subject: 'that request',
+    next: 'try again.',
+    tool: String(channel || 'ipc'),
+  });
+}
+
 /**
  * Wrap an IPC handler with the sender guard and a safe failure value. Every
  * handler in the app goes through this one door.
@@ -153,7 +178,7 @@ function handle(channel, fn) {
       return await fn(event, ...args);
     } catch (err) {
       log.warn('ipc_error', { channel, error: (err && err.message) || String(err) });
-      return { ok: false, error: (err && err.message) || 'The request could not be completed.' };
+      return { ok: false, error: plainIpcError(channel, args, err) };
     }
   });
 }
@@ -593,7 +618,7 @@ function registerIpc() {
       try {
         out.push(discClip ? { ...inspect(p), fromFolder: raw } : inspect(p));
       } catch (err) {
-        out.push({ path: p, name: path.basename(p), error: err.message, targets: [] });
+        out.push({ path: p, name: path.basename(p), error: toolError(err, { action: 'read', file: p, next: 'try another copy or check that it is not open in another program.', tool: 'add_paths' }), targets: [] });
       }
     }
     await touchRecent(out);
@@ -701,7 +726,7 @@ function registerIpc() {
       return { ok: true, results, summary, failureLog };
     } catch (err) {
       log.error('conversion_batch_failed', { error: err.message });
-      return { ok: false, error: err.message, results: [], summary: null };
+      return { ok: false, error: toolError(err, { action: 'finish', subject: 'the batch', next: 'try again with fewer files or check the log.', tool: 'batch' }), results: [], summary: null };
     } finally {
       activeBatch = null;
       updater.setConversionBusy(false);
@@ -745,7 +770,7 @@ function registerIpc() {
       broadcastSettings();
       return { ok: true, preset: built, presets: presets.list(settings.presets) };
     } catch (err) {
-      return { ok: false, error: err.message };
+      return { ok: false, error: toolError(err, { action: 'save', subject: 'that preset', next: 'choose another name or try again.', tool: 'presets' }) };
     }
   });
 
@@ -837,7 +862,7 @@ function registerIpc() {
       const files = plan.jobs.map((j) => ({ ...inspect(j.inputPath), relDir: j.relDir }));
       return { root, files, skipped: plan.skipped, truncated: plan.truncated };
     } catch (err) {
-      return { root, files: [], skipped: [], truncated: false, error: err.message };
+      return { root, files: [], skipped: [], truncated: false, error: toolError(err, { action: 'open the folder', file: root, next: 'check that it can still be read, then try again.', tool: 'folder_scan' }) };
     }
   });
 
@@ -847,7 +872,7 @@ function registerIpc() {
       const target = cleanPath(p, { field: 'path' });
       return { ok: true, info: await tools.inspectFile(target) };
     } catch (err) {
-      return { ok: false, error: err.message };
+      return { ok: false, error: toolError(err, { action: 'inspect', file: target, next: 'try another copy of the file.', tool: 'inspector' }) };
     }
   });
 
@@ -856,7 +881,7 @@ function registerIpc() {
       const target = cleanPath(p, { field: 'path' });
       return await tools.previewFile(target);
     } catch (err) {
-      return { ok: false, error: err.message, kind: 'none' };
+      return { ok: false, error: toolError(err, { action: 'preview', file: target, next: 'try another copy of the file.', tool: 'inspector' }), kind: 'none' };
     }
   });
 
@@ -871,7 +896,8 @@ function registerIpc() {
     try {
       return await fn(payload, run);
     } catch (err) {
-      return { ok: false, error: err.message };
+      const file = payloadFile([rawPayload]);
+      return { ok: false, error: toolError(err, { action: file ? 'finish that job for' : 'finish that job', file, subject: 'that job', next: 'try again.', tool: 'tool' }) };
     } finally {
       run.end();
     }
@@ -882,7 +908,8 @@ function registerIpc() {
       const payload = validateToolPayload(rawPayload || {});
       return await fn(payload);
     } catch (err) {
-      return { ok: false, error: err.message };
+      const file = payloadFile([rawPayload]);
+      return { ok: false, error: toolError(err, { action: file ? 'finish that request for' : 'finish that request', file, subject: 'that request', next: 'try again.', tool: 'tool' }) };
     }
   };
 

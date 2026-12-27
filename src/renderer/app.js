@@ -1957,21 +1957,55 @@ async function runItems(pending, opts = {}) {
   setProgress(0, 'Starting…', `${pending.length} file${pending.length === 1 ? '' : 's'}`);
 
   const byId = new Map(pending.map((i) => [i.id, i]));
+  const started = Date.now();
+  let etaSmooth = null;
 
   const repaintTotal = () => {
-    const done = pending.filter((i) => i.status === 'done' || i.status === 'error' || i.status === 'skipped').length;
+    // A failed or skipped file is finished: it counts toward the bar at once,
+    // so the percent and "N of M files finished" never disagree.
+    const finished = pending.filter((i) => i.status === 'done' || i.status === 'error' || i.status === 'skipped').length;
+    const busy = pending.filter((i) => i.status === 'busy');
     const partial = pending.reduce(
-      (sum, i) => sum + (i.status === 'done' || i.status === 'skipped' ? 1 : i.status === 'busy' ? i.progress : 0),
+      (sum, i) =>
+        sum +
+        (i.status === 'done' || i.status === 'error' || i.status === 'skipped'
+          ? 1
+          : i.status === 'busy'
+            ? Number(i.progress) || 0
+            : 0),
       0
     );
     const fraction = pending.length ? partial / pending.length : 0;
-    const left = pending.filter((i) => i.status === 'busy').length;
+    const left = busy.length;
+
+    // Time left comes from real work only: a file that failed in 10ms must not
+    // make the remaining files look almost done.
+    const workDone = pending.reduce(
+      (sum, i) => sum + (i.status === 'done' ? 1 : i.status === 'busy' ? Number(i.progress) || 0 : 0),
+      0
+    );
+    const workTotal = pending.filter((i) => i.status !== 'error' && i.status !== 'skipped').length;
+    const workFraction = workTotal ? workDone / workTotal : 0;
+    const elapsed = Date.now() - started;
+    let etaMs = null;
+    if (workFraction > 0.02 && workFraction < 1 && elapsed >= 600) {
+      const raw = (elapsed / workFraction) * (1 - workFraction);
+      etaSmooth = etaSmooth === null ? raw : etaSmooth * 0.3 + raw * 0.7;
+      etaMs = etaSmooth;
+    }
+
+    const labelBits = [`${Math.round(fraction * 100)}% — ${finished} of ${pending.length} files finished`];
+    if (etaMs !== null && etaMs >= 1000) labelBits.push(`about ${formatEta(etaMs)} left`);
     setProgress(
       fraction,
-      `${Math.round(fraction * 100)}% — ${done} of ${pending.length} files finished`,
+      labelBits.join(' · '),
       left > 1 ? `${left} converting at once` : left === 1 ? '1 converting' : ''
     );
   };
+  // Keep the overall time left counting down between engine progress events.
+  const etaTimer = setInterval(() => {
+    if (state.busy) repaintTotal();
+  }, 500);
 
   unsubscribeProgress = window.omnicast.onProgress(({ id, progress, note, info }) => {
     const item = byId.get(id);
@@ -2013,13 +2047,13 @@ async function runItems(pending, opts = {}) {
     failureLogDir: state.outputDir || pending.find((i) => i.root)?.root || '',
   };
 
-  const started = Date.now();
   let response;
   try {
     response = await window.omnicast.start(payload);
   } catch (err) {
     response = { ok: false, error: err.message, results: [], summary: null };
   }
+  clearInterval(etaTimer);
 
   unsubscribeProgress?.();
   unsubscribeProgress = null;
@@ -3194,7 +3228,7 @@ function renderPdfItems() {
   }
   list.innerHTML = ED.pdf
     .map(
-      (p, i) => `<span class="kb-item">${esc(basename(p))}
+      (p, i) => `<span class="kb-item" title="${esc(basename(p))}">${esc(basename(p))}
         <button class="kb-remove" data-move="up" data-index="${i}" title="Move up" aria-label="Move up">↑</button>
         <button class="kb-remove" data-move="down" data-index="${i}" title="Move down" aria-label="Move down">↓</button>
         <button class="kb-remove" data-move="remove" data-index="${i}" title="Remove" aria-label="Remove">✕</button></span>`
@@ -3434,7 +3468,7 @@ function renderBundleItems() {
   }
   list.innerHTML = ED.bundle
     .map(
-      (p, i) => `<span class="kb-item">${esc(basename(p))}
+      (p, i) => `<span class="kb-item" title="${esc(basename(p))}">${esc(basename(p))}
         <button class="kb-remove" data-move="up" data-index="${i}" title="Move up" aria-label="Move up">↑</button>
         <button class="kb-remove" data-move="down" data-index="${i}" title="Move down" aria-label="Move down">↓</button>
         <button class="kb-remove" data-move="remove" data-index="${i}" title="Remove" aria-label="Remove">✕</button></span>`

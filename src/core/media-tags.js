@@ -14,6 +14,7 @@
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
+const { toolError } = require('./plain-error');
 const os = require('os');
 const { runProcess } = require('./util');
 const { ffmpegPath, ffprobePath } = require('./bins');
@@ -174,7 +175,7 @@ async function writeTags(payload) {
   if (!EDITABLE.has(ext)) {
     const label = ext ? `.${ext}` : 'That file type';
     throw new Error(
-      `${label} cannot store music tags. Omnicast edits MP3, M4A, FLAC, OGG, Opus and WAV tags without re-encoding the audio.`
+      `The file type ${label} cannot store music tags. Omnicast edits MP3, M4A, FLAC, OGG, Opus and WAV tags without re-encoding the audio.`
     );
   }
   let source;
@@ -238,8 +239,7 @@ async function writeTags(payload) {
     try {
       await runProcess(ffmpegBin(), args);
     } catch (err) {
-      const line = String((err && err.message) || err).split('\n').filter(Boolean).pop() || '';
-      throw new Error(`The tags could not be saved: ${line.slice(0, 200)}`);
+      throw new Error(toolError(err, { action: 'save the tags for', file, next: 'close any program that is using the file, then try again.', tool: 'music_tags' }));
     }
     if (!fs.existsSync(out) || fs.statSync(out).size === 0) {
       throw new Error('The tags could not be saved: the audio file was not written.');
