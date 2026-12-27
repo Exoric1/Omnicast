@@ -31,6 +31,7 @@ const FILES = [
   'src/core/inspect.js',
   'src/core/convert.js',
   'src/core/batch.js',
+  'src/core/recovery.js',
   'src/core/folder.js',
   'src/core/log.js',
   'src/core/cache.js',

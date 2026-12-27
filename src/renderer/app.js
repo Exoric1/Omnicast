@@ -160,6 +160,68 @@ async function init() {
   refreshDependencies();
   refreshRecent();
   loadSettings();
+  restoreSession().catch?.(() => {});
+}
+
+/** Bring back the queue after the app was killed mid-batch. */
+async function restoreSession() {
+  if (typeof window.omnicast.restoreSession !== 'function') return;
+  const res = await window.omnicast.restoreSession().catch(() => null);
+  if (!res || !res.ok || !Array.isArray(res.items) || !res.items.length) return;
+
+  const globalOut = typeof res.ui?.outputDir === 'string' ? res.ui.outputDir : '';
+  if (globalOut && !state.outputDir) setOutputDir(globalOut, { fromSettings: true });
+
+  let added = 0;
+  for (const raw of res.items) {
+    if (!raw || !raw.path) continue;
+    if (state.items.some((i) => i.path === raw.path && i.kind === 'file')) continue;
+    let item = itemFrom(raw);
+    if (Array.isArray(raw.inputPaths) && raw.inputPaths.length > 1) {
+      const label = String(raw.format || '').toUpperCase();
+      item.kind = 'sequence';
+      item.sequence = raw.inputPaths;
+      item.name = `${raw.inputPaths.length} ${label} images`;
+      item.formatLabel = `${label} sequence`;
+      item.category = 'image';
+      item.detectedBy = 'sequence';
+    }
+    const saved = raw.restored || {};
+    item.target = raw.saveTarget && item.targets.some((t) => t.ext === raw.saveTarget) ? raw.saveTarget : '';
+    const itemOut = raw.jobOutputDir || '';
+    if (itemOut && itemOut !== globalOut) item.restoredOutputDir = itemOut;
+    item.status = 'ready';
+    item.progress = 0;
+    item.outputs = [];
+    item.plan = [];
+    item.error = null;
+    if (saved.status === 'done' && Array.isArray(saved.outputs) && saved.outputs.length) {
+      item.status = 'done';
+      item.progress = 1;
+      item.outputs = saved.outputs;
+      item.plan = saved.plan || [];
+    } else if (saved.status === 'skipped') {
+      item.status = 'skipped';
+      item.error = saved.error || 'Skipped — a file with that name already exists.';
+    } else if (saved.status === 'error') {
+      item.status = 'error';
+      item.error = saved.error || raw.error || 'Conversion failed.';
+    } else if (raw.error) {
+      item.status = 'error';
+      item.error = raw.error;
+    }
+    state.items.push(item);
+    added += 1;
+  }
+  if (!added) return;
+  if (res.notice) {
+    setQueueNotice(res.notice, 'info');
+    log('info', res.notice);
+  }
+  renderQueue();
+  renderGlobalTargets();
+  renderOptions();
+  updateStatus();
 }
 
 function wireEvents() {
@@ -1911,6 +1973,7 @@ async function startConversion() {
 
 /** Where one file's result goes, honouring the folder tree. */
 function outputDirForItem(item) {
+  if (item.restoredOutputDir) return item.restoredOutputDir;
   if (item.kind === 'file' && item.root && state.keepTree && item.relDir) {
     const base = state.outputDir || item.root;
     return `${String(base).replace(/[\\/]+$/, '')}/${String(item.relDir).replace(/\\/g, '/')}`;
@@ -2096,6 +2159,7 @@ async function runItems(pending, opts = {}) {
       options: optionsForJob(item),
     })),
     concurrency: state.concurrency,
+    outputDir: state.outputDir || '',
     failureLogDir: state.outputDir || pending.find((i) => i.root)?.root || '',
   };
 
@@ -2166,7 +2230,8 @@ async function runItems(pending, opts = {}) {
     showError('Conversion failed', response.error);
   }
 
-  if (summary && !opts.single) showSummary(summary, response.failureLog);
+  const sampleOutput = pending.filter((i) => i.status === 'done' && i.outputs?.length).flatMap((i) => i.outputs)[0] || null;
+  if (summary && !opts.single) showSummary(summary, response.failureLog, { folder: state.outputDir || '', sampleOutput });
 
   if (summary && left > 0) {
     toast(
@@ -2290,7 +2355,7 @@ function summaryLeft(summary) {
  * The end-of-batch summary: what worked, what did not, and where the failure
  * report is.
  */
-function showSummary(summary, failureLog) {
+function showSummary(summary, failureLog, where = {}) {
   const el = $('batch-summary');
   el.innerHTML = '';
   const left = summaryLeft(summary);
@@ -2313,6 +2378,24 @@ function showSummary(summary, failureLog) {
   time.className = 'sum-time';
   time.textContent = `${(summary.elapsedMs / 1000).toFixed(1)}s`;
   el.appendChild(time);
+
+  // The next thing most people do after a batch is open the results. One
+  // click here beats hunting for the row's small reveal button.
+  if (summary.done && (where.folder || where.sampleOutput)) {
+    const openFolder = document.createElement('button');
+    openFolder.className = 'btn ghost small';
+    openFolder.textContent = where.folder ? 'Open output folder' : 'Show converted file';
+    openFolder.title = where.folder ? 'Open the folder with the converted files' : 'Show the converted file in its folder';
+    openFolder.addEventListener('click', async () => {
+      if (where.folder) {
+        const res = await window.omnicast.openPath(where.folder).catch((err) => err?.message || 'The folder could not be opened.');
+        if (res !== true) toast('Could not open folder', typeof res === 'string' ? res : 'Try opening the folder from File Explorer.', 'bad');
+      } else if (where.sampleOutput) {
+        window.omnicast.reveal?.(where.sampleOutput);
+      }
+    });
+    el.appendChild(openFolder);
+  }
 
   if (summary.failed) {
     const logOpen = document.createElement('button');

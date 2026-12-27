@@ -12,8 +12,9 @@ const { resolveDiscPath } = require('../core/disc');
 const { allTargets, catalog } = require('../core/formats');
 const { ENGINE_INFO } = require('../core/engines');
 const { resolveBins } = require('../core/bins');
-const { cleanupTemp, ENCODINGS } = require('../core/util');
+const { cleanupTemp, tempRoot, ENCODINGS } = require('../core/util');
 const { runBatch, writeFailureLog } = require('../core/batch');
+const recovery = require('../core/recovery');
 const presets = require('../core/presets');
 const settingsStore = require('../core/settings');
 const folder = require('../core/folder');
@@ -689,6 +690,23 @@ function registerIpc() {
     // to clear before it installs.
     updater.setConversionBusy(true);
 
+    const userDataDir = app.getPath('userData');
+    let journalOn = false;
+    try {
+      recovery.begin(userDataDir, {
+        startedAt: Date.now(),
+        tempRoot: tempRoot(),
+        outputDir: payload.outputDir || '',
+        jobs: payload.jobs || [],
+      });
+      journalOn = true;
+    } catch {
+      /* the batch still runs without a recovery journal */
+    }
+    const onScratch = (part) => {
+      if (journalOn) recovery.append(userDataDir, { type: 'part', path: part });
+    };
+
     const live = () => !event.sender.isDestroyed();
     const send = (channel, data) => {
       if (live()) event.sender.send(channel, data);
@@ -705,8 +723,7 @@ function registerIpc() {
     };
 
     const onItem = (r) => {
-      send('convert:item', {
-        id: r.job?.id ?? null,
+      const result = {
         ok: Boolean(r.ok),
         skipped: Boolean(r.skipped),
         cancelled: Boolean(r.cancelled),
@@ -717,7 +734,11 @@ function registerIpc() {
         code: r.code || null,
         elapsedMs: r.elapsedMs || 0,
         retried: Boolean(r.retried),
-      });
+      };
+      // Record the result before telling the window, so a kill right after a
+      // finished row cannot lose that file from the recovered queue.
+      if (journalOn) recovery.append(userDataDir, { type: 'result', id: r.job?.id ?? null, result });
+      send('convert:item', { id: r.job?.id ?? null, ...result });
     };
 
     try {
@@ -727,6 +748,7 @@ function registerIpc() {
         host,
         onProgress,
         onItem,
+        onScratch,
         stopOnError: Boolean(payload.stopOnError),
       });
 
@@ -752,7 +774,137 @@ function registerIpc() {
     } finally {
       activeBatch = null;
       updater.setConversionBusy(false);
+      if (journalOn) recovery.clear(userDataDir);
     }
+  });
+
+  /**
+   * Rebuild the queue after a crash mid-batch.
+   *
+   * Finished files keep their Done state (only when their result still exists
+   * on disk), interrupted and pending files come back Ready, and scratch files
+   * from the dead run are removed. Nothing that finished is ever reported as
+   * failed.
+   */
+  handle('session:restore', async () => {
+    const loaded = recovery.read(app.getPath('userData'));
+    if (!loaded) return { ok: true, items: [], notice: null, summary: null, ui: null };
+
+    let jobs = [];
+    try {
+      jobs = validateJobsPayload({ jobs: loaded.header.jobs || [], concurrency: 1, failureLogDir: '' }).jobs;
+    } catch {
+      jobs = [];
+    }
+    if (!jobs.length) {
+      await recovery.cleanupStale(loaded);
+      recovery.clear(app.getPath('userData'));
+      return { ok: true, items: [], notice: null, summary: null, ui: null };
+    }
+
+    const items = [];
+    let doneCount = 0;
+    let skippedCount = 0;
+    let failedCount = 0;
+    let readyCount = 0;
+
+    for (let index = 0; index < jobs.length; index += 1) {
+      if (index > 0 && index % 20 === 0) await new Promise((resolve) => setImmediate(resolve));
+      const job = jobs[index];
+      let info;
+      try {
+        info = inspect(job.inputPath);
+      } catch (err) {
+        info = {
+          path: job.inputPath,
+          name: path.basename(job.inputPath),
+          dir: path.dirname(job.inputPath),
+          targets: [],
+          error: toolError(err, { action: 'read', file: job.inputPath, next: 'try another copy or check that it is not open in another program.', tool: 'recover' }),
+        };
+      }
+      const saved = job.id !== undefined && job.id !== null ? loaded.results.get(String(job.id)) : null;
+      let status = 'ready';
+      let error = info.error || null;
+      let outputs = [];
+      let plan = [];
+      let progress = 0;
+
+      if (saved) {
+        if (saved.ok) {
+          const existing = (saved.outputs || []).filter((p) => {
+            try {
+              const st = fs.statSync(p);
+              return st.isFile() && st.size > 0;
+            } catch {
+              return false;
+            }
+          });
+          if (existing.length) {
+            status = 'done';
+            outputs = existing;
+            plan = saved.plan || [];
+            progress = 1;
+            error = null;
+            doneCount += 1;
+          } else {
+            // The result was moved or deleted outside Omnicast. Ready, never failed.
+            status = 'ready';
+            error = null;
+            readyCount += 1;
+          }
+        } else if (saved.skipped) {
+          status = 'skipped';
+          error = saved.error || 'Skipped — a file with that name already exists.';
+          skippedCount += 1;
+        } else if (saved.cancelled) {
+          status = 'ready';
+          error = null;
+          readyCount += 1;
+        } else {
+          status = 'error';
+          error = saved.error || 'Conversion failed.';
+          failedCount += 1;
+        }
+      } else if (info.error) {
+        status = 'error';
+        failedCount += 1;
+      } else {
+        status = 'ready';
+        readyCount += 1;
+      }
+
+      items.push({
+        ...info,
+        saveTarget: job.targetFormat,
+        jobOutputDir: job.outputDir || '',
+        inputPaths: job.inputPaths && job.inputPaths.length > 1 ? job.inputPaths : undefined,
+        restored: { jobId: job.id ?? null, status, error, outputs, plan, progress },
+      });
+    }
+
+    await recovery.cleanupStale(loaded);
+    recovery.clear(app.getPath('userData'));
+    log.info('session_recovered', {
+      jobs: jobs.length,
+      done: doneCount,
+      skipped: skippedCount,
+      failed: failedCount,
+      ready: readyCount,
+    });
+
+    const parts = [`kept ${doneCount} finished file${doneCount === 1 ? '' : 's'}`];
+    if (skippedCount) parts.push(`kept ${skippedCount} skipped`);
+    if (failedCount) parts.push(`kept ${failedCount} failed`);
+    parts.push(`put ${readyCount} file${readyCount === 1 ? '' : 's'} back in the queue ready to convert again`);
+    const notice = `Omnicast closed during a batch, so it ${parts.join(', ')}.`;
+    return {
+      ok: true,
+      items,
+      notice,
+      summary: { total: jobs.length, done: doneCount, skipped: skippedCount, failed: failedCount, ready: readyCount },
+      ui: { outputDir: typeof loaded.header.outputDir === 'string' ? loaded.header.outputDir : '' },
+    };
   });
 
   handle('convert:cancel', () => {

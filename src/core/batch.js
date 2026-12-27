@@ -149,6 +149,7 @@ async function runOne(job, ctx) {
       const res = await convertJob(job, {
         signal: ctx.signal,
         host: ctx.host,
+        onScratch: ctx.onScratch,
         onProgress: (fraction, note, info) => {
           const clamped = Math.max(0, Math.min(1, Number(fraction) || 0));
           lastFraction = clamped;

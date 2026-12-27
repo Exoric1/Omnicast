@@ -98,7 +98,8 @@ function validateJobsPayload(payload) {
   if (!Number.isFinite(concurrency)) concurrency = 2;
   concurrency = Math.min(8, Math.max(1, Math.round(concurrency)));
   const failureLogDir = cleanPath(payload.failureLogDir, { field: 'failureLogDir', allowEmpty: true });
-  return { jobs, concurrency, stopOnError: Boolean(payload.stopOnError), failureLogDir };
+  const outputDir = cleanPath(payload.outputDir, { field: 'outputDir', allowEmpty: true });
+  return { jobs, concurrency, stopOnError: Boolean(payload.stopOnError), failureLogDir, outputDir };
 }
 
 /** Walk arbitrary tool payloads, enforcing plain objects, bounded strings and lists. */

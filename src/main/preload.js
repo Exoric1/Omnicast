@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('omnicast', {
   pickFolder: (defaultPath) => ipcRenderer.invoke('dialog:folder', defaultPath),
   start: (payload) => ipcRenderer.invoke('convert:start', payload),
   cancel: () => ipcRenderer.invoke('convert:cancel'),
+  restoreSession: () => ipcRenderer.invoke('session:restore'),
   reveal: (p) => ipcRenderer.invoke('shell:reveal', p),
   openPath: (p) => ipcRenderer.invoke('shell:open', p),
   tempDir: () => ipcRenderer.invoke('app:tempDir'),
