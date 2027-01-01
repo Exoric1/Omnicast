@@ -213,6 +213,13 @@ async function resetUpdaterCache() {
 
 async function main() {
   await fsp.mkdir(OUT, { recursive: true });
+  // electron-updater reads its cache folder name from this config file while
+  // downloading; the harness owns the file and writes it before the app runs.
+  await fsp.writeFile(
+    CONFIG_PATH,
+    `provider: generic\nurl: ${FEED_URL}\nupdaterCacheDirName: ${CACHE_DIR_NAME}\n`,
+    'utf8'
+  );
 
   const currentVersion = app.getVersion();
   const nextVersion = newerThan(currentVersion);
