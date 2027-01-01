@@ -27,7 +27,7 @@ Everything runs locally: no uploads, no accounts, no API keys and no terminal.
 - **Settings button fix.** **Check for updates** in Settings now answers when
   clicked, including when the app runs from source.
 - **Bigger download.** The bundled engines make the installer larger: about
-  442 MB for Windows and larger for the Mac too.
+  273 MB for Windows and about 319 MB for the Mac disk image.
 - **Nothing removed.** Every earlier tool, shortcut, setting and conversion
   still works as before.
 
