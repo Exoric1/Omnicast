@@ -16,6 +16,11 @@ const FORMATS = {
   jpg: { cat: 'image', mime: 'image/jpeg', label: 'JPEG', aliases: ['jpeg', 'jfif'] },
   webp: { cat: 'image', mime: 'image/webp', label: 'WebP' },
   avif: { cat: 'image', mime: 'image/avif', label: 'AVIF' },
+  // HEIC (HEVC inside HEIF) is read by libvips and written with libheif
+  // (heif-enc on Windows, sips on macOS). The .heif extension maps here too.
+  heic: { cat: 'image', mime: 'image/heic', label: 'HEIC', aliases: ['heif'] },
+  // JPEG XL is an output format here: the encoder is bundled as WebAssembly.
+  jxl: { cat: 'image', mime: 'image/jxl', label: 'JPEG XL' },
   gif: { cat: 'image', mime: 'image/gif', label: 'GIF' },
   bmp: { cat: 'image', mime: 'image/bmp', label: 'BMP' },
   tiff: { cat: 'image', mime: 'image/tiff', label: 'TIFF', aliases: ['tif'] },
@@ -240,8 +245,8 @@ const FF_OUT = new Set([...AUDIO_WRITE, ...VIDEO_WRITE, IMAGE_FF_WRITE]);
 
 // Formats sharp reads / writes. .icns is handled by image.js on top of sharp
 // (extracting its PNG entry on read, wrapping PNG entries on write).
-const SHARP_IN = new Set(['png', 'jpg', 'webp', 'avif', 'gif', 'tiff', 'svg', 'bmp', 'icns']);
-const SHARP_OUT = new Set(['png', 'jpg', 'webp', 'avif', 'gif', 'tiff', 'icns']);
+const SHARP_IN = new Set(['png', 'jpg', 'webp', 'avif', 'heic', 'gif', 'tiff', 'svg', 'bmp', 'icns']);
+const SHARP_OUT = new Set(['png', 'jpg', 'webp', 'avif', 'heic', 'jxl', 'gif', 'tiff', 'icns']);
 
 // The one platform list. Windows keeps every format it had; the Mac build hides
 // the Windows-only entries (Windows icon, DirectDraw textures and the MSFS/FSX/

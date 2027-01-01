@@ -22,6 +22,7 @@ const tools = require('./tools');
 const everyday = require('./everyday');
 const tools13 = require('./tools13');
 const tools15 = require('./tools15');
+const extras = require('./extras');
 const { renderHtmlToPdf } = require('./printer');
 const { runDoctor, formatReport } = require('./doctor');
 const cli = require('./cli');
@@ -1099,6 +1100,9 @@ function registerIpc() {
   handle('tools:makeBundle', long((payload, run) => everyday.makeBundle(payload, run, { host })));
   handle('tools:docsToText', long((payload, run) => everyday.documentsToText(payload, run, { host })));
   handle('tools:cancel', (_e, id) => everyday.cancelRun(id));
+
+  // --- the extra engines: ExifTool, qpdf, pdfcpu and Typst ------------------
+  extras.registerIpc({ handle, quick });
 
   // --- the 13 extra tools ---------------------------------------------------
   handle('t13:selectSource', (_e, id) => {

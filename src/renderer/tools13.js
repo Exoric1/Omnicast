@@ -789,6 +789,8 @@
         end: Number($('t13-audio-end').value) || 0,
         normalize: $('t13-audio-normalize').checked,
         lufs: Number($('t13-audio-lufs').value) || S.audioLufs,
+        pitch: Number($('t13-audio-pitch').value) || 0,
+        tempo: Number($('t13-audio-tempo').value) || 1,
         outputDir: $('t13-audio-out').value.trim(),
       };
       if (!lists.audio.length) {
@@ -810,6 +812,8 @@
   function openAudio() {
     $('t13-audio-format').value = S.audioFormat;
     $('t13-audio-lufs').value = String(S.audioLufs);
+    if ($('t13-audio-pitch')) $('t13-audio-pitch').value = '0';
+    if ($('t13-audio-tempo')) $('t13-audio-tempo').value = '1';
     renderAudioList();
     $('t13-audio-result').innerHTML = '';
     openModal('t13-audio-modal');

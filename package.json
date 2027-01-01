@@ -74,7 +74,14 @@
       "!**/node_modules/pdfjs-dist/types/**",
       "!**/node_modules/pdfjs-dist/image_decoders/**"
     ],
+    "extraResources": [
+      {
+        "from": "build/engines/${os}-${arch}",
+        "to": "engines"
+      }
+    ],
     "asarUnpack": [
+      "**/node_modules/@jsquash/jxl/**",
       "**/node_modules/ffmpeg-static/**",
       "**/node_modules/ffprobe-static/**",
       "**/node_modules/7zip-bin/**",
@@ -193,6 +200,7 @@
   },
   "dependencies": {
     "@iarna/toml": "^2.2.5",
+    "@jsquash/jxl": "^2.0.0",
     "@napi-rs/canvas": "^1.0.9",
     "@tesseract.js-data/eng": "^1.0.0",
     "7zip-bin": "^5.2.0",

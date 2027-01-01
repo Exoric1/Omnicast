@@ -2,6 +2,7 @@
 
 const fsp = require('fs/promises');
 const { tempFile } = require('../util');
+const imagesExtra = require('../images-extra');
 
 /**
  * Images, handled by sharp (libvips) because it is dramatically faster and
@@ -101,10 +102,25 @@ async function icnsInput(input) {
 // ---------------------------------------------------------------------------
 
 async function run(input, inFmt, output, outFmt, opts, ctx = {}) {
+  // sharp reads the HEIC container but has no HEVC decoder, so the pixels are
+  // decoded to a temporary PNG first by the bundled HEIC decoder.
+  if (inFmt === 'heic' && typeof input === 'string') {
+    const png = tempFile('png');
+    await imagesExtra.decodeHeicToPng(input, png);
+    input = png;
+    inFmt = 'png';
+  }
   if (inFmt === 'icns') input = await icnsInput(input);
   if (outFmt === 'ico') return toIco(input, output, opts, ctx);
   if (outFmt === 'icns') return toIcns(input, output, opts, ctx);
   if (outFmt === 'svg') return trace(input, output, opts);
+
+  // SVG to PNG goes through resvg when it is bundled: it draws text and
+  // gradients more faithfully than the fallback rasteriser. A resize request
+  // stays with sharp, which owns the fit rules.
+  if (inFmt === 'svg' && outFmt === 'png' && !(Number(opts?.maxWidth) > 0) && !(Number(opts?.maxHeight) > 0)) {
+    if (await imagesExtra.writeSvgPngWithResvg(input, output)) return { outputPath: output };
+  }
 
   const sharp = sharpLib();
   const animated = inFmt === 'gif' || inFmt === 'webp' ? outFmt === 'gif' || outFmt === 'webp' : false;
@@ -147,6 +163,11 @@ async function run(input, inFmt, output, outFmt, opts, ctx = {}) {
   }
 
   const q = qualityOf(opts, 90);
+
+  // HEIC and JPEG XL are written from the same processed pixels as the sharp
+  // formats, through their own bundled encoders.
+  if (outFmt === 'jxl') return imagesExtra.writeJxl(pipeline, output, q);
+  if (outFmt === 'heic') return imagesExtra.writeHeic(pipeline, output, q);
 
   switch (outFmt) {
     case 'png':

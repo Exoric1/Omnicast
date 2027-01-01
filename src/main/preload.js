@@ -157,4 +157,22 @@ contextBridge.exposeInMainWorld('omnicast', {
     cancel: (id) => ipcRenderer.invoke('tools:cancel', id),
     onToolProgress: subscribe('tools:progress'),
   },
+
+  // --- the extra engines: ExifTool, qpdf, pdfcpu and Typst -----------------
+  extras: {
+    metaRead: (p) => ipcRenderer.invoke('x:metaRead', p),
+    metaSave: (p) => ipcRenderer.invoke('x:metaSave', p),
+    metaStrip: (p) => ipcRenderer.invoke('x:metaStrip', p),
+    pdfCheck: (p) => ipcRenderer.invoke('x:pdfCheck', p),
+    pdfRepair: (p) => ipcRenderer.invoke('x:pdfRepair', p),
+    pdfUnlock: (p) => ipcRenderer.invoke('x:pdfUnlock', p),
+    pdfLinearize: (p) => ipcRenderer.invoke('x:pdfLinearize', p),
+    pdfMark: (p) => ipcRenderer.invoke('x:pdfMark', p),
+    pdfLock: (p) => ipcRenderer.invoke('x:pdfLock', p),
+    pdfUnlockPdfcpu: (p) => ipcRenderer.invoke('x:pdfUnlockPdfcpu', p),
+    pdfBookmarks: (p) => ipcRenderer.invoke('x:pdfBookmarks', p),
+    pdfMerge: (p) => ipcRenderer.invoke('x:pdfMerge', p),
+    pdfSplit: (p) => ipcRenderer.invoke('x:pdfSplit', p),
+    textToPdf: (p) => ipcRenderer.invoke('x:textToPdf', p),
+  },
 });
