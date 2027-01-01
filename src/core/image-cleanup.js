@@ -17,6 +17,7 @@ const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
 const { toolError } = require('./plain-error');
+const imagesExtra = require('./images-extra');
 
 const OUT_FORMATS = ['png', 'jpg', 'webp', 'avif'];
 
@@ -139,8 +140,12 @@ async function cleanupImage(payload) {
   const removeBackground = Boolean(payload && payload.removeBackground);
   const scale = Math.round(clamp(payload && payload.scale, 1, 4, 1));
   const sharpen = Boolean(payload && payload.sharpen) && scale > 1;
-  if (!removeBackground && scale === 1 && !sharpen) {
+  const optimizePng = Boolean(payload && payload.optimizePng);
+  if (!removeBackground && scale === 1 && !sharpen && !optimizePng) {
     throw new Error('Turn on background removal or pick an upscale size first.');
+  }
+  if (optimizePng && payload && payload.format && payload.format !== 'png') {
+    throw new Error('Lossless shrinking works on PNG output only. Pick PNG as the output format.');
   }
   const tolerance = clamp(payload && payload.tolerance, 0, 100, 30);
   const format = OUT_FORMATS.includes(payload && payload.format) ? payload.format : 'png';
@@ -190,10 +195,17 @@ async function cleanupImage(payload) {
     }
 
     await fsp.mkdir(outputDir, { recursive: true });
-    const target = path.join(outputDir, `${splitName(file).name}-cleaned.${format}`);
+    const onlyShrink = optimizePng && !removeBackground && scale === 1 && !sharpen;
+    const suffix = onlyShrink ? 'shrunk' : 'cleaned';
+    const target = path.join(outputDir, `${splitName(file).name}-${suffix}.${format}`);
     const output = payload && payload.overwrite === true ? target : uniquePath(target);
+    const sizeBefore = onlyShrink ? fs.statSync(file).size : 0;
 
-    if (format === 'jpg') {
+    if (onlyShrink) {
+      // Nothing but the encoding changes: copy the PNG bytes and let oxipng
+      // re-pack the same pixels in a smaller file.
+      await sharp(file, { failOn: 'none' }).png({ compressionLevel: 9 }).toFile(output);
+    } else if (format === 'jpg') {
       await pipeline.flatten({ background }).jpeg({ quality, mozjpeg: true }).toFile(output);
     } else if (format === 'webp') {
       await pipeline.webp({ quality }).toFile(output);
@@ -203,8 +215,19 @@ async function cleanupImage(payload) {
       await pipeline.png({ compressionLevel: 9 }).toFile(output);
     }
 
+    let shrinkNote = '';
+    if (optimizePng && format === 'png') {
+      const shrunk = await imagesExtra.shrinkPng(output);
+      if (!shrunk.ok) shrinkNote = shrunk.reason;
+    }
+
     const finalMeta = await sharp(output).metadata();
     const stat = fs.statSync(output);
+    const notes = [];
+    if (removeBackground && removedPixels === 0) {
+      notes.push('No background pixels were cleared. Raise the tolerance and run again.');
+    }
+    if (shrinkNote) notes.push(shrinkNote);
     return {
       ok: true,
       output,
@@ -217,10 +240,9 @@ async function cleanupImage(payload) {
       scale,
       tolerance,
       removedPixels,
-      note:
-        removeBackground && removedPixels === 0
-          ? 'No background pixels were cleared. Raise the tolerance and run again.'
-          : '',
+      optimizePng: Boolean(optimizePng && format === 'png'),
+      sizeBefore: sizeBefore || undefined,
+      note: notes.join(' '),
     };
   } catch (err) {
     if (err && err.message && /choose background removal/i.test(err.message)) throw err;

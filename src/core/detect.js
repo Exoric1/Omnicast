@@ -45,6 +45,24 @@ function isTransportStream(buf) {
   return [0, 188, 376].every((offset) => buf[offset] === 0x47);
 }
 
+// ISO-BMFF brands that mean a HEIF file with HEVC pictures (HEIC).
+const HEIC_BRANDS = ['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs'];
+
+/** The ftyp box's major brand and every compatible brand, lower-cased. */
+function ftypBrands(buf, major) {
+  const brands = new Set([String(major || '').trim().toLowerCase()]);
+  try {
+    let size = buf.readUInt32BE(0);
+    if (!size || size > 4096) size = Math.min(buf.length, 64);
+    for (let i = 16; i + 4 <= size && i + 4 <= buf.length; i += 4) {
+      brands.add(ascii(buf, i, 4).trim().toLowerCase());
+    }
+  } catch {
+    /* short header: the major brand is all there is */
+  }
+  return brands;
+}
+
 /** Returns a canonical format key or null. Bytes only. */
 function sniffBytes(buf) {
   if (!buf || buf.length < 4) return null;
@@ -70,8 +88,10 @@ function sniffBytes(buf) {
   // brand is what decides. Getting this wrong calls a 3GP file an MP4.
   if (ascii(buf, 4, 4) === 'ftyp') {
     const brand = ascii(buf, 8, 4).trim();
-    if (brand === 'avif' || brand === 'avis') return 'avif';
-    if (brand === 'heic' || brand === 'heix' || brand === 'mif1' || brand === 'msf1') return null;
+    const brands = ftypBrands(buf, brand);
+    if (brands.has('avif') || brands.has('avis')) return 'avif';
+    if (HEIC_BRANDS.some((b) => brands.has(b))) return 'heic';
+    if (brand === 'mif1' || brand === 'msf1') return null;
     if (brand.startsWith('M4A') || brand === 'M4B') return 'm4a';
     if (brand.startsWith('M4V')) return 'm4v';
     if (brand === 'qt') return 'mov';
@@ -182,7 +202,7 @@ function sniffBytes(buf) {
 
 /** Formats whose contents must be binary; plain text under one of these names lies. */
 const BINARY_FORMATS = new Set([
-  'png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff', 'ico', 'icns', 'dds', 'exr', 'hdr',
+  'png', 'jpg', 'webp', 'avif', 'heic', 'jxl', 'gif', 'bmp', 'tiff', 'ico', 'icns', 'dds', 'exr', 'hdr',
   'mp3', 'wav', 'flac', 'ogg', 'opus', 'aac', 'm4a', 'wma', 'aiff', 'amr', 'mp2', 'ac3', 'eac3', 'au', 'm4b', 'wv', 'tta', 'caf', 'spx', 'dsf',
   'mp4', 'webm', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'm4v', 'ogv', 'ts', 'mpg', '3gp', '3g2', 'vob', 'f4v', 'm2ts', 'divx', 'rm', 'asf', 'dv', 'mxf', 'wtv', 'y4m', 'm2v', 'h264', 'hevc', 'av1', 'vp9',
   'pdf', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'epub', 'mobi', 'azw3', 'azw', 'cbz', 'mappack',

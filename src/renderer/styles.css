@@ -1556,3 +1556,11 @@ input[type="range"]:focus-visible { box-shadow: var(--ring); }
 .modal[id^="t15-"] .settings-row .input { min-width: 0; }
 .modal[id^="t15-"] .settings-row .btn { flex: 0 0 auto; }
 .modal[id^="t15-"] .t13-preview { max-height: 200px; }
+
+/* Extra engine tools: metadata table and qpdf report */
+.x-kv { display: grid; gap: 2px; margin: 2px 0 8px; }
+.x-kv > div { display: flex; gap: 10px; font-size: 12px; }
+.x-kv > div > span:first-child { min-width: 130px; opacity: .75; }
+.x-kv > div > span:last-child { overflow-wrap: anywhere; }
+.x-meta-head { margin: 8px 0 2px; font-weight: 600; }
+.x-report { margin: 8px 0 0; padding: 8px 10px; max-height: 180px; overflow: auto; white-space: pre-wrap; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: rgba(127, 127, 127, .08); border-radius: 6px; }

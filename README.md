@@ -148,7 +148,7 @@ waypoints.
 
 | Family | Formats |
 | --- | --- |
-| **Images** | png, jpg, webp, avif, gif, bmp, tiff, ico, svg, ppm, pgm, pbm, tga, **exr, hdr** |
+| **Images** | png, jpg, webp, avif, **heic**, **jxl**, gif, bmp, tiff, ico, svg, ppm, pgm, pbm, tga, **exr, hdr** |
 | **Audio** | mp3, wav, flac, ogg, opus, aac, m4a, m4b, wma, aiff, amr, mp2, ac3, eac3, au, **wv, tta, caf, spx, dsf** |
 | **Video** | mp4, webm, mkv, avi, mov, wmv, flv, m4v, ogv, ts, **m2ts**, mpg, 3gp, 3g2, vob, f4v, **divx**, **rm**, **asf**, **dv**, **mxf**, **wtv**, **y4m**, **m2v**, **h264**, **hevc**, **av1, vp9** |
 | **Documents** | pdf, docx, odt, ods, epub, rtf, **mobi, azw, azw3**, **cbz** |
@@ -188,8 +188,6 @@ proven with a real file. These were tried and refused:
 
 | Asked for | Why it is not here |
 | --- | --- |
-| **heic, heif** | The bundled image engine has no HEVC decoder (verified: libheif reports "Support for this compression format has not been built in"), and ffmpeg cannot open the container either. |
-| **jxl** | Neither bundled engine has a JPEG XL codec. |
 | **dng, cr2, cr3, nef, arw** | No camera-raw developer is bundled, so there is no decoder for any of them. |
 | **ape** | ffmpeg can decode Monkey's Audio, but nothing bundled can *write* one, so a test file could not be produced. Unverified means unlisted. |
 | **dff** | The bundled ffmpeg has no DSDIFF reader. `.dsf` does work, and is listed. |
@@ -369,6 +367,11 @@ src/
     validate.js       IPC payload validation and path checks
     feed-policy.js    HTTPS-only update feed policy (loopback HTTP for tests only)
     bins.js           locates bundled ffmpeg/ffprobe, asar-aware
+    extras.js         locates the bundled qpdf, pdfcpu, typst, oxipng, resvg and ExifTool engines
+    exif.js           ExifTool: read, edit and strip metadata
+    pdf-tools.js      qpdf repair/check/unlock/linearize and pdfcpu watermark/stamp/lock/bookmarks/merge/split
+    typst.js          text or Markdown to a styled PDF
+    images-extra.js   HEIC output, JXL output, resvg SVG to PNG and oxipng shrinking
     util.js           temp space, child processes, progress parsing
     engines/
       ffmpeg.js       audio, video, raster images
@@ -384,6 +387,7 @@ src/
     index.js          window, IPC, menu, lifecycle
     printer.js        HTML -> PDF via Chromium's real print engine
     update.js         in-app updates: check, download, install, relaunch
+    extras.js         IPC for the extra engine tools
     doctor.js         diagnostics
     preload.js        the (deliberately small) bridge to the renderer
   renderer/
@@ -573,8 +577,8 @@ and defaults in **Settings → Extra tools**.
   one window, preview it, trim the start and end, then export MP4 or an animated
   GIF. Uses Chromium screen capture and the bundled FFmpeg.
 * **Audio studio** (*Tools → Media → Audio studio…*). Cut and join audio, extract the
-  audio from a video, boost quiet recordings with loudness normalisation, and
-  convert between MP3, M4A and WAV.
+  audio from a video, boost quiet recordings with loudness normalisation, change
+  pitch and speed with Rubber Band quality, and convert between MP3, M4A and WAV.
 * **Archive manager** (*Tools → Files & safety → Archive manager…*). Create ZIP and 7z archives
   from files and folders, preview contents before extracting, and use a password
   (ZIP AES-256 and 7z encrypted headers). Unsafe paths are refused.
@@ -627,7 +631,37 @@ and defaults in **Settings → Extra tools**.
   sharpening. Works offline with the bundled image engine, outputs PNG, JPEG,
   WebP or AVIF, shows how many pixels were cleared and previews the result.
   Just like the image editor, the old **13 extra panels** and every earlier
-  conversion stay unchanged.
+  conversion stay unchanged. Tick **Shrink PNG without quality loss** to run the
+  bundled oxipng on the result, or on its own, and see the size before and after.
+
+### Extra engine tools
+
+Four more panels use engines bundled for Windows and macOS, so they work offline:
+
+* **Metadata editor** (*Tools → PDF & pictures → Metadata editor…*). View camera,
+  dates, location, author, title, keywords and PDF or video details for photos,
+  videos and PDFs with bundled ExifTool. Edit the friendly fields and save them,
+  or **Remove metadata** to write a clean copy with every tag stripped; the
+  original file is never changed.
+* **PDF repair and check** (*Tools → PDF & pictures → PDF repair and check…*).
+  Check a PDF's structure with bundled qpdf, rebuild a damaged file into a new
+  copy, remove an owner password (type the open password if one is needed), or
+  linearize it for fast web viewing.
+* **PDF studio** (*Tools → PDF & pictures → PDF studio…*). With bundled pdfcpu:
+  add a text watermark or stamp, lock a PDF with AES-256 passwords, unlock one,
+  export and import bookmarks as JSON, merge PDFs, and split by pages per file.
+  Every action writes a new file.
+* **Text or Markdown → PDF** (*Tools → Documents & text → Text or Markdown → PDF…*).
+  Turn a `.txt` or `.md` file into a clean styled PDF with bundled Typst. Markdown
+  headings, lists, bold, italic, links and code blocks are kept, with two styles.
+
+HEIC/HEIF and AVIF now work as real inputs and outputs in the picture tools and
+conversions. HEIC files are decoded offline (bundled libheif tools on Windows,
+` sips` on macOS), AVIF is read and written by the bundled image engine, HEIC
+output uses bundled `heif-enc` on Windows or `sips` on macOS, and JPEG XL output
+uses libjxl compiled to WebAssembly. SVG to PNG prefers the bundled resvg, with
+sharp as a fallback when resvg is missing. Every engine that is absent from a
+build is named in a one-sentence error instead of failing silently.
 
 ### Text files: encoding and line endings
 

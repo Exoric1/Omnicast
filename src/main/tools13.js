@@ -979,6 +979,79 @@ async function recordExport(payload, run) {
 // 7. audio studio
 // ---------------------------------------------------------------------------
 
+/** Pitch in semitones and tempo as a speed factor, read from the payload. */
+function readShift(payload) {
+  let pitchSemitones = 0;
+  const rawPitch = payload ? payload.pitch : undefined;
+  if (rawPitch !== undefined && rawPitch !== null && rawPitch !== '') {
+    const n = Number(rawPitch);
+    if (!Number.isFinite(n) || Math.abs(n) > 24) {
+      return { error: 'Pitch change must be between -24 and 24 semitones.' };
+    }
+    pitchSemitones = n;
+  }
+  let tempo = 1;
+  const rawTempo = payload ? payload.tempo : undefined;
+  if (rawTempo !== undefined && rawTempo !== null && rawTempo !== '') {
+    const n = Number(rawTempo);
+    if (!Number.isFinite(n) || n < 0.25 || n > 4) {
+      return { error: 'Tempo must be between 0.25 and 4 times the original speed.' };
+    }
+    tempo = n;
+  }
+  const pitchRatio = Math.pow(2, pitchSemitones / 12);
+  const changed = Math.abs(pitchSemitones) > 0.0001 || Math.abs(tempo - 1) > 0.0001;
+  return { shift: { pitchSemitones, tempo, pitchRatio, changed } };
+}
+
+let rubberbandAvailable = null;
+
+/** Does the bundled FFmpeg carry the Rubber Band filter? Asked once per run. */
+async function hasRubberband() {
+  if (rubberbandAvailable !== null) return rubberbandAvailable;
+  try {
+    const { stdout, stderr } = await runProcess(ffmpegBin(), ['-hide_banner', '-filters']);
+    const text = `${stdout || ''}\n${stderr || ''}`;
+    rubberbandAvailable = /(^|\s)rubberband(\s|$)/m.test(text);
+  } catch {
+    rubberbandAvailable = false;
+  }
+  return rubberbandAvailable;
+}
+
+const cleanFactor = (value) => Number(Number(value).toFixed(4));
+
+/**
+ * One audio filter that shifts pitch and/or changes tempo.
+ *
+ * Rubber Band gives the cleanest result, so it is used when the bundled FFmpeg
+ * has it. Without it, resampling plus atempo does the same job less smoothly
+ * instead of failing.
+ */
+async function buildShiftFilter(shift) {
+  if (!shift.changed) return { filter: '', engine: null };
+  if (await hasRubberband()) {
+    const options = [`tempo=${cleanFactor(shift.tempo)}`];
+    if (Math.abs(shift.pitchRatio - 1) > 0.0001) options.push(`pitch=${cleanFactor(shift.pitchRatio)}`);
+    options.push('transients=crisp', 'pitchq=quality', 'window=long');
+    return { filter: `rubberband=${options.join(':')}`, engine: 'rubberband' };
+  }
+  // Fallback: resample to shift the pitch, then atempo to reach the tempo asked for.
+  const parts = ['aresample=48000'];
+  if (Math.abs(shift.pitchRatio - 1) > 0.0001) parts.push(`asetrate=${Math.round(48000 * shift.pitchRatio)}`, 'aresample=48000');
+  let remaining = shift.tempo / shift.pitchRatio;
+  while (remaining > 2.0001) {
+    parts.push('atempo=2');
+    remaining /= 2;
+  }
+  while (remaining < 0.4999) {
+    parts.push('atempo=0.5');
+    remaining /= 0.5;
+  }
+  if (Math.abs(remaining - 1) > 0.0001) parts.push(`atempo=${cleanFactor(remaining)}`);
+  return { filter: parts.join(','), engine: 'atempo' };
+}
+
 async function audioStudio(payload, run) {
   const mode = ['cut', 'join', 'extract', 'normalize', 'convert'].includes(payload?.mode) ? payload.mode : 'convert';
   const paths = (Array.isArray(payload?.paths) ? payload.paths : []).filter(Boolean);
@@ -993,12 +1066,18 @@ async function audioStudio(payload, run) {
   }
   const lufs = Math.max(-30, Math.min(-8, Number(payload?.lufs) || -16));
   const normalize = mode === 'normalize' || payload?.normalize === true;
+  const shiftCheck = readShift(payload);
+  if (shiftCheck.error) return { ok: false, error: shiftCheck.error };
+  const shift = shiftCheck.shift;
   const codecArgs = (fmt) => {
     if (fmt === 'wav') return ['-c:a', 'pcm_s16le'];
     if (fmt === 'm4a') return ['-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
     return ['-c:a', 'libmp3lame', '-q:a', '2'];
   };
   const normFilter = normalize ? `loudnorm=I=${lufs}:TP=-1.5:LRA=11` : '';
+  const shiftFilter = await buildShiftFilter(shift);
+  const audioFilter = [shiftFilter.filter, normFilter].filter(Boolean).join(',');
+  const shiftResult = shift.changed ? { engine: shiftFilter.engine, pitchSemitones: shift.pitchSemitones, tempo: shift.tempo } : {};
   try {
     let out;
     let outExt = format;
@@ -1011,7 +1090,7 @@ async function audioStudio(payload, run) {
         labels.push(`[a${i}]`);
       });
       let chain = `${labels.join('')}concat=n=${paths.length}:v=0:a=1`;
-      if (normFilter) chain += `,${normFilter}`;
+      if (audioFilter) chain += `,${audioFilter}`;
       filters.push(`${chain}[out]`);
       const args = [];
       for (const p of paths) args.push('-i', p);
@@ -1027,14 +1106,14 @@ async function audioStudio(payload, run) {
       const source = paths[0];
       out = uniquePath(path.join(outputDir, `${splitName(source).name}-cut.${outExt}`));
       const args = ['-ss', String(start), ...(end ? ['-to', String(end)] : []), '-i', source, '-vn'];
-      if (normFilter) args.push('-af', normFilter);
+      if (audioFilter) args.push('-af', audioFilter);
       args.push(...codecArgs(outExt), out);
       await ffmpeg(args, { signal: run?.signal });
     } else if (mode === 'extract') {
       const source = paths[0];
       out = uniquePath(path.join(outputDir, `${splitName(source).name}-audio.${outExt}`));
       const args = ['-i', source, '-vn'];
-      if (normFilter) args.push('-af', normFilter);
+      if (audioFilter) args.push('-af', audioFilter);
       args.push(...codecArgs(outExt), out);
       await ffmpeg(args, { signal: run?.signal });
     } else {
@@ -1047,18 +1126,18 @@ async function audioStudio(payload, run) {
         const suffix = mode === 'normalize' ? '-loud' : '-audio';
         const target = uniquePath(path.join(outputDir, `${splitName(source).name}${suffix}.${outExt}`));
         const args = ['-i', source, '-vn'];
-        if (normFilter) args.push('-af', normFilter);
+        if (audioFilter) args.push('-af', audioFilter);
         args.push(...codecArgs(outExt), target);
         // eslint-disable-next-line no-await-in-loop
         await ffmpeg(args, { signal: run?.signal });
         results.push({ input: source, output: target, size: fs.statSync(target).size });
       }
       run?.report(1, 'Done');
-      return { ok: true, done: results, mode, format: outExt, output: results[0]?.output, size: results[0]?.size, outputDir };
+      return { ok: true, done: results, mode, format: outExt, output: results[0]?.output, size: results[0]?.size, outputDir, ...shiftResult };
     }
     const size = fs.statSync(out).size;
     run?.report(1, 'Done');
-    return { ok: true, mode, format: outExt, output: out, outputDir, size };
+    return { ok: true, mode, format: outExt, output: out, outputDir, size, ...shiftResult };
   } catch (err) {
     if (err.name === 'AbortError' || stopped(run?.signal)) return { ok: false, cancelled: true, error: CANCELLED };
     return { ok: false, error: toolError(err, { action: 'process', file: paths[0], next: 'try another file or another output format.', tool: 'audio_studio' }) };

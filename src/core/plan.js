@@ -16,7 +16,7 @@ const IMAGE_RASTER = ['png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff', 'tga',
 const IMAGE_WRITABLE = ['png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff', 'tga', 'ppm', 'pgm', 'pbm', 'exr', 'hdr'];
 // Rasters libvips can decode. Everything else is normalised through ffmpeg
 // before the sharp-backed engines touch it.
-const IMAGE_SHARP_READ = ['png', 'jpg', 'webp', 'avif', 'gif', 'tiff', 'bmp', 'svg'];
+const IMAGE_SHARP_READ = ['png', 'jpg', 'webp', 'avif', 'heic', 'gif', 'tiff', 'bmp', 'svg'];
 // Formats the rasteriser (sharp-backed) can genuinely write. Kept narrower than
 // IMAGE_WRITABLE so pdf -> bmp/tga/ppm routes through a png intermediate instead
 // of asking libvips for a codec it does not have.
@@ -36,7 +36,7 @@ const SUB_EXTRACT = ['srt', 'vtt'];
 const SHEET = ['xlsx'];
 // Rasters the bundled OCR engine can read: every picture except the source-only
 // texture and Apple icon containers.
-const OCR_IMAGES = F.IMAGES.filter((k) => !['dds', 'icns'].includes(k));
+const OCR_IMAGES = F.IMAGES.filter((k) => !['dds', 'icns', 'jxl'].includes(k));
 
 // A map pack is a container: something to put files into, or to read files out
 // of. It is deliberately never a waypoint on the way to somewhere else, because

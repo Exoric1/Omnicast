@@ -56,6 +56,9 @@
                 <button role="menuitem" data-action="pdf">PDF toolkit…</button>
                 <button role="menuitem" data-t13="merge">Merge and split…</button>
                 <button role="menuitem" data-t13="pdfedit">PDF editor…</button>
+                <button role="menuitem" data-x="meta">Metadata editor…</button>
+                <button role="menuitem" data-x="pdfstruct">PDF repair and check…</button>
+                <button role="menuitem" data-x="pdfstudio">PDF studio (watermark, stamps, passwords)…</button>
                 <button role="menuitem" data-action="images">Picture toolkit…</button>
                 <button role="menuitem" data-t13="imageedit">Image editor…</button>
                 <button role="menuitem" data-t15="cleanup">Image cleanup (background and upscale)…</button>
@@ -76,6 +79,7 @@
               <div class="nav-sub hidden" id="tools-grp-text" role="group" aria-label="Documents and text">
                 <button role="menuitem" data-action="totext">Documents → text…</button>
                 <button role="menuitem" data-t15="ocr">OCR text from pictures and scans…</button>
+                <button role="menuitem" data-x="typst">Text or Markdown → PDF…</button>
               </div>
             </div>
             <div class="nav-group" role="none">
@@ -870,13 +874,15 @@
     <div class="modal-card wide-card">
       <div class="modal-head"><h2>Audio studio</h2><button class="btn ghost" data-t13-close="t13-audio-modal">Close</button></div>
       <div class="modal-body">
-        <p class="hint">Cut and join audio, pull the soundtrack out of a video, boost quiet recordings and convert between MP3, M4A and WAV.</p>
+        <p class="hint">Cut and join audio, pull the soundtrack out of a video, boost quiet recordings, change pitch or speed with Rubber Band quality, and convert between MP3, M4A and WAV.</p>
         <div class="tool-grid">
           <div class="settings-row"><label for="t13-audio-mode">What to do</label><select class="select" id="t13-audio-mode"><option value="convert">Convert format</option><option value="cut">Cut a section</option><option value="join">Join clips</option><option value="extract">Extract audio from video</option><option value="normalize">Boost and normalise loudness</option></select></div>
           <div class="settings-row"><label for="t13-audio-format">Save as</label><select class="select" id="t13-audio-format"><option value="mp3">MP3</option><option value="m4a">M4A (AAC)</option><option value="wav">WAV</option></select></div>
           <div class="settings-row"><label for="t13-audio-start">Start (s)</label><input class="input" id="t13-audio-start" type="number" min="0" step="0.1" value="0" /></div>
           <div class="settings-row"><label for="t13-audio-end">End (s)</label><input class="input" id="t13-audio-end" type="number" min="0" step="0.1" value="0" /></div>
           <div class="settings-row"><label for="t13-audio-lufs">Loudness target</label><input class="input" id="t13-audio-lufs" type="number" min="-30" max="-8" value="-16" /><span class="hint">LUFS</span></div>
+          <div class="settings-row"><label for="t13-audio-pitch">Pitch (semitones)</label><input class="input" id="t13-audio-pitch" type="number" min="-24" max="24" step="1" value="0" /><span class="hint">0 = unchanged</span></div>
+          <div class="settings-row"><label for="t13-audio-tempo">Speed</label><input class="input" id="t13-audio-tempo" type="number" min="0.25" max="4" step="0.05" value="1" /><span class="hint">1 = unchanged</span></div>
           <div class="settings-row"><label for="t13-audio-out">Save to</label><input class="input" id="t13-audio-out" type="text" placeholder="Same folder as the original" spellcheck="false" /><button class="btn" id="t13-audio-out-choose">Choose…</button></div>
         </div>
         <p class="hint">Set the end time to 0 to use the end of the file.</p>
@@ -1188,12 +1194,96 @@
           <div class="settings-row"><label for="t15-clean-scale">Upscale</label><select class="select" id="t15-clean-scale"><option value="1">None</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></div>
           <div class="settings-row"><label>Upscale details</label><label class="check settings-check"><input type="checkbox" id="t15-clean-sharpen" checked /> Sharpen gently after upscaling</label></div>
           <div class="settings-row"><label for="t15-clean-format">Save as</label><select class="select" id="t15-clean-format"><option value="png">PNG (keeps transparency)</option><option value="jpg">JPEG</option><option value="webp">WebP</option><option value="avif">AVIF</option></select></div>
+          <div class="settings-row"><label>PNG size</label><label class="check settings-check"><input type="checkbox" id="t15-clean-optimize" /> Shrink PNG without quality loss</label></div>
           <div class="settings-row"><label for="t15-clean-bg">Background colour</label><input class="input" id="t15-clean-bg" type="color" value="#ffffff" /></div>
           <div class="settings-row"><label for="t15-clean-out">Save to</label><input class="input" id="t15-clean-out" type="text" placeholder="Same folder as the picture" spellcheck="false" /><button class="btn" id="t15-clean-out-choose">Choose…</button></div>
         </div>
         <div class="modal-actions"><button class="btn ghost hidden" id="t15-clean-cancel">Stop</button><button class="btn primary" id="t15-clean-run">Clean up picture</button></div>
         <div class="tool-progress hidden" id="t15-clean-progress"><div class="tool-bar"><i></i></div><span></span></div>
         <div id="t15-clean-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= metadata editor (ExifTool) ================= -->
+  <div class="modal hidden" id="x-meta-modal" role="dialog" aria-modal="true" aria-label="Metadata editor">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>Metadata editor</h2><button class="btn ghost" data-x-close="x-meta-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">View, edit and remove hidden details in photos, videos and PDFs: camera, dates, location, author and keywords. A clean copy is written when you remove metadata; the original is not changed.</p>
+        <div class="settings-row"><label for="x-meta-file">File</label><input class="input" id="x-meta-file" type="text" placeholder="Choose a photo, video or PDF…" spellcheck="false" /><button class="btn" id="x-meta-choose">Choose…</button></div>
+        <p class="hint" id="x-meta-info">No file chosen.</p>
+        <p class="hint" id="x-meta-summary"></p>
+        <div class="t13-cols">
+          <div>
+            <div class="settings-row"><label for="x-meta-title">Title</label><input class="input" id="x-meta-title" type="text" maxlength="300" /></div>
+            <div class="settings-row"><label for="x-meta-author">Author or artist</label><input class="input" id="x-meta-author" type="text" maxlength="300" /></div>
+            <div class="settings-row"><label for="x-meta-description">Description</label><input class="input" id="x-meta-description" type="text" maxlength="500" /></div>
+            <div class="settings-row"><label for="x-meta-keywords">Keywords</label><input class="input" id="x-meta-keywords" type="text" maxlength="500" placeholder="Separate with commas" /></div>
+          </div>
+          <div>
+            <div class="settings-row"><label for="x-meta-date">Date taken</label><input class="input" id="x-meta-date" type="text" maxlength="40" placeholder="2026-05-01 10:20:30" /></div>
+            <div class="settings-row"><label for="x-meta-lat">Latitude</label><input class="input" id="x-meta-lat" type="text" maxlength="20" placeholder="-90 to 90" /></div>
+            <div class="settings-row"><label for="x-meta-lon">Longitude</label><input class="input" id="x-meta-lon" type="text" maxlength="20" placeholder="-180 to 180" /></div>
+          </div>
+        </div>
+        <div id="x-meta-groups"></div>
+        <div class="modal-actions"><button class="btn primary" id="x-meta-save">Save metadata</button><button class="btn" id="x-meta-strip">Remove metadata (write a clean copy)</button></div>
+        <div id="x-meta-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= PDF repair and check (qpdf) ================= -->
+  <div class="modal hidden" id="x-pdfstruct-modal" role="dialog" aria-modal="true" aria-label="PDF repair and check">
+    <div class="modal-card">
+      <div class="modal-head"><h2>PDF repair and check</h2><button class="btn ghost" data-x-close="x-pdfstruct-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Check a PDF's structure, rebuild a damaged one into a new file, remove an owner password, or rewrite it for fast web viewing (linearized). The original file is never changed.</p>
+        <div class="settings-row"><label for="x-struct-file">PDF</label><input class="input" id="x-struct-file" type="text" placeholder="Choose a PDF…" spellcheck="false" /><button class="btn" id="x-struct-choose">Choose…</button></div>
+        <p class="hint" id="x-struct-info">No PDF chosen.</p>
+        <div class="settings-row"><label for="x-struct-password">Open password</label><input class="input" id="x-struct-password" type="password" maxlength="200" placeholder="Leave empty for an owner password only" /></div>
+        <div class="modal-actions"><button class="btn" id="x-struct-check">Check structure</button><button class="btn" id="x-struct-repair">Repair a copy</button><button class="btn" id="x-struct-unlock">Remove password</button><button class="btn" id="x-struct-linearize">Linearize</button></div>
+        <div id="x-struct-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= PDF studio (pdfcpu) ================= -->
+  <div class="modal hidden" id="x-pdfstudio-modal" role="dialog" aria-modal="true" aria-label="PDF studio">
+    <div class="modal-card wide-card">
+      <div class="modal-head"><h2>PDF studio</h2><button class="btn ghost" data-x-close="x-pdfstudio-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Watermark or stamp pages, lock and unlock a PDF with a password, export or import bookmarks, merge PDFs, and split by page span. Every action writes a new file.</p>
+        <div class="settings-row"><label for="x-studio-file">PDF</label><input class="input" id="x-studio-file" type="text" placeholder="Choose a PDF…" spellcheck="false" /><button class="btn" id="x-studio-choose">Choose…</button></div>
+        <p class="hint" id="x-studio-info">No PDF chosen.</p>
+        <div>
+          <div class="settings-row"><label for="x-studio-text">Watermark or stamp text</label><input class="input" id="x-studio-text" type="text" maxlength="200" placeholder="CONFIDENTIAL" /></div>
+          <div class="settings-row"><label for="x-studio-userpw">User password</label><input class="input" id="x-studio-userpw" type="password" maxlength="200" placeholder="Needed to open the PDF" /></div>
+          <div class="settings-row"><label for="x-studio-ownerpw">Owner password</label><input class="input" id="x-studio-ownerpw" type="password" maxlength="200" placeholder="For permissions" /></div>
+          <div class="settings-row"><label for="x-studio-unpw">Password to unlock</label><input class="input" id="x-studio-unpw" type="password" maxlength="200" placeholder="Leave empty if none is needed" /></div>
+          <div class="settings-row"><label for="x-studio-span">Pages per split file</label><input class="input" id="x-studio-span" type="number" min="1" max="500" value="1" /></div>
+        </div>
+        <div class="modal-actions"><button class="btn" id="x-studio-wm">Add watermark</button><button class="btn" id="x-studio-st">Add stamp</button><button class="btn" id="x-studio-lock">Lock with password</button><button class="btn" id="x-studio-unlock">Unlock</button></div>
+        <div class="modal-actions"><button class="btn" id="x-studio-bm-export">Export bookmarks</button><button class="btn" id="x-studio-bm-import">Import bookmarks…</button><button class="btn" id="x-studio-split">Split PDF</button></div>
+        <div class="modal-actions left"><button class="btn" id="x-studio-merge-add">Add PDFs to merge…</button><button class="btn ghost" id="x-studio-merge-clear">Clear list</button><span class="hint" id="x-studio-merge-count">No PDFs chosen.</span></div>
+        <div class="kneeboard-items" id="x-studio-merge-files"></div>
+        <div class="modal-actions"><button class="btn primary" id="x-studio-merge-run">Merge PDFs</button></div>
+        <div id="x-studio-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= text or Markdown to PDF (Typst) ================= -->
+  <div class="modal hidden" id="x-typst-modal" role="dialog" aria-modal="true" aria-label="Text or Markdown to PDF">
+    <div class="modal-card">
+      <div class="modal-head"><h2>Text or Markdown → PDF</h2><button class="btn ghost" data-x-close="x-typst-modal">Close</button></div>
+      <div class="modal-body">
+        <p class="hint">Turn a plain text or Markdown file into a clean, styled PDF. Headings, lists, bold, italic, links and code blocks in Markdown are kept; plain text keeps its line breaks.</p>
+        <div class="settings-row"><label for="x-typst-file">File</label><input class="input" id="x-typst-file" type="text" placeholder="Choose a .txt or .md file…" spellcheck="false" /><button class="btn" id="x-typst-choose">Choose…</button></div>
+        <div class="settings-row"><label for="x-typst-style">Style</label><select class="select" id="x-typst-style"><option value="clean">Clean</option><option value="report">Report</option></select></div>
+        <div class="modal-actions"><button class="btn primary" id="x-typst-run">Make PDF</button></div>
+        <div id="x-typst-result"></div>
       </div>
     </div>
   </div>
@@ -1275,5 +1365,6 @@
   <script src="app.js"></script>
   <script src="tools13.js"></script>
   <script src="tools15.js"></script>
+  <script src="extras.js"></script>
 </body>
 </html>

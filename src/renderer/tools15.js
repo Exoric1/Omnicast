@@ -582,13 +582,15 @@
       const removeBackground = $('t15-clean-removebg').checked;
       const scale = Number($('t15-clean-scale').value) || 1;
       const sharpen = $('t15-clean-sharpen').checked;
-      if (!removeBackground && scale === 1) {
-        showResult('t15-clean-result', failBlock('Turn on Remove the background or pick an Upscale size first.'));
+      const optimizePng = Boolean($('t15-clean-optimize') && $('t15-clean-optimize').checked);
+      if (!removeBackground && scale === 1 && !optimizePng) {
+        showResult('t15-clean-result', failBlock('Turn on Remove the background, pick an Upscale size, or turn on Shrink PNG first.'));
         return;
       }
       const payload = {
         path: file,
         removeBackground,
+        optimizePng,
         tolerance: Number($('t15-clean-tolerance').value),
         scale,
         sharpen,
@@ -604,6 +606,7 @@
       const how = [];
       if (res.removeBackground) how.push(`${res.removedPixels} background pixels cleared`);
       if (res.scale > 1) how.push(`${res.scale}× upscale`);
+      if (res.optimizePng) how.push(res.sizeBefore ? `PNG shrunk from ${bytes(res.sizeBefore)} to ${bytes(res.bytes)} without quality loss` : 'PNG shrunk without quality loss');
       showResult(
         't15-clean-result',
         `<div class="t13-row ok"><span>Done</span><span class="t13-name" title="${esc(base(res.output))}">${esc(base(res.output))}</span><span class="hint">${esc(
