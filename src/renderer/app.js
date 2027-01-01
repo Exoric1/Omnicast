@@ -454,7 +454,33 @@ function menuAction(action) {
 
 const NAV_BUTTONS = { file: 'nav-file', tools: 'nav-tools', view: 'nav-view' };
 
+/** The menu items a keyboard user can reach right now (expanded groups only). */
+function menuItems(menu) {
+  return [...menu.querySelectorAll('[role="menuitem"]')].filter((el) => el.offsetParent !== null);
+}
+
+/** Open or close one group inside a menu, keeping aria-expanded in step. */
+function setMenuGroup(button, open) {
+  const sub = button.nextElementSibling;
+  if (!sub || !sub.classList.contains('nav-sub')) return;
+  button.setAttribute('aria-expanded', open ? 'true' : 'false');
+  sub.classList.toggle('hidden', !open);
+}
+
+function closeMenuGroups(menu) {
+  menu.querySelectorAll('.nav-group-btn').forEach((button) => setMenuGroup(button, false));
+}
+
 function wireNav() {
+  document.querySelectorAll('.nav-pop .nav-group-btn').forEach((button) => {
+    button.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const menu = button.closest('.nav-pop');
+      const open = button.getAttribute('aria-expanded') !== 'true';
+      closeMenuGroups(menu);
+      setMenuGroup(button, open);
+    });
+  });
   for (const [name, buttonId] of Object.entries(NAV_BUTTONS)) {
     const button = $(buttonId);
     const menu = $(`${buttonId}-menu`);
@@ -464,6 +490,7 @@ function wireNav() {
       const open = !menu.classList.contains('hidden');
       closeMenus();
       if (!open) {
+        closeMenuGroups(menu);
         menu.classList.remove('hidden');
         button.setAttribute('aria-expanded', 'true');
         if (name === 'file') renderFileTab(true);
@@ -473,14 +500,15 @@ function wireNav() {
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
       e.preventDefault();
       closeMenus();
+      closeMenuGroups(menu);
       menu.classList.remove('hidden');
       button.setAttribute('aria-expanded', 'true');
       if (name === 'file') renderFileTab(true);
-      const items = [...menu.querySelectorAll('[role="menuitem"]')];
+      const items = menuItems(menu);
       (e.key === 'ArrowDown' ? items[0] : items[items.length - 1])?.focus();
     });
     menu.addEventListener('keydown', (e) => {
-      const items = [...menu.querySelectorAll('[role="menuitem"]')];
+      const items = menuItems(menu);
       if (!items.length) return;
       const index = items.indexOf(document.activeElement);
       if (e.key === 'ArrowDown') {
@@ -489,6 +517,22 @@ function wireNav() {
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         items[(index - 1 + items.length) % items.length].focus();
+      } else if (e.key === 'ArrowRight') {
+        const group = document.activeElement?.closest?.('.nav-group-btn');
+        if (group) {
+          e.preventDefault();
+          setMenuGroup(group, true);
+          const first = menuItems(menu).find((el) => el.closest('.nav-sub') === group.nextElementSibling);
+          if (first) first.focus();
+        }
+      } else if (e.key === 'ArrowLeft') {
+        const sub = document.activeElement?.closest?.('.nav-sub');
+        const group = sub?.previousElementSibling;
+        if (group && group.classList.contains('nav-group-btn')) {
+          e.preventDefault();
+          setMenuGroup(group, false);
+          group.focus();
+        }
       } else if (e.key === 'Home') {
         e.preventDefault();
         items[0].focus();
@@ -516,7 +560,10 @@ function wireNav() {
 function closeMenus() {
   for (const [name, buttonId] of Object.entries(NAV_BUTTONS)) {
     const menu = $(`${buttonId}-menu`);
-    if (menu) menu.classList.add('hidden');
+    if (menu) {
+      menu.classList.add('hidden');
+      closeMenuGroups(menu);
+    }
     const button = $(buttonId);
     if (button) button.setAttribute('aria-expanded', 'false');
     void name;

@@ -254,6 +254,27 @@ body { background: var(--bg); }
   padding: 0 4px;
 }
 .nav-sep { height: 1px; background: var(--line); margin: 4px 3px; }
+.nav-pop > .nav-group { flex: 0 0 auto; }
+.nav-group { display: flex; flex-direction: column; gap: 1px; }
+.nav-group-btn .nav-meta {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--dim);
+  font-size: 10.5px;
+}
+.nav-group-btn .caret { font-size: 9px; transition: transform var(--dur) var(--ease); }
+.nav-group-btn[aria-expanded="true"] .caret { transform: rotate(90deg); }
+.nav-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 1px 0 3px 11px;
+  padding-left: 5px;
+  border-left: 1px solid var(--line);
+}
+.nav-sub button { font-size: 12px; padding: 5px 9px; }
 
 .topbar-actions { display: flex; gap: 4px; margin-left: auto; align-items: center; }
 

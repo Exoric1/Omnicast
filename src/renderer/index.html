@@ -50,32 +50,54 @@
           <div class="nav-pop hidden" id="nav-tools-menu" role="menu">
             <button role="menuitem" data-action="inspect">Inspect a file…</button>
             <div class="nav-sep"></div>
-            <button role="menuitem" data-action="pdf">PDF toolkit…</button>
-            <button role="menuitem" data-action="images">Picture toolkit…</button>
-            <button role="menuitem" data-action="bundle">Many files → PDF or images…</button>
-            <button role="menuitem" data-action="totext">Documents → text…</button>
-            <button role="menuitem" data-t15="ocr">OCR text from pictures and scans…</button>
-            <div class="nav-sep"></div>
-            <button role="menuitem" data-t13="folder">Folder batch convert…</button>
-            <button role="menuitem" data-t15="watch">Watch folders…</button>
-            <button role="menuitem" data-t13="target">Target size mode…</button>
-            <button role="menuitem" data-t13="paste">Paste to convert…</button>
-            <button role="menuitem" data-t13="merge">Merge and split…</button>
-            <div class="nav-sep"></div>
-            <button role="menuitem" data-t13="pdfedit">PDF editor…</button>
-            <button role="menuitem" data-t13="imageedit">Image editor…</button>
-            <button role="menuitem" data-t15="cleanup">Image cleanup (background and upscale)…</button>
-            <button role="menuitem" data-t13="audio">Audio studio…</button>
-            <button role="menuitem" data-t15="tags">Music tag editor…</button>
-            <button role="menuitem" data-t13="video">Video trimmer…</button>
-            <button role="menuitem" data-t15="subs">Burn subtitles into video…</button>
-            <button role="menuitem" data-t13="renamer">Batch renamer…</button>
-            <div class="nav-sep"></div>
-            <button role="menuitem" data-t13="record">Screen recorder…</button>
-            <button role="menuitem" data-t13="archive">Archive manager…</button>
-            <button role="menuitem" data-t13="shred">File shredder…</button>
-            <button role="menuitem" data-t13="checksum">Checksum…</button>
-            <button role="menuitem" data-t13="context">Explorer and Finder menu…</button>
+            <div class="nav-group" role="none">
+              <button class="nav-group-btn" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-controls="tools-grp-pdf">PDF &amp; pictures <span class="nav-meta"><span class="nav-count">6</span><span class="caret" aria-hidden="true">▸</span></span></button>
+              <div class="nav-sub hidden" id="tools-grp-pdf" role="group" aria-label="PDF and pictures">
+                <button role="menuitem" data-action="pdf">PDF toolkit…</button>
+                <button role="menuitem" data-t13="merge">Merge and split…</button>
+                <button role="menuitem" data-t13="pdfedit">PDF editor…</button>
+                <button role="menuitem" data-action="images">Picture toolkit…</button>
+                <button role="menuitem" data-t13="imageedit">Image editor…</button>
+                <button role="menuitem" data-t15="cleanup">Image cleanup (background and upscale)…</button>
+              </div>
+            </div>
+            <div class="nav-group" role="none">
+              <button class="nav-group-btn" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-controls="tools-grp-convert">Batch &amp; convert <span class="nav-meta"><span class="nav-count">5</span><span class="caret" aria-hidden="true">▸</span></span></button>
+              <div class="nav-sub hidden" id="tools-grp-convert" role="group" aria-label="Batch and convert">
+                <button role="menuitem" data-t13="folder">Folder batch convert…</button>
+                <button role="menuitem" data-t13="target">Target size mode…</button>
+                <button role="menuitem" data-t13="paste">Paste to convert…</button>
+                <button role="menuitem" data-action="bundle">Many files → PDF or images…</button>
+                <button role="menuitem" data-t15="watch">Watch folders…</button>
+              </div>
+            </div>
+            <div class="nav-group" role="none">
+              <button class="nav-group-btn" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-controls="tools-grp-text">Documents &amp; text <span class="nav-meta"><span class="nav-count">2</span><span class="caret" aria-hidden="true">▸</span></span></button>
+              <div class="nav-sub hidden" id="tools-grp-text" role="group" aria-label="Documents and text">
+                <button role="menuitem" data-action="totext">Documents → text…</button>
+                <button role="menuitem" data-t15="ocr">OCR text from pictures and scans…</button>
+              </div>
+            </div>
+            <div class="nav-group" role="none">
+              <button class="nav-group-btn" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-controls="tools-grp-media">Media <span class="nav-meta"><span class="nav-count">5</span><span class="caret" aria-hidden="true">▸</span></span></button>
+              <div class="nav-sub hidden" id="tools-grp-media" role="group" aria-label="Media">
+                <button role="menuitem" data-t13="audio">Audio studio…</button>
+                <button role="menuitem" data-t13="record">Screen recorder…</button>
+                <button role="menuitem" data-t13="video">Video trimmer…</button>
+                <button role="menuitem" data-t15="subs">Burn subtitles into video…</button>
+                <button role="menuitem" data-t15="tags">Music tag editor…</button>
+              </div>
+            </div>
+            <div class="nav-group" role="none">
+              <button class="nav-group-btn" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-controls="tools-grp-files">Files &amp; safety <span class="nav-meta"><span class="nav-count">5</span><span class="caret" aria-hidden="true">▸</span></span></button>
+              <div class="nav-sub hidden" id="tools-grp-files" role="group" aria-label="Files and safety">
+                <button role="menuitem" data-t13="archive">Archive manager…</button>
+                <button role="menuitem" data-t13="context">Explorer and Finder menu…</button>
+                <button role="menuitem" data-t13="renamer">Batch renamer…</button>
+                <button role="menuitem" data-t13="checksum">Checksum…</button>
+                <button role="menuitem" data-t13="shred">File shredder…</button>
+              </div>
+            </div>
           </div>
         </div>
 
