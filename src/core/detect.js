@@ -68,7 +68,13 @@ function sniffBytes(buf) {
   if (!buf || buf.length < 4) return null;
 
   // --- images ---
-  if (startsWith(buf, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'png';
+  // An animated PNG is a PNG with an acTL animation-control chunk. Check it
+  // before the plain PNG signature so an APNG is not reported as a still.
+  if (startsWith(buf, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
+    return buf.subarray(0, 4096).includes(Buffer.from('acTL', 'latin1')) ? 'apng' : 'png';
+  }
+  // JPEG-LS shares JPEG's SOI marker but has its own start-of-frame byte.
+  if (startsWith(buf, [0xff, 0xd8, 0xff, 0xf7])) return 'jls';
   if (startsWith(buf, [0xff, 0xd8, 0xff])) return 'jpg';
   if (startsWith(buf, [0x47, 0x49, 0x46, 0x38])) return 'gif';
   if (startsWith(buf, [0x42, 0x4d])) return 'bmp';
@@ -78,10 +84,22 @@ function sniffBytes(buf) {
   if (startsWith(buf, [0x00, 0x00, 0x01, 0x00]) || startsWith(buf, [0x00, 0x00, 0x02, 0x00])) return 'ico';
   if (ascii(buf, 0, 4) === 'icns') return 'icns';
   if (ascii(buf, 0, 4) === 'RIFF' && ascii(buf, 8, 4) === 'WEBP') return 'webp';
-  if (startsWith(buf, [0xff, 0x4f, 0xff, 0x51])) return 'jpg'; // JPEG 2000-ish, treat as jpg
+  // JPEG 2000: the JP2 signature box, or a raw codestream starting FF 4F FF 51.
+  if (startsWith(buf, [0x00, 0x00, 0x00, 0x0c, 0x6a, 0x50, 0x20, 0x20])) return 'jp2';
+  if (startsWith(buf, [0xff, 0x4f, 0xff, 0x51])) return 'jp2';
   // High dynamic range rasters: OpenEXR's magic and Radiance's ASCII signature.
   if (startsWith(buf, [0x76, 0x2f, 0x31, 0x01])) return 'exr';
   if (ascii(buf, 0, 10) === '#?RADIANCE' || ascii(buf, 0, 6) === '#?RGBE') return 'hdr';
+  // Other rasters with a reliable signature.
+  if (ascii(buf, 0, 4) === 'qoif') return 'qoi';
+  if (startsWith(buf, [0x01, 0xda])) return 'sgi';
+  if (startsWith(buf, [0x59, 0xa6, 0x6a, 0x95])) return 'ras';
+  if (ascii(buf, 0, 4) === '8BPS') return 'psd';
+  if (ascii(buf, 0, 4) === 'SDPX' || ascii(buf, 0, 4) === 'XPDS') return 'dpx';
+  if (ascii(buf, 0, 9) === 'SIMPLE  =') return 'fits';
+  if (ascii(buf, 0, 3) === 'PF\n' || ascii(buf, 0, 3) === 'Pf\n') return 'pfm';
+  if (ascii(buf, 0, 9) === '/* XPM */') return 'xpm';
+  if (buf[0] === 0x0a && buf[2] === 0x01 && buf[3] === 0x08 && (buf[1] === 0 || buf[1] === 2 || buf[1] === 3 || buf[1] === 4 || buf[1] === 5)) return 'pcx';
 
   // --- ISO base media (mp4/mov/m4a/3gp/avif/heic) ---
   // Every one of these is the same container with a different brand, so the
@@ -103,7 +121,18 @@ function sniffBytes(buf) {
 
   // --- audio ---
   if (ascii(buf, 0, 4) === 'RIFF' && ascii(buf, 8, 4) === 'WAVE') return 'wav';
+  // Wave64 uses a lower-case 'riff' GUID header rather than RIFF/WAVE.
+  if (ascii(buf, 0, 4) === 'riff') return 'w64';
   if (ascii(buf, 0, 4) === 'fLaC') return 'flac';
+  if (ascii(buf, 0, 19) === 'Creative Voice File') return 'voc';
+  if (ascii(buf, 0, 4) === '.SoX') return 'sox';
+  if (ascii(buf, 0, 4) === 'MMMD') return 'mmf';
+  if (startsWith(buf, [0x64, 0xa3, 0x01, 0x00])) return 'ircam';
+  if (
+    (buf[0] === 0x7f && buf[1] === 0xfe && buf[2] === 0x80 && buf[3] === 0x01) ||
+    (buf[0] === 0xfe && buf[1] === 0x7f && buf[2] === 0x01 && buf[3] === 0x80)
+  ) return 'dts';
+  if (buf.subarray(0, 12).includes(Buffer.from([0xf8, 0x72, 0x6f, 0xba]))) return 'thd';
   // Ogg carries audio (Vorbis/Opus) as well as video (Theora/VP8) — the codec
   // name sits right after the first page header.
   if (ascii(buf, 0, 4) === 'OggS') {
@@ -135,6 +164,8 @@ function sniffBytes(buf) {
   if (startsWith(buf, [0x1a, 0x45, 0xdf, 0xa3])) {
     return containsAscii(buf.slice(0, 64), 'webm') ? 'webm' : 'mkv';
   }
+  if (ascii(buf, 0, 4) === 'nut/') return 'nut';
+  if (['FWS', 'CWS', 'ZWS'].includes(ascii(buf, 0, 3))) return 'swf';
   if (ascii(buf, 0, 4) === 'RIFF' && ascii(buf, 8, 4) === 'AVI ') return 'avi';
   if (startsWith(buf, [0x46, 0x4c, 0x56, 0x01])) return 'flv';
   if (startsWith(buf, [0x30, 0x26, 0xb2, 0x75])) return 'wmv';
@@ -188,7 +219,7 @@ function sniffBytes(buf) {
     // these strings sit right at the front of the file.
     if (containsAscii(buf, 'opendocument.text')) return 'odt';
     if (containsAscii(buf, 'opendocument.spreadsheet')) return 'ods';
-    if (containsAscii(buf, 'opendocument.presentation')) return null;
+    if (containsAscii(buf, 'opendocument.presentation')) return 'odp';
     if (containsAscii(buf, 'META-INF') && containsAscii(buf, 'mimetype')) return 'epub';
     if (containsAscii(buf, 'epub')) return 'epub';
     // A comic archive is a zip of page images and nothing else. The image
@@ -203,9 +234,12 @@ function sniffBytes(buf) {
 /** Formats whose contents must be binary; plain text under one of these names lies. */
 const BINARY_FORMATS = new Set([
   'png', 'jpg', 'webp', 'avif', 'heic', 'jxl', 'gif', 'bmp', 'tiff', 'ico', 'icns', 'dds', 'exr', 'hdr',
+  'jp2', 'pcx', 'qoi', 'sgi', 'ras', 'xwd', 'dpx', 'jls', 'pfm', 'wbmp', 'fits', 'psd', 'apng',
   'mp3', 'wav', 'flac', 'ogg', 'opus', 'aac', 'm4a', 'wma', 'aiff', 'amr', 'mp2', 'ac3', 'eac3', 'au', 'm4b', 'wv', 'tta', 'caf', 'spx', 'dsf',
+  'mka', 'w64', 'voc', 'dts', 'sbc', 'sox', 'mmf', 'ircam', 'thd',
   'mp4', 'webm', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'm4v', 'ogv', 'ts', 'mpg', '3gp', '3g2', 'vob', 'f4v', 'm2ts', 'divx', 'rm', 'asf', 'dv', 'mxf', 'wtv', 'y4m', 'm2v', 'h264', 'hevc', 'av1', 'vp9',
-  'pdf', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'epub', 'mobi', 'azw3', 'azw', 'cbz', 'mappack',
+  'nut', 'swf', 'mjpeg', 'roq', 'h261', 'h263', 'm1v', 'gxf', 'dnxhd',
+  'pdf', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'epub', 'mobi', 'azw3', 'azw', 'cbz', 'mappack',
 ]);
 
 /** True when the bytes are mostly readable text, not a binary container. */
@@ -277,6 +311,12 @@ function detect(filePath) {
       const byExt = guessFromExtension(filePath);
       if (byExt === 'wma' || byExt === 'asf' || byExt === 'wmv') return { format: byExt, source: 'magic', ext };
     }
+    // Matroska and WebM share one EBML signature; an audio-only Matroska file
+    // is named .mka by its extension, exactly like .m2ts above.
+    if (byMagic === 'mkv' && canon(ext) === 'mka') return { format: 'mka', source: 'magic', ext };
+    // A raw Motion JPEG movie is a run of JPEG frames; only the extension says
+    // it is a movie rather than one picture.
+    if (byMagic === 'jpg' && canon(ext) === 'mjpeg') return { format: 'mjpeg', source: 'magic', ext };
     return { format: byMagic, source: 'magic', ext };
   }
 
@@ -285,6 +325,7 @@ function detect(filePath) {
   // Subtitles in the dialects that announce themselves in plain text.
   if (/^\[Script Info\]/i.test(text) || /^\[V4\+? Styles\]/i.test(text)) return { format: 'ass', source: 'magic', ext };
   if (/^<sami\b/i.test(text)) return { format: 'smi', source: 'magic', ext };
+  if (/^\{\d+\}\{\d+\}/m.test(text.split('\n').slice(0, 3).join('\n'))) return { format: 'sub', source: 'magic', ext };
   if (/^\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/m.test(text.split('\n').slice(0, 3).join('\n'))) {
     return { format: 'lrc', source: 'magic', ext };
   }

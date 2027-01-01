@@ -16,7 +16,60 @@ async function tmpDir() {
   return fsp.mkdtemp(path.join(os.tmpdir(), 'omnicast-unit-'));
 }
 
-test('format registry exposes canonical keys and aliases', () => {
+test('the 1.7.0 format coverage meets the platform targets', () => {
+  const win = F.availableFormats('win32');
+  const mac = F.availableFormats('darwin');
+  assert.ok(win.length >= 140, `Windows has ${win.length} formats`);
+  assert.ok(mac.length >= 130, `macOS has ${mac.length} formats`);
+  const added = [
+    'jp2', 'pcx', 'qoi', 'sgi', 'ras', 'xbm', 'xpm', 'xwd', 'dpx', 'jls', 'pfm', 'wbmp', 'fits', 'psd', 'apng',
+    'mka', 'w64', 'voc', 'dts', 'sbc', 'sox', 'mmf', 'ircam', 'thd',
+    'nut', 'swf', 'mjpeg', 'roq', 'h261', 'h263', 'm1v', 'gxf', 'dnxhd',
+    'sub', 'odp',
+  ];
+  for (const key of added) {
+    assert.ok(F.isFormat(key), `${key} is registered`);
+    assert.ok(F.isAvailable(key, 'win32'), `${key} on Windows`);
+    assert.ok(F.isAvailable(key, 'darwin'), `${key} on macOS`);
+    assert.ok(F.meta(key).label && F.meta(key).cat, `${key} has a label and family`);
+    assert.equal(F.canon(key), key);
+  }
+  assert.equal(F.canon('j2k'), 'jp2');
+  assert.equal(F.canon('truehd'), 'thd');
+  assert.ok(F.AUDIO_WRITE.includes('dts') && F.AUDIO_WRITE.includes('mka'));
+  assert.ok(F.VIDEO_WRITE.includes('nut') && F.VIDEO_WRITE.includes('mjpeg'));
+});
+
+ test('1.7.0 read-only and new-route formats behave as sources and targets', () => {
+  for (const key of ['psd', 'xpm', 'apng']) {
+    assert.equal(transformEngine(key, 'win32'), null, `${key} is not re-encoded as itself`);
+    assert.equal(planRoute('png', key, { platform: 'win32' }).ok, false, `${key} is not a target`);
+    assert.equal(planRoute(key, 'png', { platform: 'win32' }).ok, true, `${key} -> png`);
+  }
+  assert.equal(planRoute('pcx', 'qoi', { platform: 'win32' }).steps[0].engine, 'ffmpeg');
+  assert.equal(transformEngine('qoi', 'win32'), 'ffmpeg');
+  assert.equal(planRoute('srt', 'sub', { platform: 'win32' }).steps[0].engine, 'subtitle');
+  assert.equal(planRoute('sub', 'vtt', { platform: 'darwin' }).steps[0].engine, 'subtitle');
+  const odp = planRoute('odp', 'md', { platform: 'win32' });
+  assert.equal(odp.ok, true);
+  assert.equal(odp.steps[0].engine, 'odfread');
+  assert.equal(planRoute('odp', 'pdf', { platform: 'darwin' }).ok, true);
+  assert.equal(planRoute('png', 'mjpeg', { platform: 'win32' }).ok, true);
+  assert.equal(planRoute('mjpeg', 'mp4', { platform: 'win32' }).steps[0].engine, 'ffmpeg');
+  assert.equal(planRoute('wav', 'dts', { platform: 'win32' }).steps[0].engine, 'ffmpeg');
+  assert.equal(planRoute('dts', 'mp3', { platform: 'win32' }).steps[0].engine, 'ffmpeg');
+});
+
+ test('magic-byte sniffing identifies the new raster signatures', () => {
+  assert.equal(sniffBytes(Buffer.from('qoif\0\0\0\x08\0\0\0\x08\x04\0')), 'qoi');
+  assert.equal(sniffBytes(Buffer.from('8BPS\0\x01\0\0\0\0\0\0\0\x03\0\0\0\x08\0\0\0\x08\0\x08\0\x03')), 'psd');
+  assert.equal(sniffBytes(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('\0\0\0\x08acTL')])), 'apng');
+  assert.equal(sniffBytes(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xf7]), Buffer.alloc(8)])), 'jls');
+  assert.equal(sniffBytes(Buffer.from([0x00, 0x00, 0x00, 0x0c, 0x6a, 0x50, 0x20, 0x20])), 'jp2');
+  assert.equal(sniffBytes(Buffer.from('/* XPM */\nstatic char *x[] = {')), 'xpm');
+});
+
+ test('format registry exposes canonical keys and aliases', () => {
   assert.equal(F.isFormat('png'), true);
   assert.equal(F.isFormat('not-a-format'), false);
   assert.equal(F.canon('.JPEG'), 'jpg');

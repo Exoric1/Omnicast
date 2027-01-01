@@ -16,7 +16,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { pathToFileURL } = require('url');
-const { runProcess, humanSize } = require('../core/util');
+const { runProcess, humanSize, tempRoot } = require('../core/util');
 const bins = require('../core/bins');
 const { inspect, convertJob } = require('../core/convert');
 const { toolError } = require('../core/plain-error');
@@ -755,7 +755,7 @@ async function pasteConvertInner(payload) {
     const { clipboard } = require('electron');
     const img = clipboard.readImage();
     if (!img || img.isEmpty()) return { ok: false, error: 'The clipboard holds no image or screenshot. Copy one first.' };
-    const tmpDir = path.join(os.tmpdir(), 'omnicast-paste');
+    const tmpDir = path.join(tempRoot(), 'paste');
     await fsp.mkdir(tmpDir, { recursive: true });
     source = path.join(tmpDir, `paste-${Date.now()}.png`);
     await fsp.writeFile(source, img.toPNG());
@@ -792,7 +792,7 @@ async function pasteConvertInner(payload) {
     await pipeline.png({ compressionLevel: 9 }).toFile(target);
   }
   const size = fs.statSync(target).size;
-  return { ok: true, source, temp: path.join(os.tmpdir(), 'omnicast-paste').length ? source.startsWith(path.join(os.tmpdir(), 'omnicast-paste')) : false, output: target, format, size, width: meta.width, height: meta.height };
+  return { ok: true, source, temp: source.startsWith(path.join(tempRoot(), 'paste')), output: target, format, size, width: meta.width, height: meta.height };
 }
 
 // ---------------------------------------------------------------------------
@@ -931,7 +931,7 @@ async function mergeFiles(payload, run, ctx = {}) {
 async function recordSave(payload) {
   const bytes = payload?.bytes;
   if (!bytes || !bytes.length) return { ok: false, error: 'The recording was empty.' };
-  const dir = path.join(os.tmpdir(), 'omnicast-recordings');
+  const dir = path.join(tempRoot(), 'recordings');
   const file = path.join(dir, `recording-${Date.now()}.webm`);
   try {
     await fsp.mkdir(dir, { recursive: true });

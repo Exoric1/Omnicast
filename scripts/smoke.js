@@ -46,7 +46,7 @@ function log(msg) {
  */
 async function convert(from, to, label, opts = {}) {
   const input = path.isAbsolute(from) ? from : path.join(FIX, from);
-  const outDir = path.join(OUT, `${path.basename(from, path.extname(from))}-to-${to}`);
+  const outDir = opts.outDir || path.join(OUT, `${path.basename(from, path.extname(from))}-to-${to}`);
   await fsp.mkdir(outDir, { recursive: true });
   const name = label || `${path.basename(from)} -> ${to}`;
   try {
@@ -569,6 +569,113 @@ async function runMatrix() {
       if (doc.getPageCount() !== 3) throw new Error(`the PDF has ${doc.getPageCount()} pages, not 3`);
       return '3 pages';
     },
+  });
+
+  log('\nMore formats added in 1.7.0');
+
+  // Rasters ffmpeg reads and writes: each one written from a PNG, sniffed on
+  // disk, and read back to a PNG.
+  for (const fmt of ['jp2', 'pcx', 'qoi', 'sgi', 'ras', 'xbm', 'xwd', 'dpx', 'jls', 'pfm', 'wbmp', 'fits']) {
+    const made = await convert('sample.png', fmt, `sample.png -> ${fmt}`, {
+      verify: async (file) => {
+        const got = detect(file).format;
+        if (got !== fmt) throw new Error(`the file on disk reads as ${got}`);
+        return `detected as ${got}`;
+      },
+    });
+    if (made) await convert(made, 'png', `${fmt} -> png`, { outDir: path.join(OUT, `new-${fmt}-to-png`) });
+  }
+
+  // Read-only raster sources (decoded with ffmpeg, no encoder in this build).
+  await convert('sample.psd', 'png', 'sample.psd -> png (Photoshop)');
+  await convert('sample.xpm', 'png', 'sample.xpm -> png (XPM)');
+  await convert('anim.apng', 'png', 'anim.apng -> png (animated PNG)');
+  await check('a read-only picture is a source, never a target', async () => {
+    const files = { psd: 'sample.psd', xpm: 'sample.xpm', apng: 'anim.apng' };
+    for (const [key, file] of Object.entries(files)) {
+      const info = inspect(path.join(FIX, file));
+      if (info.format !== key) throw new Error(`${file} was read as ${info.format}`);
+      if (info.targets.some((t) => t.ext === key)) throw new Error(`${key} was offered as a target`);
+      if (info.targets.length < 5) throw new Error(`${key} has only ${info.targets.length} targets`);
+    }
+    return 'psd, xpm and apng only start conversions';
+  });
+
+  // Audio containers and codecs: written from a WAV, then decoded back.
+  for (const fmt of ['mka', 'w64', 'voc', 'dts', 'sbc', 'sox', 'mmf', 'ircam', 'thd']) {
+    const made = await convert('tone.wav', fmt, `tone.wav -> ${fmt}`, {
+      verify: async (file) => {
+        const got = detect(file).format;
+        if (got !== fmt) throw new Error(`the file on disk reads as ${got}`);
+        return `detected as ${got}`;
+      },
+    });
+    if (made) await convert(made, 'wav', `${fmt} -> wav`, { outDir: path.join(OUT, `new-${fmt}-to-wav`) });
+  }
+
+  // Movie containers and raw streams: written from a clip, decoded back to MP4.
+  for (const fmt of ['nut', 'swf', 'mjpeg', 'roq', 'h261', 'h263', 'm1v', 'gxf', 'dnxhd']) {
+    const made = await convert('clip.mp4', fmt, `clip.mp4 -> ${fmt}`, {
+      verify: async (file) => {
+        const got = detect(file).format;
+        if (got !== fmt) throw new Error(`the file on disk reads as ${got}`);
+        return `detected as ${got}`;
+      },
+    });
+    if (made) {
+      await convert(made, 'mp4', `${fmt} -> mp4`, {
+        outDir: path.join(OUT, `new-${fmt}-to-mp4`),
+        expect: (s) => {
+          if (!has(s, 'video')) throw new Error('no video stream came back');
+        },
+      });
+    }
+  }
+
+  // MicroDVD subtitles: frame numbers at 25 fps, pipe for a line break.
+  const madeSub = await convert('captions.srt', 'sub', 'captions.srt -> sub (MicroDVD)', {
+    verify: async (file) => {
+      const body = await fsp.readFile(file, 'utf8');
+      if (!/^\{25\}\{75\}Hello world/m.test(body)) throw new Error(`unexpected timings: ${body.slice(0, 40)}`);
+      return body.trim().split('\n').length + ' cues';
+    },
+  });
+  if (madeSub) {
+    await convert(madeSub, 'vtt', 'sub -> vtt', {
+      verify: async (file) => {
+        const body = await fsp.readFile(file, 'utf8');
+        if (!/00:00:01\.000 --> 00:00:03\.000/.test(body)) throw new Error(`timings changed: ${body.slice(0, 60)}`);
+        if (!/Hello world/.test(body) || !/Second line/.test(body)) throw new Error('cue text lost');
+        return 'timings and words kept';
+      },
+    });
+  }
+
+  // OpenDocument Presentation: slides read as text, Markdown, HTML and PDF.
+  await convert('slides.odp', 'md', 'slides.odp -> md (two slides)', {
+    verify: async (file) => {
+      const body = await fsp.readFile(file, 'utf8');
+      if (!/Hello from a presentation/.test(body)) throw new Error('first slide lost');
+      if (!/The last word/.test(body)) throw new Error('second slide lost');
+      if (!/^## /m.test(body)) throw new Error('slide headings missing');
+      return `${body.length} chars`;
+    },
+  });
+  await convert('slides.odp', 'html');
+  await convert('slides.odp', 'pdf');
+
+  await check('format coverage reaches the 1.7.0 target on both platforms', async () => {
+    const F = require('../src/core/formats');
+    const win = F.availableFormats('win32').length;
+    const mac = F.availableFormats('darwin').length;
+    if (win < 140) throw new Error(`Windows offers ${win} formats, under 140`);
+    if (mac < 130) throw new Error(`macOS offers ${mac} formats, under 130`);
+    const added = ['jp2', 'pcx', 'qoi', 'sgi', 'ras', 'xbm', 'xpm', 'xwd', 'dpx', 'jls', 'pfm', 'wbmp', 'fits', 'psd', 'apng', 'mka', 'w64', 'voc', 'dts', 'sbc', 'sox', 'mmf', 'ircam', 'thd', 'nut', 'swf', 'mjpeg', 'roq', 'h261', 'h263', 'm1v', 'gxf', 'dnxhd', 'sub', 'odp'];
+    for (const key of added) {
+      if (!F.isFormat(key)) throw new Error(`${key} is not registered`);
+      if (!F.isAvailable(key, 'win32') || !F.isAvailable(key, 'darwin')) throw new Error(`${key} is missing from a platform list`);
+    }
+    return `${win} on Windows, ${mac} on macOS, ${Object.keys(F.FORMATS).length} in the registry`;
   });
 
   // A movie hands over the subtitle track it is carrying.

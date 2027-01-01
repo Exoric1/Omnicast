@@ -69,8 +69,8 @@ const ACCEPTS = (target, detected) =>
 
 /** Targets that must contain a stream of this kind. */
 function streamKind(target) {
-  if (['mp3', 'wav', 'flac', 'ogg', 'opus', 'aac', 'm4a', 'm4b', 'wma', 'aiff', 'amr', 'mp2', 'ac3', 'eac3', 'au', 'wv', 'tta', 'caf', 'spx'].includes(target)) return 'audio';
-  if (['mp4', 'webm', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'm4v', 'ogv', 'ts', 'm2ts', 'mpg', '3gp', '3g2', 'vob', 'f4v', 'divx', 'rm', 'asf', 'dv', 'mxf', 'wtv', 'y4m', 'm2v', 'h264', 'hevc', 'av1', 'vp9'].includes(target)) return 'video';
+  if (['mp3', 'wav', 'flac', 'ogg', 'opus', 'aac', 'm4a', 'm4b', 'wma', 'aiff', 'amr', 'mp2', 'ac3', 'eac3', 'au', 'wv', 'tta', 'caf', 'spx', 'mka', 'w64', 'voc', 'dts', 'sbc', 'sox', 'mmf', 'ircam', 'thd'].includes(target)) return 'audio';
+  if (['mp4', 'webm', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'm4v', 'ogv', 'ts', 'm2ts', 'mpg', '3gp', '3g2', 'vob', 'f4v', 'divx', 'rm', 'asf', 'dv', 'mxf', 'wtv', 'y4m', 'm2v', 'h264', 'hevc', 'av1', 'vp9', 'nut', 'swf', 'mjpeg', 'roq', 'h261', 'h263', 'm1v', 'gxf', 'dnxhd'].includes(target)) return 'video';
   return null;
 }
 
@@ -126,6 +126,12 @@ async function sources() {
     // high dynamic range rasters (through ffmpeg only)
     'sample.exr': 'exr',
     'sample.hdr': 'hdr',
+    // read-only raster sources added in 1.7.0
+    'sample.psd': 'psd',
+    'sample.xpm': 'xpm',
+    'anim.apng': 'apng',
+    // a presentation read as text
+    'slides.odp': 'odp',
     // audio + video
     'tone.wav': 'wav',
     'tone.wv': 'wv',

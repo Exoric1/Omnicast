@@ -23,6 +23,7 @@ const everyday = require('./everyday');
 const tools13 = require('./tools13');
 const tools15 = require('./tools15');
 const extras = require('./extras');
+const engineExtras = require('../core/extras');
 const { renderHtmlToPdf } = require('./printer');
 const { runDoctor, formatReport } = require('./doctor');
 const cli = require('./cli');
@@ -42,6 +43,34 @@ const {
 const PROCESS_STARTED = Date.now();
 let readyAt = 0;
 const RENDERER_PATH = path.join(__dirname, '..', 'renderer', 'index.html');
+
+/** File types the window never launches: programs, scripts and shortcuts. */
+const UNSAFE_TO_OPEN = /\.(exe|bat|cmd|com|msi|msp|scr|pif|lnk|url|reg|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|cpl|jar|app|command|sh|scpt|dmg|pkg|appimage|desktop)$/i;
+
+/** The shapes the tool defaults in Settings may hold. */
+const SETTINGS_SHAPE = {
+  folderBatchRecursive: { type: 'bool' },
+  folderBatchKeepTree: { type: 'bool' },
+  pasteStripMeta: { type: 'bool' },
+  archiveExtractBeside: { type: 'bool' },
+  imageEditorStripMeta: { type: 'bool' },
+  contextMenuInstalled: { type: 'bool' },
+  targetSizeMB: { type: 'int', min: 1, max: 4096 },
+  recorderFps: { type: 'int', min: 5, max: 60 },
+  recorderGifWidth: { type: 'int', min: 120, max: 1920 },
+  recorderGifFps: { type: 'int', min: 5, max: 30 },
+  audioLufs: { type: 'int', min: -30, max: -8 },
+  imageEditorQuality: { type: 'int', min: 10, max: 100 },
+  renamerStart: { type: 'int', min: 0, max: 999999 },
+  renamerPad: { type: 'int', min: 1, max: 8 },
+  videoCrf: { type: 'int', min: 14, max: 35 },
+  shredPasses: { type: 'int', min: 1, max: 7 },
+  targetSizeFormat: { type: 'enum', values: ['jpg', 'png', 'webp', 'avif'] },
+  pasteFormat: { type: 'enum', values: ['png', 'jpg', 'webp', 'pdf', 'bmp', 'tiff'] },
+  audioFormat: { type: 'enum', values: ['mp3', 'm4a', 'wav'] },
+  archiveFormat: { type: 'enum', values: ['zip', '7z'] },
+  videoTrimMode: { type: 'enum', values: ['auto', 'copy', 'reencode'] },
+};
 
 /** @type {BrowserWindow|null} */
 let mainWindow = null;
@@ -229,6 +258,19 @@ process.on('unhandledRejection', (reason) => {
  * dependency probes all run after the window is up. That is what makes a restart
  * after an update feel instant instead of showing a blank frame.
  */
+/**
+ * The window icon from this checkout when it has been generated, so a run from
+ * source shows the real icon. A packaged build carries its icon in the exe.
+ */
+function windowIconPath() {
+  try {
+    const file = path.join(__dirname, '..', '..', 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+    return fs.existsSync(file) ? file : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function createWindow() {
   // One window, always. A second-instance launch focuses this one, and macOS
   // "activate" does not build another while one is alive.
@@ -247,12 +289,13 @@ function createWindow() {
     show: false,
     backgroundColor: '#14161a',
     title: 'Omnicast',
+    icon: windowIconPath(),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
     },
   });
@@ -295,7 +338,7 @@ function createWindow() {
     else log.warn('navigation_blocked', { reason: 'will-navigate' });
   });
 
-  if (process.argv.includes('--dev')) mainWindow.webContents.openDevTools({ mode: 'detach' });
+  if (!app.isPackaged && process.argv.includes('--dev')) mainWindow.webContents.openDevTools({ mode: 'detach' });
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -511,6 +554,22 @@ async function dependencyStatus() {
   const office = check('docx');
   const spreadsheets = check('exceljs');
   const pdf = check('pdf-lib');
+  const extraBins = engineExtras.available();
+  const heifDec = process.platform === 'darwin' ? fs.existsSync('/usr/bin/sips') : fs.existsSync(path.join(engineExtras.rootDir(), 'heif-dec.exe'));
+  const perlForExif = process.platform !== 'darwin' || fs.existsSync('/usr/bin/perl');
+  const extraProbes = [
+    { name: 'ExifTool', ok: Boolean(extraBins.exiftool) && perlForExif },
+    { name: 'qpdf', ok: Boolean(extraBins.qpdf) },
+    { name: 'pdfcpu', ok: Boolean(extraBins.pdfcpu) },
+    { name: 'Typst', ok: Boolean(extraBins.typst) },
+    { name: 'oxipng', ok: Boolean(extraBins.oxipng) },
+    { name: 'resvg', ok: Boolean(extraBins.resvg) },
+    { name: 'libheif', ok: Boolean(extraBins.heicOutput && heifDec) },
+    { name: 'JPEG XL', ok: check('@jsquash/jxl').ok },
+    { name: '7-Zip', ok: check('7zip-bin').ok },
+    { name: 'Tesseract OCR', ok: check('tesseract.js').ok },
+  ];
+  const missingExtras = extraProbes.filter((p) => !p.ok).map((p) => p.name);
 
   return [
     {
@@ -523,7 +582,7 @@ async function dependencyStatus() {
     {
       id: 'images',
       label: 'Pictures',
-      purpose: 'Resizes and converts PNG, JPEG, WebP, AVIF, TIFF, BMP and TGA.',
+      purpose: 'Resizes and converts PNG, JPEG, WebP, AVIF, HEIC, GIF, TIFF, BMP, SVG, JPEG XL, EXR and HDR.',
       ok: images.ok,
       detail: images.ok ? 'Ready.' : images.detail,
     },
@@ -547,6 +606,15 @@ async function dependencyStatus() {
       purpose: 'Reads Word, Excel, EPUB, RTF and OpenDocument files, and writes Word, EPUB and OpenDocument.',
       ok: office.ok && spreadsheets.ok,
       detail: office.ok && spreadsheets.ok ? 'Ready.' : office.detail || spreadsheets.detail,
+    },
+    {
+      id: 'extras',
+      label: 'Extra engines',
+      purpose: 'Metadata editing, PDF repair and locking, text to PDF, HEIC, lossless PNG shrinking, SVG rendering, archives and OCR.',
+      ok: missingExtras.length === 0,
+      detail: missingExtras.length
+        ? `Missing or not working: ${missingExtras.join(', ')}. Reinstall Omnicast from its installer.`
+        : 'Ready.',
     },
   ];
 }
@@ -923,6 +991,18 @@ function registerIpc() {
 
   handle('shell:open', async (_e, p) => {
     const target = cleanPath(p, { field: 'path' });
+    // A folder or a document opens in its usual program. A program or script
+    // is never launched from the window: it is shown in its folder instead.
+    let isFolder = false;
+    try {
+      isFolder = (await fsp.stat(target)).isDirectory();
+    } catch {
+      isFolder = false;
+    }
+    if (!isFolder && UNSAFE_TO_OPEN.test(target)) {
+      shell.showItemInFolder(target);
+      return 'Omnicast does not open programs or scripts. It showed the file in its folder instead.';
+    }
     const err = await shell.openPath(target);
     if (!err) return true;
     return toolError(err, { action: 'open', file: target, next: 'check that it still exists, then try again.', tool: 'shell' });
@@ -979,14 +1059,18 @@ function registerIpc() {
     if (patch && typeof patch.keepExif === 'boolean') next.keepExif = patch.keepExif;
     if (patch && typeof patch.minimizeToTray === 'boolean') next.minimizeToTray = patch.minimizeToTray;
     if (patch && typeof patch.showUpdatePrompt === 'boolean') next.showUpdatePrompt = patch.showUpdatePrompt;
-    for (const key of [
-      'folderBatchRecursive', 'folderBatchKeepTree', 'targetSizeMB', 'targetSizeFormat',
-      'pasteFormat', 'pasteStripMeta', 'recorderFps', 'recorderGifWidth', 'recorderGifFps',
-      'audioFormat', 'audioLufs', 'archiveFormat', 'archiveExtractBeside',
-      'imageEditorStripMeta', 'imageEditorQuality', 'renamerStart', 'renamerPad',
-      'videoTrimMode', 'videoCrf', 'shredPasses', 'contextMenuInstalled',
-    ]) {
-      if (Object.prototype.hasOwnProperty.call(patch, key)) next[key] = patch[key];
+    for (const key of Object.keys(SETTINGS_SHAPE)) {
+      if (!Object.prototype.hasOwnProperty.call(patch, key)) continue;
+      const shape = SETTINGS_SHAPE[key];
+      const value = patch[key];
+      if (shape.type === 'bool') {
+        if (typeof value === 'boolean') next[key] = value;
+      } else if (shape.type === 'int') {
+        const n = Number(value);
+        if (Number.isFinite(n)) next[key] = Math.min(shape.max, Math.max(shape.min, Math.round(n)));
+      } else if (shape.type === 'enum') {
+        if (shape.values.includes(value)) next[key] = value;
+      }
     }
     if (Object.keys(next).length) {
       await saveSettings(next);
@@ -1291,6 +1375,19 @@ function buildMenu() {
   }
 
   const send = (action) => mainWindow?.webContents.send('menu:action', action);
+  const viewItems = [
+    { role: 'resetZoom' },
+    { role: 'zoomIn' },
+    { role: 'zoomOut' },
+    { type: 'separator' },
+    { role: 'togglefullscreen' },
+    { type: 'separator' },
+    { label: 'Compact Rows', type: 'checkbox', click: () => send('compact-rows') },
+  ];
+  // Reload and developer tools are for a run from source only.
+  if (!app.isPackaged) {
+    viewItems.push({ type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' });
+  }
   const template = [
     { role: 'appMenu' },
     {
@@ -1298,7 +1395,7 @@ function buildMenu() {
       submenu: [
         { label: 'Add Files…', accelerator: 'Cmd+O', click: () => send('add-files') },
         { label: 'Add Folder…', accelerator: 'Cmd+Shift+F', click: () => send('add-folder') },
-        { label: 'Choose Output Folder…', accelerator: 'Cmd+Shift+O', click: () => send('choose-output') },
+        { label: 'Open Output Folder', click: () => send('open-output') },
         { type: 'separator' },
         { label: 'Start Conversion', accelerator: 'Cmd+Enter', click: () => send('start') },
         { label: 'Cancel', accelerator: 'Escape', click: () => send('cancel') },
@@ -1309,26 +1406,11 @@ function buildMenu() {
     { role: 'editMenu' },
     {
       label: 'View',
-      submenu: [
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
-        { type: 'separator' },
-        { role: 'togglefullscreen' },
-        { type: 'separator' },
-        { role: 'reload' },
-        { role: 'toggleDevTools' },
-      ],
+      submenu: viewItems,
     },
     {
       label: 'Help',
-      submenu: [
-        { label: 'Supported Formats', click: () => send('formats') },
-        { label: 'Inspect a File…', click: () => send('inspect') },
-        { label: 'Settings…', click: () => send('settings') },
-        { type: 'separator' },
-        { label: 'About Omnicast', click: () => send('about') },
-      ],
+      submenu: [{ label: 'About Omnicast', click: () => send('about') }],
     },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -1460,6 +1542,7 @@ async function runCheckUpdateCli() {
   const file = argValue('--check-update-out=') || path.join(os.tmpdir(), 'omnicast-update-check.json');
   await fsp.writeFile(file, text, 'utf8');
   process.stdout.write(`\nWritten to ${file}\n`);
+  cleanupTemp();
   app.exit(out.status === 'error' ? 1 : 0);
 }
 
@@ -1478,6 +1561,7 @@ async function runDoctorCli() {
     await fsp.writeFile(out, JSON.stringify(report, null, 2), 'utf8');
   }
   process.stdout.write(`\nReport written to ${out}\n`);
+  cleanupTemp();
   app.exit(report.summary.failed ? 1 : 0);
 }
 
@@ -1565,6 +1649,7 @@ if (!gotLock) {
         await runDoctorCli();
       } catch (err) {
         process.stderr.write(`diagnostics failed to run: ${err.stack || err.message}\n`);
+        cleanupTemp();
         app.exit(1);
       }
       return;
@@ -1575,6 +1660,7 @@ if (!gotLock) {
         await runCheckUpdateCli();
       } catch (err) {
         process.stderr.write(`the update check failed to run: ${err.stack || err.message}\n`);
+        cleanupTemp();
         app.exit(1);
       }
       return;
@@ -1588,6 +1674,7 @@ if (!gotLock) {
       } catch (err) {
         process.stdout.write(`Omnicast: ${err.message}\n`);
       }
+      cleanupTemp();
       app.exit(code);
       return;
     }
@@ -1600,7 +1687,9 @@ if (!gotLock) {
         const allowed = permission === 'media' && wc && wc.getURL && wc.getURL() === appUrl;
         callback(Boolean(allowed));
       });
-      session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === 'media');
+      session.defaultSession.setPermissionCheckHandler((wc, permission) => {
+        return permission === 'media' && Boolean(wc && wc.getURL && wc.getURL() === appUrl);
+      });
     } catch {
       /* older Electron builds keep the default permission handling */
     }
@@ -1608,7 +1697,8 @@ if (!gotLock) {
       session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
         try {
           const sources = await require('electron').desktopCapturer.getSources({ types: ['screen', 'window'] });
-          const chosen = sources.find((s) => s.id === recordSourceId) || sources[0];
+          // Only a source the user picked in the recorder can be captured.
+          const chosen = sources.find((s) => s.id === recordSourceId);
           if (chosen) callback({ video: chosen });
           else callback({});
         } catch {
@@ -1639,6 +1729,7 @@ if (!gotLock) {
     } catch {
       /* no display available */
     }
+    cleanupTemp();
     app.exit(1);
   });
 

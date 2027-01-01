@@ -1507,7 +1507,64 @@ async function odfread(input, inFmt, output, outFmt, opts) {
     return { outputPath: output };
   }
 
+  if (inFmt === 'odp') {
+    const slides = odpSlides(xml);
+    if (!slides.length) {
+      throw new Error('This presentation holds no slides with text.');
+    }
+    if (outFmt === 'html') {
+      const body = slides
+        .map((s) => `<h2>${text.escapeHtml(s.title)}</h2>\n${s.paragraphs.map((p) => `<p>${text.escapeHtml(p)}</p>`).join('\n')}`)
+        .join('\n');
+      await writeText(output, text.wrapHtml(body));
+    } else if (outFmt === 'md') {
+      const body = slides
+        .map((s) => `## ${s.title}\n\n${s.paragraphs.join('\n\n')}`)
+        .join('\n\n');
+      await writeText(output, body.trim() + '\n');
+    } else {
+      await writeText(output, slides.map((s) => `${s.title}\n\n${s.paragraphs.join('\n\n')}`).join('\n\n').trim() + '\n');
+    }
+    return { outputPath: output };
+  }
+
   throw new Error(`odfread cannot read .${inFmt}`);
+}
+
+/** \r
+ * OpenDocument Presentation (.odp) -> slides with their title and paragraphs.
+ * A slide is a draw:page, and its words are text:p elements inside text boxes.
+ * The slide name doubles as the heading, and inline markup is dropped.
+ */
+function odpSlides(xml) {
+  const decode = (s) =>
+    String(s)
+      .replace(/<text:line-break\s*\/>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'")
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const slides = [];
+  const pageRe = /<draw:page\b[^>]*>[\s\S]*?<\/draw:page>/gi;
+  let pageMatch;
+  while ((pageMatch = pageRe.exec(xml)) !== null) {
+    const page = pageMatch[0];
+    const name = (/\bdraw:name\s*=\s*"([^"]*)"/.exec(page) || [])[1];
+    const paragraphs = [];
+    const pRe = /<text:p\b[^>]*>([\s\S]*?)<\/text:p>/gi;
+    let pMatch;
+    while ((pMatch = pRe.exec(page)) !== null) {
+      const body = decode(pMatch[1]);
+      if (body) paragraphs.push(body);
+    }
+    if (!paragraphs.length) continue;
+    slides.push({ title: name ? decode(name) : `Slide ${slides.length + 1}`, paragraphs });
+  }
+  return slides;
 }
 
 function rowsToObjects(rows) {

@@ -70,6 +70,21 @@ const VIDEO_TARGETS = {
   // anything that has to play in a browser.
   av1: { v: 'libaom-av1', a: null, extra: ['-b:v', '0', '-crf', '34', '-cpu-used', '8', '-row-mt', '1', '-pix_fmt', 'yuv420p'], fmt: 'ivf' },
   vp9: { v: 'libvpx-vp9', a: null, extra: ['-b:v', '0', '-crf', '34', '-pix_fmt', 'yuv420p'], fmt: 'ivf' },
+
+  // --- more containers and raw streams the bundled ffmpeg supports ---------
+  nut: { v: 'libx264', a: 'aac', extra: ['-pix_fmt', 'yuv420p'], fmt: 'nut' },
+  swf: { v: 'flv1', a: 'libmp3lame', extra: ['-q:v', '5', '-ar', '44100'], fmt: 'swf' },
+  // Raw Motion JPEG is one video stream with no room for sound.
+  mjpeg: { v: 'mjpeg', a: null, extra: ['-q:v', '3'], fmt: 'mjpeg' },
+  // Id RoQ's audio codec only takes 22.05 kHz.
+  roq: { v: 'roqvideo', a: 'roq_dpcm', extra: ['-ar', '22050'], fmt: 'roq' },
+  // GXF is a broadcast exchange format: PAL/NTSC size and mono 48 kHz PCM.
+  gxf: { v: 'mpeg2video', a: 'pcm_s16le', extra: ['-q:v', '5', '-s', '720x576', '-ac', '1', '-ar', '48000'], fmt: 'gxf' },
+  // DNxHR's low-bandwidth profile accepts any frame size, unlike fixed DNxHD.
+  dnxhd: { v: 'dnxhd', a: null, extra: ['-profile:v', 'dnxhr_lb', '-pix_fmt', 'yuv422p'], fmt: 'dnxhd' },
+  h261: { v: 'h261', a: null, extra: ['-s', '352x288'], fmt: 'h261' },
+  h263: { v: 'h263', a: null, extra: ['-s', '352x288'], fmt: 'h263' },
+  m1v: { v: 'mpeg1video', a: null, extra: ['-r', '25', '-q:v', '5'], fmt: 'mpeg1video' },
 };
 
 const AUDIO_TARGETS = {
@@ -95,6 +110,18 @@ const AUDIO_TARGETS = {
   tta: { a: 'tta' },
   caf: { a: 'pcm_s16le' },
   spx: { a: 'libspeex', extra: ['-ar', '16000', '-ac', '1'] },
+  // More audio containers and codecs the bundled ffmpeg writes and reads.
+  mka: { a: 'libvorbis', extra: ['-q:a', '5'], fmt: 'matroska' },
+  w64: { a: 'pcm_s16le', fmt: 'w64' },
+  voc: { a: 'pcm_s16le', fmt: 'voc' },
+  // DCA (DTS) is marked experimental in this ffmpeg build.
+  dts: { a: 'dca', extra: ['-strict', '-2', '-b:a', '768k'], fmt: 'dts' },
+  sbc: { a: 'sbc', fmt: 'sbc' },
+  sox: { a: 'pcm_s32le', fmt: 'sox' },
+  mmf: { a: 'adpcm_yamaha', fmt: 'mmf' },
+  ircam: { a: 'pcm_s16le', fmt: 'ircam' },
+  // Dolby TrueHD is also marked experimental in this build.
+  thd: { a: 'truehd', extra: ['-strict', '-2'], fmt: 'truehd' },
 };
 
 const IMAGE_TARGETS = {
@@ -113,6 +140,20 @@ const IMAGE_TARGETS = {
   // yuv420p conversion here.
   exr: ['-frames:v', '1'],
   hdr: ['-frames:v', '1'],
+  // The extra raster formats. The encoder is named explicitly so the output is
+  // the format that was asked for whichever path the file took to get here.
+  jp2: ['-frames:v', '1', '-c:v', 'jpeg2000'],
+  pcx: ['-frames:v', '1', '-c:v', 'pcx'],
+  qoi: ['-frames:v', '1', '-c:v', 'qoi'],
+  sgi: ['-frames:v', '1', '-c:v', 'sgi'],
+  ras: ['-frames:v', '1', '-c:v', 'sunrast'],
+  xbm: ['-frames:v', '1', '-c:v', 'xbm'],
+  xwd: ['-frames:v', '1', '-c:v', 'xwd'],
+  dpx: ['-frames:v', '1', '-c:v', 'dpx'],
+  jls: ['-frames:v', '1', '-c:v', 'jpegls'],
+  pfm: ['-frames:v', '1', '-c:v', 'pfm'],
+  wbmp: ['-frames:v', '1', '-c:v', 'wbmp'],
+  fits: ['-frames:v', '1', '-c:v', 'fits'],
 };
 
 // Speech codecs that refuse more than two channels. Anything multichannel has
@@ -120,6 +161,9 @@ const IMAGE_TARGETS = {
 const STEREO_ONLY_AUDIO = new Set(['libmp3lame', 'wmav2', 'mp2', 'mp2fixed', 'libopencore_amrnb', 'libopus', 'libspeex']);
 // Lossless encoders that must not be handed a bitrate target.
 const LOSSLESS_AUDIO = new Set(['flac', 'wavpack', 'tta', 'alac']);
+// Codecs whose bitrate comes from the codec itself (or has no bitrate option):
+// asking for one is an outright failure, so no bitrate is injected.
+const FIXED_RATE_AUDIO = new Set(['sbc', 'adpcm_yamaha', 'roq_dpcm']);
 
 // Subtitle codecs that carry text (MP4's mov_text can hold these) and the ones
 // that are bitmaps (PGS on Blu-ray, DVD and broadcast subs), which can only be
@@ -374,7 +418,7 @@ const BITRATE_MAX = {
 function preferredBitrate(opts, codec, sampleRate) {
   const raw = String(opts?.audioBitrate || 'auto').toLowerCase();
   if (raw === 'auto' || !/^\d{1,4}k$/.test(raw)) return null;
-  if (codec.startsWith('pcm_') || LOSSLESS_AUDIO.has(codec)) return null;
+  if (codec.startsWith('pcm_') || LOSSLESS_AUDIO.has(codec) || FIXED_RATE_AUDIO.has(codec)) return null;
   if (codec === 'libspeex' || codec === 'libopencore_amrnb') return null;
 
   let kbps = Number(raw.slice(0, -1));
@@ -444,7 +488,7 @@ function audioPlan(codec, opts, meta, extra = []) {
   // The bitrate has to suit the channels that end up in the file, not the ones
   // the source happened to have: asking libvorbis for 384 kbit/s of stereo is
   // an outright failure, not just a waste.
-  const lossless = codec.startsWith('pcm_') || LOSSLESS_AUDIO.has(codec);
+  const lossless = codec.startsWith('pcm_') || LOSSLESS_AUDIO.has(codec) || FIXED_RATE_AUDIO.has(codec);
   const outChannels = wantsStereo ? 2 : Math.min(channels, 6);
   const sampleRate = Number(meta?.sampleRate) || 0;
   args.push(...rateArgs(codec, sampleRate));
@@ -535,7 +579,7 @@ async function extractSubtitles(bin, input, output, outFmt, meta, ctx) {
   const usable = subs.filter((s) => TEXT_SUB_CODECS.has(s.codec));
   if (!usable.length) {
     throw new Error(
-      `This file's subtitle track is ${subs[0].codec} — a picture (bitmap) track. Turning a picture into text needs OCR, which is not bundled.`
+      `This file's subtitle track is ${subs[0].codec} — a picture (bitmap) track. Turning that into text needs subtitle OCR, which is not built in.`
     );
   }
 
@@ -785,6 +829,7 @@ async function run(input, inFmt, output, outFmt, opts, ctx) {
       ...audio.args,
       ...extra,
       ...metaArgs(opts),
+      ...(target.fmt ? ['-f', target.fmt] : []),
       output,
     ];
     await runAttempts(bin, [args], report, ctx);

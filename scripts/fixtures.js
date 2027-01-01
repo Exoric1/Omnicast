@@ -299,6 +299,72 @@ function buildComboMobi({ html, title, author, kf8Html, kf8Title }) {
   return assemblePdb([first.headerRecord, ...first.blocks, modern.headerRecord, ...modern.blocks]);
 }
 
+/**
+ * A minimal uncompressed RGB Photoshop document (8BPS): header, three empty
+ * sections and raw planar R, G, B samples. ffmpeg has a PSD decoder but no
+ * encoder in this build, so a real file has to be written by hand.
+ */
+function buildPsd(width = 32, height = 24) {
+  const header = Buffer.alloc(26);
+  header.write('8BPS', 0, 'latin1');
+  header.writeUInt16BE(1, 4); // version
+  header.writeUInt16BE(3, 12); // channels
+  header.writeUInt32BE(height, 14);
+  header.writeUInt32BE(width, 18);
+  header.writeUInt16BE(8, 22); // depth
+  header.writeUInt16BE(3, 24); // colour mode: RGB
+  const empty = Buffer.alloc(12); // colour mode, image resources, layer info lengths
+  const compression = Buffer.alloc(2); // raw
+  const plane = Buffer.alloc(width * height);
+  for (let i = 0; i < plane.length; i += 1) plane[i] = (i * 7) & 0xff;
+  return Buffer.concat([header, empty, compression, plane, plane, plane]);
+}
+
+/** A tiny XPM picture (text): 8×8 in four colours. */
+const XPM_SAMPLE = [
+  '/* XPM */',
+  'static char *sample[] = {',
+  '"8 8 4 1",',
+  '"a c #0f172a",',
+  '"b c #38bdf8",',
+  '"c c #f472b6",',
+  '"d c #f8fafc",',
+  '"aaaabbbb",',
+  '"aaabbbcc",',
+  '"aabbbccc",',
+  '"abbbcccd",',
+  '"bbbcccdd",',
+  '"bbcccddd",',
+  '"bcccdddd",',
+  '"cccddddd"',
+  '};',
+  '',
+].join('\n');
+
+/** A tiny OpenDocument Presentation (.odp) with two slides and words. */
+async function buildOdp() {
+  const JSZip = require('jszip');
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/vnd.oasis.opendocument.presentation');
+  zip.file(
+    'content.xml',
+    '<?xml version="1.0" encoding="UTF-8"?>' +
+      '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" ' +
+      'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" ' +
+      'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3">' +
+      '<office:body><office:presentation>' +
+      '<draw:page draw:name="Welcome"><draw:frame><draw:text-box>' +
+      '<text:p>Hello from a presentation</text:p><text:p>Second bullet</text:p>' +
+      '</draw:text-box></draw:frame></draw:page>' +
+      '<draw:page draw:name="Second slide"><draw:frame><draw:text-box>' +
+      '<text:p>The last word</text:p>' +
+      '</draw:text-box></draw:frame></draw:page>' +
+      '</office:presentation></office:body></office:document-content>'
+  );
+  zip.file('META-INF/manifest.xml', '<?xml version="1.0"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"/>');
+  await fsp.writeFile(path.join(FIX, 'slides.odp'), await zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' }));
+}
+
 async function buildFixtures() {
   const sharp = require('sharp');
   await fsp.mkdir(FIX, { recursive: true });
@@ -321,6 +387,12 @@ async function buildFixtures() {
   await sharp(Buffer.from(ocrSvg)).png().toFile(path.join(FIX, 'ocr-text.png'));
   await sharp({ create: { width: 320, height: 200, channels: 3, background: '#ffffff' } }).png().toFile(path.join(FIX, 'ocr-blank.png'));
   await sharp(Buffer.from(svgSource)).flatten({ background: '#ffffff' }).toFile(path.join(FIX, 'sample.tiff'));
+
+  // Read-only raster sources: Photoshop (ffmpeg decodes it, no encoder here),
+  // XPM and an animated PNG with an acTL chunk.
+  await fsp.writeFile(path.join(FIX, 'sample.psd'), buildPsd());
+  await fsp.writeFile(path.join(FIX, 'sample.xpm'), XPM_SAMPLE);
+  await ffmpeg(['-f', 'lavfi', '-i', 'testsrc=duration=0.4:size=64x48:rate=5', '-plays', '0', '-f', 'apng', path.join(FIX, 'anim.apng')]);
 
   // High dynamic range rasters. libvips in this build has no reader for either,
   // so they exist to prove the ffmpeg path works in both directions.
@@ -536,6 +608,9 @@ async function buildFixtures() {
   }
   await fsp.writeFile(path.join(FIX, 'comic.cbz'), await comic.generateAsync({ type: 'nodebuffer' }));
 
+  // An OpenDocument Presentation with two slides.
+  await buildOdp();
+
   // --- Kindle books --------------------------------------------------------
   const KINDLE_HTML = [
     '<html><head><title>Sample</title><style>body{color:red}</style></head><body>',
@@ -582,4 +657,4 @@ async function buildFixtures() {
 }
 
 
-module.exports = { ROOT, FIX, OUT, REMUX, DISC, RELEASE_SRT, LAYOUT, buildFixtures, ffmpeg, buildDsf, buildMobi, mobiPart, assemblePdb, buildComboMobi };
+module.exports = { ROOT, FIX, OUT, REMUX, DISC, RELEASE_SRT, LAYOUT, buildFixtures, ffmpeg, buildDsf, buildPsd, XPM_SAMPLE, buildOdp, buildMobi, mobiPart, assemblePdb, buildComboMobi };

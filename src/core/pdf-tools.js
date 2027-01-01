@@ -129,13 +129,13 @@ function runPdfcpu(cmd, args, cwd) {
  * qpdf exit codes: 0 clean, 2 errors, 3 warnings.
  */
 async function qpdfCheck(filePath) {
-  const target = requirePdf(filePath);
+  const target = path.resolve(requirePdf(filePath));
   const cmd = engine('qpdf', 'qpdf');
-  const dir = path.dirname(target);
   const name = baseName(target);
   let res;
   try {
-    res = await capture(cmd.cmd, [...cmd.preArgs, '--check', name], { cwd: dir });
+    // An absolute path cannot be read as an option; `--` ends qpdf's options.
+    res = await capture(cmd.cmd, [...cmd.preArgs, '--check', '--', target]);
   } catch (err) {
     log.warn('qpdf_check_failed', { error: (err && err.message) || String(err) });
     throw new Error(`Could not check "${name}"; the qpdf engine could not run on this build.`);
@@ -161,13 +161,13 @@ async function qpdfCheck(filePath) {
 
 /** Rebuild a damaged PDF into a new file. */
 async function qpdfRepair(payload) {
-  const target = requirePdf(payload && payload.path);
+  const target = path.resolve(requirePdf(payload && payload.path));
   const cmd = engine('qpdf', 'qpdf');
-  const output = outputFor(target, '-repaired', payload && payload.output);
+  const output = path.resolve(outputFor(target, '-repaired', payload && payload.output));
   const name = baseName(target);
   let res;
   try {
-    res = await capture(cmd.cmd, [...cmd.preArgs, target, output], { cwd: path.dirname(target) });
+    res = await capture(cmd.cmd, [...cmd.preArgs, '--', target, output]);
   } catch (err) {
     log.warn('qpdf_repair_failed', { error: (err && err.message) || String(err) });
     throw new Error(engineError(err, name, 'repair'));
@@ -191,17 +191,17 @@ async function qpdfRepair(payload) {
 
 /** Remove a password from a PDF, given the open password or the owner one. */
 async function qpdfDecrypt(payload) {
-  const target = requirePdf(payload && payload.path);
+  const target = path.resolve(requirePdf(payload && payload.path));
   const cmd = engine('qpdf', 'qpdf');
-  const output = outputFor(target, '-unlocked', payload && payload.output);
+  const output = path.resolve(outputFor(target, '-unlocked', payload && payload.output));
   const password = String((payload && payload.password) || '');
   const name = baseName(target);
   const args = [...cmd.preArgs];
   if (password) args.push(`--password=${password}`);
-  args.push('--decrypt', target, output);
+  args.push('--decrypt', '--', target, output);
   let res;
   try {
-    res = await capture(cmd.cmd, args, { cwd: path.dirname(target) });
+    res = await capture(cmd.cmd, args);
   } catch (err) {
     log.warn('qpdf_decrypt_failed', { error: (err && err.message) || String(err) });
     throw new Error(`Could not remove the password from "${name}"; try again.`);
@@ -224,13 +224,13 @@ async function qpdfDecrypt(payload) {
 
 /** Rewrite a PDF for fast web viewing (linearized). */
 async function qpdfLinearize(payload) {
-  const target = requirePdf(payload && payload.path);
+  const target = path.resolve(requirePdf(payload && payload.path));
   const cmd = engine('qpdf', 'qpdf');
-  const output = outputFor(target, '-linearized', payload && payload.output);
+  const output = path.resolve(outputFor(target, '-linearized', payload && payload.output));
   const name = baseName(target);
   let res;
   try {
-    res = await capture(cmd.cmd, [...cmd.preArgs, '--linearize', target, output], { cwd: path.dirname(target) });
+    res = await capture(cmd.cmd, [...cmd.preArgs, '--linearize', '--', target, output]);
   } catch (err) {
     log.warn('qpdf_linearize_failed', { error: (err && err.message) || String(err) });
     throw new Error(engineError(err, name, 'linearize'));
@@ -271,19 +271,19 @@ function pdfcpuError(err, name, action) {
 
 /** Add a text watermark or stamp. */
 async function pdfcpuWatermark(payload) {
-  const target = requirePdf(payload && payload.path);
+  const target = path.resolve(requirePdf(payload && payload.path));
   const cmd = engine('pdfcpu', 'pdfcpu');
   const text = String((payload && payload.text) || '').trim();
   const kind = payload && payload.kind === 'stamp' ? 'stamp' : 'watermark';
   if (!text) throw new Error(kind === 'stamp' ? 'Type the stamp text first.' : 'Type the watermark text first.');
   if (text.length > 200) throw new Error('Keep the watermark text under 200 characters.');
   const dir = path.dirname(target);
-  const output = outputFor(target, kind === 'stamp' ? '-stamped' : '-watermarked', payload && payload.output);
+  const output = path.resolve(outputFor(target, kind === 'stamp' ? '-stamped' : '-watermarked', payload && payload.output));
   const description =
     kind === 'stamp'
       ? 'pos:tr, scale:0.35 abs, op:0.6, rot:0'
       : 'diag:1, scale:0.5 rel, op:0.25';
-  const args = [kind, 'add', '--mode', 'text', '--', text, description, baseName(target), output];
+  const args = [kind, 'add', '--mode', 'text', '--', text, description, target, output];
   try {
     await runPdfcpu(cmd, args, dir);
   } catch (err) {
@@ -297,13 +297,13 @@ async function pdfcpuWatermark(payload) {
 
 /** Add password protection (AES-256). */
 async function pdfcpuEncrypt(payload) {
-  const target = requirePdf(payload && payload.path);
+  const target = path.resolve(requirePdf(payload && payload.path));
   const cmd = engine('pdfcpu', 'pdfcpu');
   const userPassword = String((payload && payload.userPassword) || '');
   const ownerPassword = String((payload && payload.ownerPassword) || '') || userPassword;
   if (!ownerPassword) throw new Error('Type a password to lock the PDF.');
   const dir = path.dirname(target);
-  const output = outputFor(target, '-locked', payload && payload.output);
+  const output = path.resolve(outputFor(target, '-locked', payload && payload.output));
   const args = [
     'encrypt',
     '--upw',
@@ -316,7 +316,7 @@ async function pdfcpuEncrypt(payload) {
     'aes',
     '--key',
     '256',
-    baseName(target),
+    target,
     output,
   ];
   try {
@@ -332,14 +332,14 @@ async function pdfcpuEncrypt(payload) {
 
 /** Remove password protection from a PDF. */
 async function pdfcpuDecrypt(payload) {
-  const target = requirePdf(payload && payload.path);
+  const target = path.resolve(requirePdf(payload && payload.path));
   const cmd = engine('pdfcpu', 'pdfcpu');
   const password = String((payload && payload.password) || '');
   const dir = path.dirname(target);
-  const output = outputFor(target, '-unlocked', payload && payload.output);
+  const output = path.resolve(outputFor(target, '-unlocked', payload && payload.output));
   const args = ['decrypt'];
   if (password) args.push('--upw', password);
-  args.push(baseName(target), output);
+  args.push(target, output);
   try {
     await runPdfcpu(cmd, args, dir);
   } catch (err) {
@@ -357,15 +357,16 @@ async function pdfcpuDecrypt(payload) {
 
 /** Export or import bookmarks as JSON. */
 async function pdfcpuBookmarks(payload) {
-  const target = requirePdf(payload && payload.path);
+  const target = path.resolve(requirePdf(payload && payload.path));
   const cmd = engine('pdfcpu', 'pdfcpu');
   const action = payload && payload.action === 'import' ? 'import' : 'export';
   const name = baseName(target);
   const dir = path.dirname(target);
   if (action === 'export') {
-    const file = String(payload && payload.file || '').trim() || uniquePath(path.join(dir, `${stemOf(target)}-bookmarks.json`));
+    const wanted = String(payload && payload.file || '').trim();
+    const file = wanted ? path.resolve(wanted) : uniquePath(path.join(dir, `${stemOf(target)}-bookmarks.json`));
     try {
-      await runPdfcpu(cmd, ['bookmarks', 'export', baseName(target), file], dir);
+      await runPdfcpu(cmd, ['bookmarks', 'export', target, file], dir);
     } catch (err) {
       log.warn('pdfcpu_bookmarks_failed', { error: (err && err.message) || String(err) });
       throw new Error(pdfcpuError(err, name, 'export the bookmarks of'));
@@ -374,8 +375,9 @@ async function pdfcpuBookmarks(payload) {
     if (!bytes) throw new Error(`Could not export the bookmarks of "${name}"; no file was written.`);
     return { ok: true, action, file, bytes };
   }
-  const json = String((payload && payload.file) || '').trim();
-  if (!json) throw new Error('Choose a bookmarks JSON file to import first.');
+  const rawJson = String((payload && payload.file) || '').trim();
+  if (!rawJson) throw new Error('Choose a bookmarks JSON file to import first.');
+  const json = path.resolve(rawJson);
   let jsonStat;
   try {
     jsonStat = fs.statSync(json);
@@ -385,9 +387,9 @@ async function pdfcpuBookmarks(payload) {
   if (!jsonStat.isFile() || path.extname(json).toLowerCase() !== '.json') {
     throw new Error('Bookmarks must be imported from a .json file.');
   }
-  const output = outputFor(target, '-bookmarked', payload && payload.output);
+  const output = path.resolve(outputFor(target, '-bookmarked', payload && payload.output));
   try {
-    await runPdfcpu(cmd, ['bookmarks', 'import', '--replace', baseName(target), json, output], dir);
+    await runPdfcpu(cmd, ['bookmarks', 'import', '--replace', target, json, output], dir);
   } catch (err) {
     log.warn('pdfcpu_bookmarks_failed', { error: (err && err.message) || String(err) });
     if (/invalid bookmark json|cannot unmarshal|parse bookmark/i.test(String((err && err.message) || err))) {
@@ -405,9 +407,9 @@ async function pdfcpuMerge(payload) {
   const cmd = engine('pdfcpu', 'pdfcpu');
   const paths = [...new Set((Array.isArray(payload && payload.paths) ? payload.paths : []).map((p) => String(p || '').trim()).filter(Boolean))];
   if (paths.length < 2) throw new Error('Choose at least two PDF files to merge.');
-  const checked = paths.map((p) => requirePdf(p));
+  const checked = paths.map((p) => path.resolve(requirePdf(p)));
   const first = checked[0];
-  const output = outputFor(first, '-merged', payload && payload.output);
+  const output = path.resolve(outputFor(first, '-merged', payload && payload.output));
   try {
     await runPdfcpu(cmd, ['merge', output, ...checked], path.dirname(first));
   } catch (err) {
@@ -421,16 +423,16 @@ async function pdfcpuMerge(payload) {
 
 /** Split a PDF into pieces of a chosen page span (one page each by default). */
 async function pdfcpuSplit(payload) {
-  const target = requirePdf(payload && payload.path);
+  const target = path.resolve(requirePdf(payload && payload.path));
   const cmd = engine('pdfcpu', 'pdfcpu');
   const span = Math.max(1, Math.min(500, Math.round(Number(payload && payload.span) || 1)));
   const dir = path.dirname(target);
   const wantedDir = String(payload && payload.outputDir || '').trim();
-  let outDir = wantedDir || path.join(dir, `${stemOf(target)}-split`);
+  let outDir = path.resolve(wantedDir || path.join(dir, `${stemOf(target)}-split`));
   outDir = uniquePath(outDir);
   await fsp.mkdir(outDir, { recursive: true }).catch(() => {});
   try {
-    await runPdfcpu(cmd, ['split', baseName(target), outDir, String(span)], dir);
+    await runPdfcpu(cmd, ['split', target, outDir, String(span)], dir);
   } catch (err) {
     log.warn('pdfcpu_split_failed', { error: (err && err.message) || String(err) });
     throw new Error(pdfcpuError(err, baseName(target), 'split'));

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none';" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; worker-src 'none'; media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none';" />
 <title>Omnicast</title>
 <link rel="stylesheet" href="styles.css" />
 <link rel="stylesheet" href="accessibility.css" />
@@ -14,11 +14,7 @@
     <header class="topbar">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="21" height="21">
-            <path d="M6 5h12l8 8v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
-            <path d="M11 19l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M16 14v9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
-          </svg>
+          <svg viewBox="0 0 32 32" width="21" height="21" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10.5h17"/><path d="M17 5.5l5 5-5 5"/><path d="M27 21.5H10"/><path d="M15 16.5l-5 5 5 5"/></g></svg>
         </div>
         <div class="brand-text">
           <strong>Omnicast</strong>
@@ -33,9 +29,7 @@
           <div class="nav-pop file-pop hidden" id="nav-file-menu" role="menu">
             <div class="file-pop-actions">
               <button role="menuitem" data-action="add-folder">Add a folder…</button>
-              <button role="menuitem" data-action="choose-output">Choose output folder…</button>
-              <button role="menuitem" data-action="clear">Clear the queue</button>
-              <button role="menuitem" data-action="quit">Quit Omnicast</button>
+              <button role="menuitem" data-action="open-output">Open output folder</button>
             </div>
             <div class="file-pop-head">
               <b>Files</b>
@@ -51,7 +45,7 @@
             <button role="menuitem" data-action="inspect">Inspect a file…</button>
             <div class="nav-sep"></div>
             <div class="nav-group" role="none">
-              <button class="nav-group-btn" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-controls="tools-grp-pdf">PDF &amp; pictures <span class="nav-meta"><span class="nav-count">6</span><span class="caret" aria-hidden="true">▸</span></span></button>
+              <button class="nav-group-btn" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-controls="tools-grp-pdf">PDF &amp; pictures <span class="nav-meta"><span class="nav-count">9</span><span class="caret" aria-hidden="true">▸</span></span></button>
               <div class="nav-sub hidden" id="tools-grp-pdf" role="group" aria-label="PDF and pictures">
                 <button role="menuitem" data-action="pdf">PDF toolkit…</button>
                 <button role="menuitem" data-t13="merge">Merge and split…</button>
@@ -75,7 +69,7 @@
               </div>
             </div>
             <div class="nav-group" role="none">
-              <button class="nav-group-btn" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-controls="tools-grp-text">Documents &amp; text <span class="nav-meta"><span class="nav-count">2</span><span class="caret" aria-hidden="true">▸</span></span></button>
+              <button class="nav-group-btn" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-controls="tools-grp-text">Documents &amp; text <span class="nav-meta"><span class="nav-count">3</span><span class="caret" aria-hidden="true">▸</span></span></button>
               <div class="nav-sub hidden" id="tools-grp-text" role="group" aria-label="Documents and text">
                 <button role="menuitem" data-action="totext">Documents → text…</button>
                 <button role="menuitem" data-t15="ocr">OCR text from pictures and scans…</button>
@@ -108,6 +102,8 @@
         <div class="nav-item">
           <button class="nav-btn" id="nav-view" aria-haspopup="true" aria-expanded="false">View <span class="caret" aria-hidden="true">▾</span></button>
           <div class="nav-pop hidden" id="nav-view-menu" role="menu">
+            <button role="menuitemcheckbox" aria-checked="false" data-action="compact-rows" id="view-compact-rows">Compact rows</button>
+            <div class="nav-sep"></div>
             <button role="menuitem" data-action="zoom-in">Zoom in <kbd>Ctrl +</kbd></button>
             <button role="menuitem" data-action="zoom-out">Zoom out <kbd>Ctrl −</kbd></button>
             <button role="menuitem" data-action="zoom-reset">Actual size <kbd>Ctrl 0</kbd></button>
@@ -131,8 +127,8 @@
           </svg>
         </button>
         <button class="btn ghost" id="btn-formats-top" title="See every format Omnicast understands">Formats</button>
-        <button class="btn ghost" id="btn-settings" title="Settings, and what each part of Omnicast is for">Settings</button>
-        <button class="btn ghost" id="btn-about" title="Version and credits">About</button>
+        <button class="btn ghost" id="btn-settings" title="Preferences, tools and local data">Settings</button>
+        <button class="btn ghost" id="btn-about" title="Version, engines and privacy">About</button>
         <button class="btn primary" id="btn-add" title="Add files (Ctrl+O)">
           <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
             <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
@@ -240,8 +236,7 @@
               </svg>
             </div>
             <h2>Drop files here to convert</h2>
-            <p class="lead">Any mix of images, audio, video, documents, spreadsheets, ebooks, flight plans, sim configs, map packs and data files — Blu-ray and DVD clips included.</p>
-            <p class="drop-hint">…or <b>click anywhere in this panel</b> to browse</p>
+            <p class="lead">Any mix of images, audio, video, documents, spreadsheets, ebooks, text, subtitles, flight plans, sim configs, map packs and data files — Blu-ray and DVD clips included.</p>
 
             <div class="hero-stats">
               <div class="hero-stat">
@@ -252,14 +247,9 @@
                 <b id="engine-count">—</b>
                 <span>engines</span>
               </div>
-              <div class="hero-stat">
-                <b>0</b>
-                <span>uploads</span>
-              </div>
             </div>
 
             <p class="hint">Dropping a whole disc folder picks the main movie out of its BDMV/STREAM automatically.</p>
-            <p class="hint offline">Everything runs on this computer. Nothing is uploaded.</p>
           </div>
         </div>
 
@@ -327,7 +317,7 @@
         <div class="panel">
           <div class="panel-head">
             <h3>Activity</h3>
-            <button class="btn ghost small" id="btn-clear-log" title="Clear the activity log">Clear log</button>
+            <button class="btn ghost small" id="btn-clear-log" title="Clear the activity list">Clear activity</button>
           </div>
           <div class="log" id="log"></div>
         </div>
@@ -384,10 +374,7 @@
 
         <div class="update-error hidden" id="update-error"></div>
 
-        <p class="update-hint" id="update-hint">
-          Omnicast downloads the update, then closes, installs it and comes back by itself. Nothing is lost —
-          your queue and settings live for as long as the app is open.
-        </p>
+        <p class="update-hint" id="update-hint"></p>
       </div>
 
       <div class="update-actions">
@@ -415,7 +402,7 @@
           </div>
           <label class="check settings-check"><input type="checkbox" id="set-ask-save" /> Ask where to save before each batch</label>
           <div class="settings-row">
-            <label for="set-conflict">If a file already exists</label>
+            <label for="set-conflict">Default when a file already exists</label>
             <select class="select" id="set-conflict">
               <option value="rename">Add a number</option>
               <option value="overwrite">Overwrite it</option>
@@ -423,7 +410,7 @@
             </select>
           </div>
           <div class="settings-row">
-            <label for="set-image-quality">Image quality</label>
+            <label for="set-image-quality">Default image quality</label>
             <input class="input" id="set-image-quality" type="number" min="50" max="100" step="1" />
             <span class="hint">50–100</span>
           </div>
@@ -502,7 +489,7 @@
 
         <section class="settings-section">
           <h4>Updates and checks</h4>
-          <p class="hint" id="settings-update-hint">Omnicast updates itself and comes back by itself when an update is installed.</p>
+          <p class="hint" id="settings-update-hint">Updates are checked here. On Windows an update installs and reopens by itself; on a Mac, the new disk image opens for you to drag across.</p>
           <div class="settings-actions">
             <button class="btn" id="btn-settings-update">Check for updates</button>
             <button class="btn ghost" id="btn-settings-diagnostics">Run diagnostics</button>
@@ -511,7 +498,6 @@
 
         <section class="settings-section">
           <h4>Reset settings</h4>
-          <p class="hint">Put every setting on this page back to its default.</p>
           <div class="settings-actions">
             <button class="btn" id="btn-settings-reset">Reset to defaults</button>
           </div>
@@ -530,25 +516,21 @@
       <div class="modal-body">
         <div class="about-head">
           <div class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" width="26" height="26">
-              <path d="M6 5h12l8 8v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
-              <path d="M11 19l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M16 14v9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
-            </svg>
+            <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10.5h17"/><path d="M17 5.5l5 5-5 5"/><path d="M27 21.5H10"/><path d="M15 16.5l-5 5 5 5"/></g></svg>
           </div>
           <div>
             <strong>Omnicast</strong>
             <div class="hint" id="about-version">—</div>
           </div>
         </div>
-        <p>Convert files between formats, offline, on this computer. Built for people who keep a simulator, a photo library and an office folder on the same disk.</p>
+        <p>Convert files between formats, offline, on this computer.</p>
         <p class="hint" id="about-platform"></p>
-        <p class="hint">
-          Runs on FFmpeg, libvips, Chromium's print engine and a set of document readers. The DDS texture
-          reader is built in.
-        </p>
-        <p class="hint" id="about-update">Updates are built in. When an update installs, Omnicast restarts itself.</p>
-        <p class="hint" id="about-privacy"><strong>Privacy:</strong> Every file is converted on this computer and nothing is uploaded. There are no accounts, analytics or tracking. The only network connection is the update check (and an update you ask to download), made over HTTPS. Settings, presets, recent files and local error logs stay on this computer and can be cleared from Settings.</p>
+        <h4>Engines bundled with Omnicast</h4>
+        <table class="engine-table" id="about-engines">
+          <thead><tr><th>Engine</th><th>Component</th><th>Used for</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="hint" id="about-privacy"><strong>Privacy:</strong> Every file is converted on this computer and nothing is uploaded. There are no accounts, analytics or tracking, and the update check is the only network connection.</p>
       </div>
     </div>
   </div>
@@ -806,7 +788,7 @@
     <div class="modal-card wide-card">
       <div class="modal-head"><h2>Merge and split</h2><button class="btn ghost" data-t13-close="t13-merge-modal">Close</button></div>
       <div class="modal-body">
-        <p class="hint">Join several PDFs or images into one file, split a PDF by page ranges or pull out chosen pages, and cut an image into parts. The PDF toolkit keeps its own merge and rotate tools as well.</p>
+        <p class="hint">Join several PDFs or images into one file, split a PDF by page ranges or pull out chosen pages, and cut an image into parts.</p>
         <div class="settings-row"><label for="t13-merge-mode">What to do</label><select class="select" id="t13-merge-mode"><option value="join" selected>Join files into one PDF or image</option><option value="pdfsplit">Split or extract PDF pages</option><option value="imgsplit">Split an image into parts</option></select></div>
         <div class="t13-sub" data-t13-sub="join">
           <div class="modal-actions left"><button class="btn" id="t13-merge-add">Add files…</button><button class="btn ghost" id="t13-merge-clear">Clear list</button><span class="hint" id="t13-merge-count">No files chosen.</span></div>
@@ -946,7 +928,7 @@
               <div class="settings-row"><label for="t13-pdfedit-sig-text">Typed signature</label><input class="input" id="t13-pdfedit-sig-text" type="text" maxlength="120" placeholder="Type a name or note" /></div>
             </div>
             <canvas id="t13-pdfedit-sig-canvas" class="t13-canvas" width="360" height="110" aria-label="Draw a signature"></canvas>
-            <div class="modal-actions left"><button class="btn ghost small" id="t13-pdfedit-sig-clear">Clear drawing</button><span class="hint">Draw with the mouse or finger, or type above.</span></div>
+            <div class="modal-actions left"><button class="btn ghost small" id="t13-pdfedit-sig-clear">Clear drawing</button></div>
             <div class="tool-grid">
               <div class="settings-row"><label for="t13-pdfedit-sig-x">Left (%)</label><input class="input" id="t13-pdfedit-sig-x" type="number" min="0" max="99" value="62" /></div>
               <div class="settings-row"><label for="t13-pdfedit-sig-y">Top (%)</label><input class="input" id="t13-pdfedit-sig-y" type="number" min="0" max="99" value="82" /></div>
