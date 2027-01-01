@@ -227,15 +227,15 @@ function unrecognisedMessage(info) {
     return 'Disc images (.iso) cannot be read directly. Mount or open the image, then add the biggest clip from its BDMV/STREAM folder — or drop that folder in on its own.';
   }
   const NOPE = {
-    heic: 'HEIC/HEIF photos cannot be read here: the bundled image engine has no HEVC decoder. Save or export the photo as JPEG or PNG first.',
-    heif: 'HEIC/HEIF photos cannot be read here: the bundled image engine has no HEVC decoder. Save or export the photo as JPEG or PNG first.',
-    jxl: 'JPEG XL (.jxl) cannot be read here: neither bundled engine has a JPEG XL codec. Convert it to PNG or JPEG in another tool first.',
+    heic: 'The HEIC/HEIF photo could not be read; it may be damaged or incomplete. Try another copy, or export it as JPEG or PNG first.',
+    heif: 'The HEIC/HEIF photo could not be read; it may be damaged or incomplete. Try another copy, or export it as JPEG or PNG first.',
+    jxl: 'JPEG XL (.jxl) can be written here, but this build cannot read a .jxl file. Convert it to PNG or JPEG in another tool first.',
     dng: 'Camera raw files cannot be read here: no raw developer is bundled. Export the photo as TIFF or JPEG from your camera software first.',
     cr2: 'Camera raw files cannot be read here: no raw developer is bundled. Export the photo as TIFF or JPEG from your camera software first.',
     cr3: 'Camera raw files cannot be read here: no raw developer is bundled. Export the photo as TIFF or JPEG from your camera software first.',
     nef: 'Camera raw files cannot be read here: no raw developer is bundled. Export the photo as TIFF or JPEG from your camera software first.',
     arw: 'Camera raw files cannot be read here: no raw developer is bundled. Export the photo as TIFF or JPEG from your camera software first.',
-    ape: "Monkey's Audio (.ape) cannot be read here: ffmpeg can decode it, but this build of the app cannot produce one to verify against, so it is not offered.",
+    ape: "Monkey's Audio (.ape) is not supported here. Convert it to WAV or FLAC with another tool first.",
     dff: 'DSDIFF (.dff) cannot be read here: the bundled ffmpeg has no DSDIFF reader. A .dsf file works.',
     cbr: 'RAR comic archives (.cbr) cannot be read here: unrar is not bundled. Unpack it and add the folder, or save it as .cbz.',
     rar: 'RAR archives cannot be read here: unrar is not bundled.',

@@ -12,8 +12,8 @@ const F = require('./formats');
  * each do one job well.
  */
 
-const IMAGE_RASTER = ['png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff', 'tga', 'ppm', 'pgm', 'pbm', 'ico', 'exr', 'hdr'];
-const IMAGE_WRITABLE = ['png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff', 'tga', 'ppm', 'pgm', 'pbm', 'exr', 'hdr'];
+const IMAGE_RASTER = ['png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff', 'tga', 'ppm', 'pgm', 'pbm', 'ico', 'exr', 'hdr', 'jp2', 'pcx', 'qoi', 'sgi', 'ras', 'xbm', 'xpm', 'xwd', 'dpx', 'jls', 'pfm', 'wbmp', 'fits', 'psd', 'apng'];
+const IMAGE_WRITABLE = ['png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff', 'tga', 'ppm', 'pgm', 'pbm', 'exr', 'hdr', 'jp2', 'pcx', 'qoi', 'sgi', 'ras', 'xbm', 'xwd', 'dpx', 'jls', 'pfm', 'wbmp', 'fits'];
 // Rasters libvips can decode. Everything else is normalised through ffmpeg
 // before the sharp-backed engines touch it.
 const IMAGE_SHARP_READ = ['png', 'jpg', 'webp', 'avif', 'heic', 'gif', 'tiff', 'bmp', 'svg'];
@@ -31,7 +31,8 @@ const SIM_OUT = ['json', 'xml', 'csv', 'tsv', 'md', 'html', 'txt', 'yaml', 'ini'
 const MARKUP = ['html', 'md', 'txt'];
 const SUBTITLE = F.SUBTITLES;
 // Subtitle tracks that can be pulled out of a movie file. The bitmap ones
-// (PGS, DVD) need OCR, which is not bundled, so only text tracks are offered.
+// (PGS, DVD) need subtitle OCR, which is not built in, so only text tracks are
+// offered.
 const SUB_EXTRACT = ['srt', 'vtt'];
 const SHEET = ['xlsx'];
 // Rasters the bundled OCR engine can read: every picture except the source-only
@@ -116,6 +117,7 @@ const EDGES = [
   { engine: 'odfread', from: ['odt'], to: MARKUP },
   { engine: 'odfwrite', from: MARKUP, to: ['odt'] },
   { engine: 'odfread', from: ['ods'], to: ['csv', 'tsv', 'json', 'md', 'html'] },
+  { engine: 'odfread', from: ['odp'], to: MARKUP },
   { engine: 'odfwrite', from: ['csv', 'tsv', 'json'], to: ['ods'] },
 
   // --- rtf -----------------------------------------------------------------
@@ -295,7 +297,12 @@ function transformEngine(fmt, platform = process.platform) {
   // rewritten as itself, so it must not be offered that way either.
   if (meta.readOnly) return null;
   if (meta.unsupported) return null;
-  if (meta.cat === 'image') return fmt === 'svg' ? null : 'sharp';
+  if (meta.cat === 'image') {
+    if (fmt === 'svg') return null;
+    // Newer raster formats that libvips cannot open are re-encoded by the same
+    // ffmpeg path that wrote them.
+    return F.SHARP_IN.has(fmt) ? 'sharp' : 'ffmpeg';
+  }
   if (meta.cat === 'audio' || meta.cat === 'video') return 'ffmpeg';
   // Re-writing a text file as itself is how an encoding or line-ending change
   // is made: same format, different bytes.
@@ -346,7 +353,7 @@ function explain(src, dst) {
     'audio:doc': 'There is no way to express sound as a document.',
     'audio:data': 'Sound is not structured records.',
     'image:audio': 'A still image carries no audio track.',
-    'image:data': 'An image is not tabular data. Try OCR-free extraction with a dedicated tool.',
+    'image:data': 'An image is not tabular data.',
     'video:data': 'Video is not tabular data.',
     'data:audio': 'Records cannot be turned into sound.',
     'data:video': 'Records cannot be turned into video.',

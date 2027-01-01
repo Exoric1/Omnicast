@@ -4,9 +4,10 @@ const { app, shell } = require('electron');
 const fsp = require('fs/promises');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { Readable } = require('stream');
 const { execFile } = require('child_process');
-const { isAllowedFeedUrl, feedPolicyReason } = require('../core/feed-policy');
+const { LOOPBACK, isAllowedFeedUrl, feedPolicyReason } = require('../core/feed-policy');
 const fileLog = require('../core/log');
 const { lastResort } = require('../core/plain-error');
 
@@ -221,6 +222,16 @@ function feedOverride() {
   return raw && raw.trim() ? raw.trim() : null;
 }
 
+/** True only for a loopback test server address. */
+function isLoopbackFeed(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    return (u.protocol === 'https:' || u.protocol === 'http:') && LOOPBACK.has(String(u.hostname).toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 function devConfigForced() {
   return Boolean(feedOverride()) || process.env.OMNICAST_UPDATE_DEV_CONFIG === '1';
 }
@@ -279,12 +290,22 @@ function isReservedAddress(url) {
 async function resolveFeed() {
   const override = feedOverride();
   if (override) {
-    // The test override may point at a loopback HTTP server. It is never set in
-    // a shipped app, and any other non-HTTPS address is refused.
-    if (isAllowedFeedUrl(override, { allowLoopbackHttp: true })) {
+    // Outside a packaged build the test override may point at a local server
+    // (plain HTTP loopback) or any HTTPS address. A shipped build accepts only
+    // a loopback address, so an environment variable cannot redirect a real
+    // installation to another server.
+    const accepted = app.isPackaged
+      ? isLoopbackFeed(override)
+      : isAllowedFeedUrl(override, { allowLoopbackHttp: true });
+    if (accepted) {
       return { url: override, source: 'environment', configured: true };
     }
-    fileLog.warn('update_source_refused', { reason: feedPolicyReason(override, { allowLoopbackHttp: true }) });
+    fileLog.warn('update_source_refused', {
+      reason:
+        app.isPackaged && !isLoopbackFeed(override)
+          ? 'A packaged build accepts a test source only on the loopback interface.'
+          : feedPolicyReason(override, { allowLoopbackHttp: true }),
+    });
   }
 
   const built = await readBuildFeed();
@@ -607,6 +628,58 @@ function macDmgUrl(version) {
   return `${base}Omnicast-${version}-mac-${MAC_ARCH}.dmg`;
 }
 
+/** Pull the sha512 for one file out of a latest-mac.yml manifest. */
+function manifestSha512(text, fileName) {
+  const blocks = String(text || '').split(/\n(?=\s*-\s+url:)/);
+  for (const block of blocks) {
+    const url = ((block.match(/^\s*-?\s*url:\s*(.+)$/m) || [])[1] || '').trim().replace(/^['"]|['"]$/g, '');
+    if (path.basename(url) !== fileName) continue;
+    const sha = ((block.match(/^\s+sha512:\s*(.+)$/m) || [])[1] || '').trim().replace(/^['"]|['"]$/g, '');
+    if (sha) return sha;
+  }
+  return '';
+}
+
+/** Read the published checksum for the disk image from the release manifest. */
+async function expectedMacChecksum(fileName, allowLoopbackHttp) {
+  const base = activeFeed.url.endsWith('/') ? activeFeed.url : `${activeFeed.url}/`;
+  const manifestUrl = `${base}latest-mac.yml`;
+  if (!isAllowedFeedUrl(manifestUrl, { allowLoopbackHttp })) {
+    throw new Error('The update details cannot be read from this update source.');
+  }
+  let res;
+  try {
+    res = await fetch(manifestUrl, { redirect: 'follow' });
+  } catch {
+    throw new Error('The update details could not be read from the update server. Check your internet connection, then try again.');
+  }
+  if (!isAllowedFeedUrl(res.url || manifestUrl, { allowLoopbackHttp })) {
+    try {
+      await res.body?.cancel?.();
+    } catch {
+      /* already closed */
+    }
+    throw new Error('The update details were redirected to an address that is not allowed.');
+  }
+  if (!res.ok) throw new Error(`The release server answered HTTP ${res.status} for the update details.`);
+  const expected = manifestSha512(await res.text(), fileName);
+  if (!expected) {
+    throw new Error('The update details did not give a checksum for the disk image, so the update was not downloaded.');
+  }
+  return expected;
+}
+
+/** A path in Downloads that does not replace a file already there. */
+function uniqueDownloadPath(dir, fileName) {
+  const ext = path.extname(fileName);
+  const stem = fileName.slice(0, fileName.length - ext.length);
+  let candidate = path.join(dir, fileName);
+  for (let n = 2; fs.existsSync(candidate) && n < 100; n += 1) {
+    candidate = path.join(dir, `${stem} (${n})${ext}`);
+  }
+  return candidate;
+}
+
 /**
  * Download the disk image into Downloads, reporting the same progress a Windows
  * download reports, so the same window and the same pill describe it.
@@ -617,7 +690,9 @@ async function downloadMacDmg(version) {
   if (!isAllowedFeedUrl(url, { allowLoopbackHttp })) {
     throw new Error(feedPolicyReason(url, { allowLoopbackHttp }) || 'The update source is not allowed.');
   }
-  const target = path.join(app.getPath('downloads'), `Omnicast-${version}-mac-${MAC_ARCH}.dmg`);
+  const fileName = `Omnicast-${version}-mac-${MAC_ARCH}.dmg`;
+  const expected = await expectedMacChecksum(fileName, allowLoopbackHttp);
+  const target = uniqueDownloadPath(app.getPath('downloads'), fileName);
 
   const res = await fetch(url, { redirect: 'follow' });
   if (!isAllowedFeedUrl(res.url || url, { allowLoopbackHttp })) {
@@ -628,7 +703,7 @@ async function downloadMacDmg(version) {
     }
     throw new Error('The update download was redirected to an address that is not allowed.');
   }
-  if (!res.ok) throw new Error(`The release server answered HTTP ${res.status} for ${path.basename(target)}.`);
+  if (!res.ok) throw new Error(`The release server answered HTTP ${res.status} for ${fileName}.`);
   if (!res.body) throw new Error('The release server sent no file.');
 
   const total = Number(res.headers.get('content-length')) || 0;
@@ -636,25 +711,32 @@ async function downloadMacDmg(version) {
 
   let transferred = 0;
   let lastPaint = 0;
+  const hash = crypto.createHash('sha512');
   const out = fs.createWriteStream(target);
-  await new Promise((resolve, reject) => {
-    const body = Readable.fromWeb(res.body);
-    body.on('data', (chunk) => {
-      transferred += chunk.length;
-      const now = Date.now();
-      if (now - lastPaint < 200) return;
-      lastPaint = now;
-      set({
-        percent: total ? Math.min(99, (transferred / total) * 100) : 0,
-        transferred,
-        total,
+  try {
+    await new Promise((resolve, reject) => {
+      const body = Readable.fromWeb(res.body);
+      body.on('data', (chunk) => {
+        transferred += chunk.length;
+        hash.update(chunk);
+        const now = Date.now();
+        if (now - lastPaint < 200) return;
+        lastPaint = now;
+        set({
+          percent: total ? Math.min(99, (transferred / total) * 100) : 0,
+          transferred,
+          total,
+        });
       });
+      body.on('error', reject);
+      out.on('error', reject);
+      out.on('finish', resolve);
+      body.pipe(out);
     });
-    body.on('error', reject);
-    out.on('error', reject);
-    out.on('finish', resolve);
-    body.pipe(out);
-  });
+  } catch (err) {
+    fs.rmSync(target, { force: true });
+    throw err;
+  }
 
   const size = fs.statSync(target).size;
   if (!size) {
@@ -664,6 +746,11 @@ async function downloadMacDmg(version) {
   if (total && size !== total) {
     fs.rmSync(target, { force: true });
     throw new Error(`The download stopped at ${size} of ${total} bytes.`);
+  }
+  const actual = hash.digest('base64');
+  if (actual !== expected) {
+    fs.rmSync(target, { force: true });
+    throw new Error('The downloaded update did not match its published checksum, so it was removed. Try again.');
   }
 
   log('info', `Downloaded ${path.basename(target)} (${(size / 1048576).toFixed(1)} MB) into Downloads.`);

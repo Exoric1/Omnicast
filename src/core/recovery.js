@@ -109,16 +109,22 @@ function read(userDataDir) {
 async function cleanupStale(loaded) {
   const os = require('os');
   const tmpRoot = loaded?.header?.tempRoot;
+  let root = null;
   if (typeof tmpRoot === 'string' && path.basename(tmpRoot).startsWith('omnicast-')) {
     const rel = path.relative(os.tmpdir(), tmpRoot);
     if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
-      await fsp.rm(tmpRoot, { recursive: true, force: true }).catch(() => {});
+      root = path.resolve(tmpRoot);
+      await fsp.rm(root, { recursive: true, force: true }).catch(() => {});
     }
   }
+  // Scratch files are only removed when they sit inside the journal's own
+  // temp root, so a tampered journal cannot point the cleaner at another file.
+  if (!root) return;
   for (const part of loaded?.parts || []) {
-    if (path.basename(part).startsWith('.omnicast-part-')) {
-      await fsp.rm(part, { force: true }).catch(() => {});
-    }
+    if (typeof part !== 'string' || !path.basename(part).startsWith('.omnicast-part-')) continue;
+    const rel = path.relative(root, path.resolve(part));
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) continue;
+    await fsp.rm(part, { force: true }).catch(() => {});
   }
 }
 

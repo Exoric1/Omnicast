@@ -7,29 +7,41 @@ engines. Drop in any mix of files, pick what you want them to become, and conver
 Everything runs locally: no uploads, no accounts, no API keys and no terminal.
 
 
-## What's new in 1.6.2
+## What's new in 1.7.0
 
-**Download 1.6.2:** [Omnicast v1.6.2 on GitHub](https://github.com/Exoric1/Omnicast/releases/tag/v1.6.2) — the Windows setup, the Mac disk image and both update manifests are on that release. The [latest release](https://github.com/Exoric1/Omnicast/releases/latest) link always serves the newest version.
+**Download 1.7.0:** [Omnicast v1.7.0 on GitHub](https://github.com/Exoric1/Omnicast/releases/tag/v1.7.0) — the Windows setup, the Mac disk image and both update manifests are on that release. The [latest release](https://github.com/Exoric1/Omnicast/releases/latest) link always serves the newest version.
 
-- **Four new offline tools.** **Metadata editor** reads, edits and strips photo,
-  video and PDF metadata with bundled ExifTool. **PDF repair and check** checks
-  structure, rebuilds a damaged PDF, removes an owner password and linearizes
-  with bundled qpdf. **PDF studio** adds watermarks, AES-256 locks, bookmarks,
-  merges and splits with bundled pdfcpu. **Text or Markdown → PDF** typesets a
-  styled PDF with bundled Typst. They sit in the existing Tools groups.
-- **New picture formats.** HEIC, HEIF and AVIF now work as inputs and outputs,
-  JPEG XL output uses libjxl, SVG to PNG prefers bundled resvg, and image
-  cleanup can shrink PNG files with bundled oxipng. Every new engine is bundled
-  for Windows and macOS, so it all works offline.
-- **Audio studio pitch and speed.** Change pitch in semitones and tempo from
-  0.25× to 4× with the bundled Rubber Band filter, keeping the other quality
-  intact.
-- **Settings button fix.** **Check for updates** in Settings now answers when
-  clicked, including when the app runs from source.
-- **Bigger download.** The bundled engines make the installer larger: about
-  273 MB for Windows and about 319 MB for the Mac disk image.
-- **Nothing removed.** Every earlier tool, shortcut, setting and conversion
-  still works as before.
+- **143 formats, 35 of them new.** 141 formats work on Windows and 132 on Mac.
+  New pictures: JPEG 2000, PCX, QOI, SGI, Sun raster, XBM, XPM, XWD, DPX,
+  JPEG-LS, PFM, WBMP, FITS, Photoshop PSD and animated PNG. New audio: Matroska
+  audio, Wave64, Creative Voice, DTS, SBC, SoX, MMF, IRCAM and Dolby TrueHD. New
+  video: NUT, SWF, motion JPEG, Id RoQ, H.261, H.263, MPEG-1 video, GXF and
+  DNxHD. Documents add OpenDocument Presentation (read) and text adds MicroDVD
+  subtitles. Each format is proven with a real conversion.
+- **Useful menus, no dead items.** **File** now opens a folder, opens the output
+  folder and shows the Files list. **View** carries **Compact rows** (a denser
+  queue for large batches), zoom in, zoom out, actual size and full screen. The
+  duplicate Choose output folder, Clear the queue and Quit entries are gone.
+  F11 now opens full screen, and Ctrl+Shift+O chooses the output folder.
+- **One way to do each thing.** The Add files button appears only once files
+  are queued, so the empty panel is the only place to add the first file. The
+  toolbar If a file exists, image quality and text encoding controls are
+  per-batch overrides; Settings keeps the saved defaults. About lists every
+  bundled engine, from ExifTool, qpdf, pdfcpu, Typst, libheif, oxipng, resvg,
+  Rubber Band and libjxl to Tesseract, 7-Zip and FFmpeg.
+- **Text corrections.** Removed stale claims and filler text across the app and
+  this README. Fixed the tool counts, the update wording for Mac, the false
+  messages about HEIC, JPEG XL and OCR, and the engine list in About.
+- **New icon.** Two bold arrows pointing opposite ways on a blue-violet tile.
+  It replaces the old mark in the window, taskbar, installer, tray and the Mac
+  .icns.
+- **Security hardening.** The renderer now runs sandboxed. The hidden print
+  window may load only its own page. Open file refuses programs and scripts.
+  Screen capture records only the screen you chose. The Mac update verifies the
+  published checksum. Packaged builds accept the test feed override only on
+  localhost. Temp folders are safer and path checks are stricter.
+- **Nothing removed.** Every earlier tool, conversion, shortcut and setting
+  still works.
 
 
 **Installers:** [the latest release](https://github.com/Exoric1/Omnicast/releases/latest) — one release carries both platforms:
@@ -107,7 +119,7 @@ under the [MIT licence](#licence); bundled third-party engines keep their own te
 | --- | --- |
 | Settings, presets, recent files | `settings.json` in the app data folder: `%APPDATA%\Omnicast` on Windows, `~/Library/Application Support/Omnicast` on macOS |
 | Error and timing log | `logs/omnicast.log` in the app data folder, rotated at 512 KB with three old generations kept |
-| Caches | Inspect results and temporary conversion files in the app's cache and temp folders |
+| Caches | Chromium caches in the app data folder; file inspections are held in memory only, and temporary conversion files go in the temp folder |
 | Your files | Wherever you keep them; Omnicast writes converted files to the folder you choose |
 
 **Settings → Storage and privacy** shows the exact folders on this computer and has
@@ -145,23 +157,29 @@ scaling.
 
 ## What it converts
 
-106 formats across eight families. The Windows build keeps its full list; the Mac
-build hides Windows-only types (ICO, DDS and the flight-sim family) and adds Mac
-types (.icns, .plist). PowerPoint (.pptx) is read as a source on both. The real trick is that conversions can **chain**:
+143 formats across eight families: **141 on Windows and 132 on Mac**. The Windows
+build keeps its full list; the Mac build hides Windows-only types (ICO, DDS and
+the flight-sim family) and adds Mac types (.icns, .plist). PowerPoint (.pptx) is
+read as a source on both. The real trick is that conversions can **chain**:
 a `.docx` reaches `.pdf` by way of HTML, a `.csv` reaches `.jpg` by way of a
 typeset PDF page, and a `.pln` flight plan reaches PDF through an HTML table of its
 waypoints.
 
 | Family | Formats |
 | --- | --- |
-| **Images** | png, jpg, webp, avif, **heic**, **jxl**, gif, bmp, tiff, ico, svg, ppm, pgm, pbm, tga, **exr, hdr** |
-| **Audio** | mp3, wav, flac, ogg, opus, aac, m4a, m4b, wma, aiff, amr, mp2, ac3, eac3, au, **wv, tta, caf, spx, dsf** |
-| **Video** | mp4, webm, mkv, avi, mov, wmv, flv, m4v, ogv, ts, **m2ts**, mpg, 3gp, 3g2, vob, f4v, **divx**, **rm**, **asf**, **dv**, **mxf**, **wtv**, **y4m**, **m2v**, **h264**, **hevc**, **av1, vp9** |
-| **Documents** | pdf, docx, odt, ods, epub, rtf, **mobi, azw, azw3**, **cbz** |
-| **Data** | json, jsonl, csv, tsv, yaml, xml, toml, ini, properties, xlsx |
+| **Images** | png, jpg, webp, avif, **heic**, **jxl** (write), gif, bmp, tiff, ico, icns (Mac), svg, ppm, pgm, pbm, tga, **exr, hdr**, **jp2, pcx, qoi, sgi, ras, xbm, xpm, xwd, dpx, jls, pfm, wbmp, fits, psd, apng** |
+| **Audio** | mp3, wav, flac, ogg, opus, aac, m4a, m4b, wma, aiff, amr, mp2, ac3, eac3, au, **wv, tta, caf, spx, dsf**, **mka, w64, voc, dts, sbc, sox, mmf, ircam, thd** |
+| **Video** | mp4, webm, mkv, avi, mov, wmv, flv, m4v, ogv, ts, **m2ts**, mpg, 3gp, 3g2, vob, f4v, **divx**, **rm**, **asf**, **dv**, **mxf**, **wtv**, **y4m**, **m2v**, **h264**, **hevc**, **av1, vp9**, **nut, swf, mjpeg, roq, h261, h263, m1v, gxf, dnxhd** |
+| **Documents** | pdf, docx, odt, ods, **odp**, epub, rtf, **mobi, azw, azw3**, **cbz**, pptx (read) |
+| **Data** | json, jsonl, csv, tsv, yaml, xml, plist (Mac), toml, ini, properties, xlsx |
 | **Map packs** | **mappack** |
 | **Flight simulator** | pln, flt, fxml, cfg, kneeboard, locPak, dds, and the compiled bgl / spb / aig (recognised and refused by name) |
-| **Text** | txt, md, html, srt, vtt, **ass, sbv, lrc, smi** |
+| **Text** | txt, md, html, srt, vtt, **ass, sbv, lrc, smi, sub** |
+
+A few formats are sources only: .dsf, .dds, .cbz, .pptx, .psd, .xpm and .apng
+are read but not written. JPEG XL (.jxl) is written only. `mxf` and `m2ts` are
+listed once; `mts`, `m2t`, `rmvb`, `ssa`, `ndjson`, `j2k`, `jpegls`, `truehd`
+and `mjpg` are accepted as the same formats.
 
 ### Flight simulator files
 
@@ -183,9 +201,6 @@ MSFS, FSX and Prepar3D users get their own family:
 * **`.bgl`, `.spb` and `.aig`** are compiled binaries. They are recognised as such
   and refused in a sentence that says what they are, rather than appearing as an
   unknown file.
-
-`.mts`, `.m2t`, `.rmvb`, `.ssa` and `.ndjson` are accepted as the same formats as
-`.m2ts`, `.rm`, `.ass` and `.jsonl`.
 
 ### Formats that were checked and are deliberately **not** listed
 
@@ -271,19 +286,22 @@ what keeps a book's stylesheets out of its text.
 - **Frames become a movie.** Drop a run of pictures and press *Images → video*:
   they are sorted by name (numerically, so frame 10 follows frame 9), and become
   one clip at the frame rate in the options panel.
-- **Quick actions.** Two more buttons appear when a video is queued: *Pull audio*
-  sets it to MP3, and *Frames* sets it to a PNG sequence.
+- **Quick actions.** *Pull audio* and *Frames* appear when a video is queued;
+  *Pull audio* sets it to MP3 and *Frames* to a PNG sequence.
 
 ### Audio the encoders really have
 
-WavPack (`.wv`), True Audio (`.tta`), Apple CAF (`.caf`) and Speex (`.spx`)
-convert both ways. `.dsf` (DSD) is a **source only**: the bundled ffmpeg decodes
-it, but it has no DSD encoder, so a DSD file is never offered as a target.
+WavPack (`.wv`), True Audio (`.tta`), Apple CAF (`.caf`), Speex (`.spx`), Matroska
+audio (`.mka`), Wave64 (`.w64`), Creative Voice (`.voc`), DTS, SBC, SoX, MMF,
+IRCAM and Dolby TrueHD (`thd`) convert both ways. `.dsf` (DSD) is a **source
+only**: the bundled ffmpeg decodes it, but it has no DSD encoder, so a DSD file
+is never offered as a target.
 
 ### Subtitles
 
-`.srt`, `.vtt`, `.ass`/`.ssa`, `.sbv` (SubViewer), `.lrc` (lyrics) and `.smi`
-(SAMI) all convert to each other and to text, Markdown, HTML and PDF. ASS is
+`.srt`, `.vtt`, `.ass`/`.ssa`, `.sbv` (SubViewer), `.lrc` (lyrics), `.smi`
+(SAMI) and `.sub` (MicroDVD) all convert to each other and to text, Markdown,
+HTML and PDF. ASS is
 parsed properly: the events table is read through its own `Format:` line, the
 text field keeps its commas, `{\an8}`-style override blocks are dropped and
 `\N` becomes a line break. Writing ASS produces a real style table.
@@ -291,7 +309,7 @@ text field keeps its commas, `{\an8}`-style override blocks are dropped and
 A movie can hand over the subtitle track it is carrying: `film.mkv → film.srt`.
 The track is copied out, not guessed. A picture track (PGS on a Blu-ray, DVD
 subpictures) is refused by name, because turning those into text needs subtitle
-OCR, which is not part of this app.
+OCR, which is not built in.
 
 `.srt` and `.vtt` convert to each other and to text, Markdown, HTML and PDF.
 Scene-release subtitles from the usual places arrive with CRLF endings, ASS
@@ -373,11 +391,15 @@ src/
     validate.js       IPC payload validation and path checks
     feed-policy.js    HTTPS-only update feed policy (loopback HTTP for tests only)
     bins.js           locates bundled ffmpeg/ffprobe, asar-aware
-    extras.js         locates the bundled qpdf, pdfcpu, typst, oxipng, resvg and ExifTool engines
+    extras.js         locates the bundled qpdf, pdfcpu, typst, oxipng, resvg, ExifTool and libheif engines
     exif.js           ExifTool: read, edit and strip metadata
     pdf-tools.js      qpdf repair/check/unlock/linearize and pdfcpu watermark/stamp/lock/bookmarks/merge/split
     typst.js          text or Markdown to a styled PDF
-    images-extra.js   HEIC output, JXL output, resvg SVG to PNG and oxipng shrinking
+    images-extra.js   HEIC read/write, JXL output, resvg SVG to PNG and oxipng shrinking
+    ocr.js            Tesseract OCR for pictures and scanned PDFs
+    image-cleanup.js  background removal, upscaling and PNG shrinking
+    recovery.js       resumes or cleans up interrupted batches safely
+    media-tags.js     music tag read/write
     util.js           temp space, child processes, progress parsing
     engines/
       ffmpeg.js       audio, video, raster images
@@ -386,18 +408,23 @@ src/
       office.js       Word, Excel, EPUB, RTF
       kindle.js       MOBI / AZW / AZW3 bodies, HUFF-CDIC and PalmDOC decoding
       archive.js      map packs: index a pack, unpack it, or bundle a file into one
-      data.js         JSON/CSV/YAML/XML/TOML/INI <-> one normal form
+      dds.js          built-in DDS texture decoder
+      data.js         JSON/CSV/YAML/XML/TOML/INI/plist <-> one normal form
       text.js         Markdown, HTML, plain text, subtitles
-      index.js        the engine registry
+      index.js        the engine registry and friendly engine names
   main/
     index.js          window, IPC, menu, lifecycle
     printer.js        HTML -> PDF via Chromium's real print engine
     update.js         in-app updates: check, download, install, relaunch
     extras.js         IPC for the extra engine tools
+    everyday.js       IPC for the everyday tools
+    tools13.js        IPC for the extra tool panels
+    tools15.js        IPC for OCR, watch folders, subtitles, tags and image cleanup
+    cli.js            the headless command line
     doctor.js         diagnostics
     preload.js        the (deliberately small) bridge to the renderer
   renderer/
-    index.html, styles.css, accessibility.css, app.js
+    index.html, styles.css, accessibility.css, app.js, tools13.js, tools15.js, extras.js
 scripts/              checks, fixtures, icons, preview and release tooling
 test/                 node:test unit tests for formats, routing, conversion, validation and support modules
 .github/workflows/    ci.yml (tests + builds on push/PR) and release.yml (publishes a tag)
@@ -462,24 +489,27 @@ long it took — and, when something failed, a button that opens
 ### The window's own menu
 
 The system menu bar is gone. **File**, **Tools** and **View** sit in the app's own
-header, in the same theme as everything else. **File** carries add a folder, choose
-an output folder, clear the queue and quit, plus a **Files** tab that shows each
-loaded file's real name, size, type, a preview or thumbnail where possible, and a
-short list of what it can become. **Tools** starts with **Inspect a file**, then five
-short group buttons: **PDF & pictures**, **Batch & convert**, **Documents & text**,
-**Media**, and **Files & safety**. A click on a group opens its tools in place, and
-only one group is open at a time, so the menu stays short. **View** carries zoom and
-full screen; **Formats** stays a button on the top bar, and **Settings** and **About**
-are buttons beside it. When a menu, the queue, Settings or any tool panel is taller
-than the window, it scrolls so every item stays reachable, even in a short window or
-at high display scaling.
+header, in the same theme as everything else. **File** carries **Add a folder…**,
+**Open output folder** and a **Files** tab that shows each loaded file's real name,
+size, type, a preview or thumbnail where possible, and a short list of what it can
+become. **Tools** starts with **Inspect a file**, then five short group buttons:
+**PDF & pictures**, **Batch & convert**, **Documents & text**, **Media**, and
+**Files & safety**. A click on a group opens its tools in place, and only one
+group is open at a time, so the menu stays short. **View** carries **Compact rows**
+(a denser queue for large batches, remembered between launches), zoom in, zoom
+out, actual size and full screen. **Formats** stays a button on the top bar, and
+**Settings** and **About** are buttons beside it. When a menu, the queue, Settings
+or any tool panel is taller than the window, it scrolls so every item stays
+reachable, even in a short window or at high display scaling.
 
 On macOS the platform menu bar stays, because that is where a Mac user looks for
-those. The two menus drive the same functions.
+those. It carries the same actions, plus the standard Edit menu.
 
-Hotkeys still work: <kbd>Ctrl</kbd>+<kbd>O</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>,
-<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>,
-<kbd>Ctrl</kbd>+<kbd>I</kbd> to inspect the focused file, and <kbd>Ctrl</kbd>+<kbd>+</kbd> /
+Hotkeys: <kbd>Ctrl</kbd>+<kbd>O</kbd> to add files,
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> to choose the output folder,
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> to add a folder,
+<kbd>Ctrl</kbd>+<kbd>Enter</kbd> to convert, <kbd>Ctrl</kbd>+<kbd>I</kbd> to inspect
+the focused file, <kbd>F11</kbd> for full screen, and <kbd>Ctrl</kbd>+<kbd>+</kbd> /
 <kbd>Ctrl</kbd>+<kbd>−</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> to zoom.
 
 ### Folders and presets
@@ -497,21 +527,22 @@ Hotkeys still work: <kbd>Ctrl</kbd>+<kbd>O</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kb
 
 ### Settings and About
 
-**Settings** holds the preferences the app actually obeys, saved between launches
-and applied as soon as they change: default output folder, ask where to save before
-a batch, what to do when a file already exists (add a number, overwrite, or ask),
-image quality, PDF compression (high, balanced or smallest), keep photo metadata
-(EXIF and GPS), text encoding and line endings, minimise to the tray, and whether
-to show the update prompt. **Storage and privacy** shows where local data lives and
+**Settings** holds the saved defaults, applied as soon as they change: default
+output folder, ask where to save before a batch, what to do when a file already
+exists (add a number, overwrite, or ask), default image quality, PDF compression
+(high, balanced or smallest), keep photo metadata (EXIF and GPS), default text
+encoding and line endings, minimise to the tray, and whether to show the update
+prompt. The controls in the toolbar and options panel are per-batch overrides and
+do not change these defaults. **Storage and privacy** shows where local data lives and
 lets you open or clear it (see [Privacy, local data and the error log](#privacy-local-data-and-the-error-log)).
 **Reset to defaults** puts preferences back. **Check for updates** and **Run
 diagnostics** stay; the old dependency status block is gone. When something is
 really missing, one warning still appears above the queue naming what is affected.
 
-**About** carries the app name, version and platform, the update note and a short
-privacy statement: files are converted on this computer, nothing is uploaded, and
-no accounts, analytics or personal data are collected. It no longer shows a
-Windows build number or an Electron version.
+**About** carries the app name, version, platform, the full list of bundled
+engines (with what each one is used for) and a short privacy statement: files are
+converted on this computer, nothing is uploaded, and no accounts, analytics or
+personal data are collected.
 
 ### File tab and conversion choices
 
@@ -560,8 +591,8 @@ work at once, so the window never freezes.
 
 ### Extra tool panels
 
-A second group in **Tools** adds 13 more panels. Each one has its own controls
-and defaults in **Settings → Extra tools**.
+A second group in **Tools** adds 14 more panels. Most take their saved defaults
+from **Settings → Extra tools**.
 
 * **Folder batch convert** (*Tools → Batch & convert → Folder batch convert…*). Point at a folder,
   pick an output format and convert every supported file inside. Choose
@@ -605,11 +636,13 @@ and defaults in **Settings → Extra tools**.
 * **Checksum** (*Tools → Files & safety → Checksum…*). Computes SHA-256 (and SHA-512, SHA-1 or
   MD5) for a file and compares it with a published value.
 
-### Tools added in 1.5.2
+### More tools: OCR, watch folders, subtitles, music tags and image cleanup
 
 * **OCR** (*Tools → Documents & text → OCR text from pictures and scans…*). Reads words from
   pictures, scans and image-only PDFs into readable text with the bundled
-  offline Tesseract engine and bundled English language data. Save results as
+  offline Tesseract engine and bundled English language data. Every picture
+  format the image engine can decode is accepted, including PSD, XPM, APNG and
+  HEIC. Save results as
   plain text or Markdown beside each file or in a chosen folder, see the text in
   the panel and copy it. A file that is not a picture or PDF, or a picture with
   no readable words, is reported plainly instead of writing an empty file.
@@ -636,9 +669,8 @@ and defaults in **Settings → Extra tools**.
   upscale pictures 2×, 3× or 4× with the Lanczos filter and optional gentle
   sharpening. Works offline with the bundled image engine, outputs PNG, JPEG,
   WebP or AVIF, shows how many pixels were cleared and previews the result.
-  Just like the image editor, the old **13 extra panels** and every earlier
-  conversion stay unchanged. Tick **Shrink PNG without quality loss** to run the
-  bundled oxipng on the result, or on its own, and see the size before and after.
+  Tick **Shrink PNG without quality loss** to run the bundled oxipng on the
+  result, or on its own, and see the size before and after.
 
 ### Extra engine tools
 
@@ -661,9 +693,9 @@ Four more panels use engines bundled for Windows and macOS, so they work offline
   Turn a `.txt` or `.md` file into a clean styled PDF with bundled Typst. Markdown
   headings, lists, bold, italic, links and code blocks are kept, with two styles.
 
-HEIC/HEIF and AVIF now work as real inputs and outputs in the picture tools and
-conversions. HEIC files are decoded offline (bundled libheif tools on Windows,
-` sips` on macOS), AVIF is read and written by the bundled image engine, HEIC
+HEIC/HEIF and AVIF work as real inputs and outputs in the conversions and the
+picture tools. HEIC files are decoded offline (bundled libheif tools on Windows,
+`sips` on macOS), AVIF is read and written by the bundled image engine, HEIC
 output uses bundled `heif-enc` on Windows or `sips` on macOS, and JPEG XL output
 uses libjxl compiled to WebAssembly. SVG to PNG prefers the bundled resvg, with
 sharp as a fallback when resvg is missing. Every engine that is absent from a
@@ -746,7 +778,8 @@ The only override is `OMNICAST_UPDATE_FEED`, which exists for the release tests 
 point a build at a local server. It is never set on a user's machine. Every feed
 must be HTTPS; the updater refuses plain HTTP except the loopback test server
 (`127.0.0.1` or `localhost`), and redirects are checked by the same HTTPS policy.
-Release builds and the default code path only ever use the HTTPS feed.
+In a packaged build the override is accepted only for the loopback test server;
+release builds and the default code path only ever use the HTTPS feed.
 
 Once the download finishes — and its checksum matches the one the release published
 — **it installs by itself** on Windows. There is no restart question: Omnicast closes,
@@ -771,7 +804,8 @@ pill. It differs in the last step, for an honest reason: **electron-updater's Ma
 updater needs an app signed by an Apple Developer ID to install an update in
 place**, and these builds are ad-hoc signed only. Instead of pretending a silent
 install will work, the **Download update** button fetches the new
-`Omnicast-<version>-mac-x64.dmg` into your Downloads folder. Before it opens the
+`Omnicast-<version>-mac-x64.dmg` into your Downloads folder and verifies it against
+the sha512 published in `latest-mac.yml` before it is used. Before it opens the
 disk image, the app runs `xattr -dr com.apple.quarantine` on that `.dmg` with a child
 process. This needs no admin rights and makes the new disk image open **without a
 malware warning**. The prompt says the new version was downloaded and is opening now;
@@ -972,9 +1006,9 @@ npm test               # unit tests (node:test): formats, routing, conversion,
 npm run check:app-smoke # boots main+window, opens a file list, converts, checks log timings
 npm run check:regression # opening/saving, Inspect+safety, settings, updater, data controls
 npm run check:window   # 880/1180/1600 widths, loading/empty states, slow-job progress
-npm run icon           # regenerate build/icon.png (512) and build/icon.ico (7 sizes)
+npm run icon           # regenerate build/icon.png, build/icon.ico and src/assets/tray.png
 npm run check:icon     # icon sizes, tray icon and README preview image
-npm run smoke          # 235 cases across every engine, plus the batch and CLI features
+npm run smoke          # 305 cases across every engine, plus the batch and CLI features
 npm run matrix         # every target the planner offers, from every fixture
 npm run matrix -- --source=clip.mp4 --target=mkv,webm --concurrency=4
 npm run layout         # does the document still look like the document?
@@ -1027,11 +1061,12 @@ every required file for both platforms is present. Secrets stay in GitHub's own
 
 **Build requirements:** Node 22+ and npm; Windows for the `.exe`, macOS for the
 `.dmg` (electron-builder cannot cross-build Mac without macOS). The Windows build
-runs `npm run icon` first and packs only `src/**/*` plus `package.json`; only the
-`en-US` Electron locale is bundled. The Mac build runs `prepare:mac:sharp` so the
+runs `npm run icon` first and packs `src/**/*` plus `package.json`, with the bundled
+engines copied in through `build.extraResources` (`build/engines/<os>-<arch>` to
+`resources/engines`); only the `en-US` Electron locale is bundled. The Mac build runs `prepare:mac:sharp` so the
 dmg contains darwin-x64 sharp binaries. Build output goes to `dist/` (git-ignored).
-`docs/preview.png` is a compressed screenshot of the real window (1164×741, 29 KB)
-and is regenerated from `.smoke/shots/scale-100.png` after `npm run check:scale`.
+`docs/preview.png` is a compressed screenshot of the real window (1164×741, 30 KB)
+and is made from `.smoke/shots/scale-100.png` after `npm run check:scale`.
 
 ### What the tests cover
 
@@ -1055,7 +1090,7 @@ and is regenerated from `.smoke/shots/scale-100.png` after `npm run check:scale`
   log, subtitle burning verified on a real video frame, music tags on MP3, M4A,
   FLAC and OGG with an audio-stream hash proving no re-encode, and background
   removal plus upscaling on real pictures.
-- **Existing suites:** `npm run smoke` (235 conversions and CLI cases), matrix,
+- **Existing suites:** `npm run smoke` (305 conversions and CLI cases), matrix,
   layout, tools, UI, features, 1.4, update and scale checks.
 
 **Dependency audit:** `npm audit fix --no-fund` was applied during the cleanup;
@@ -1126,10 +1161,10 @@ unusable, or an `app-update.yml` missing from the package, is a hard failure.
   engine (`tesseract.js`, `tesseract.js-core`, its small runtime modules and the
   bundled `@tesseract.js-data/eng` language data) is unpacked for the same reason:
   the OCR worker thread runs from `app.asar.unpacked`.
-- The installer is ~175 MB, dominated by the bundled FFmpeg binaries
-  (80 MB ffmpeg + 61 MB ffprobe). `ffprobe` is only used for durations and stream
-  detection; dropping it in favour of parsing `ffmpeg -i` output would cut roughly
-  a third of the download.
+- The Windows installer is about 273 MB and the Mac disk image about 319 MB. Most
+  of that is the bundled engines folder (about 182 MB on Windows: FFmpeg, ffprobe,
+  qpdf, pdfcpu, Typst, ExifTool, libheif and the rest), packed into
+  `resources/engines` outside the asar archive so each program can be run.
 - **macOS builds are ad-hoc signed**, not signed with an Apple Developer ID or
   notarized. Ad-hoc signing (`scripts/after-pack.js`) avoids the "damaged" report,
   but the first browser download still needs right-click Open, and macOS will not
@@ -1154,5 +1189,7 @@ unusable, or an `app-update.yml` missing from the package, is a hard failure.
 
 ## Licence
 
-MIT. Bundles FFmpeg (LGPL/GPL), libvips, pdf.js, Potrace and Chromium; see each
-project's terms.
+MIT. Bundles FFmpeg (LGPL/GPL, including Rubber Band), libvips, pdf.js, pdf-lib,
+Potrace, Chromium, ExifTool, qpdf, pdfcpu, Typst, libheif, oxipng, resvg, libjxl,
+Tesseract OCR, 7-Zip, docx, mammoth, exceljs, jszip and other libraries named in
+`package.json`; see each project's terms.

@@ -44,6 +44,26 @@ const FORMATS = {
   exr: { cat: 'image', mime: 'image/x-exr', label: 'OpenEXR' },
   hdr: { cat: 'image', mime: 'image/vnd.radiance', label: 'Radiance HDR', aliases: ['rgbe'] },
 
+  // ---- more raster formats the bundled ffmpeg reads and writes -----------
+  // Each one was proven with a real file in both directions, except the
+  // read-only sources (Photoshop, XPM and animated PNG), which ffmpeg decodes
+  // but has no encoder for in this build.
+  jp2: { cat: 'image', mime: 'image/jp2', label: 'JPEG 2000', aliases: ['j2k'] },
+  pcx: { cat: 'image', mime: 'image/x-pcx', label: 'PCX' },
+  qoi: { cat: 'image', mime: 'image/qoi', label: 'QOI' },
+  sgi: { cat: 'image', mime: 'image/x-sgi', label: 'SGI image' },
+  ras: { cat: 'image', mime: 'image/x-cmu-raster', label: 'Sun raster', aliases: ['sunrast'] },
+  xbm: { cat: 'image', mime: 'image/x-xbitmap', label: 'XBM' },
+  xpm: { cat: 'image', mime: 'image/x-xpixmap', label: 'XPM', readOnly: true },
+  xwd: { cat: 'image', mime: 'image/x-xwindowdump', label: 'XWD' },
+  dpx: { cat: 'image', mime: 'image/x-dpx', label: 'DPX' },
+  jls: { cat: 'image', mime: 'image/x-jls', label: 'JPEG-LS', aliases: ['jpegls'] },
+  pfm: { cat: 'image', mime: 'image/x-pfm', label: 'PFM' },
+  wbmp: { cat: 'image', mime: 'image/vnd.wap.wbmp', label: 'WBMP' },
+  fits: { cat: 'image', mime: 'image/fits', label: 'FITS' },
+  psd: { cat: 'image', mime: 'image/vnd.adobe.photoshop', label: 'Photoshop (PSD)', readOnly: true },
+  apng: { cat: 'image', mime: 'image/apng', label: 'Animated PNG (APNG)', readOnly: true },
+
   // ---- audio --------------------------------------------------------------
   mp3: { cat: 'audio', mime: 'audio/mpeg', label: 'MP3' },
   wav: { cat: 'audio', mime: 'audio/wav', label: 'WAV' },
@@ -68,6 +88,16 @@ const FORMATS = {
   // DSD in a .dsf container. ffmpeg decodes it but has no DSD encoder in this
   // build, so it is a source only: listing it as a target would be a lie.
   dsf: { cat: 'audio', mime: 'audio/x-dsf', label: 'DSD (DSF)', readOnly: true },
+  // More audio containers and codecs the bundled ffmpeg writes and reads.
+  mka: { cat: 'audio', mime: 'audio/x-matroska', label: 'Matroska Audio' },
+  w64: { cat: 'audio', mime: 'audio/x-w64', label: 'Wave64' },
+  voc: { cat: 'audio', mime: 'audio/x-voc', label: 'Creative Voice' },
+  dts: { cat: 'audio', mime: 'audio/vnd.dts', label: 'DTS audio' },
+  sbc: { cat: 'audio', mime: 'audio/sbc', label: 'SBC audio' },
+  sox: { cat: 'audio', mime: 'audio/x-sox', label: 'SoX audio' },
+  mmf: { cat: 'audio', mime: 'audio/x-mmf', label: 'MMF (Yamaha SMAF)' },
+  ircam: { cat: 'audio', mime: 'audio/x-ircam', label: 'IRCAM' },
+  thd: { cat: 'audio', mime: 'audio/true-hd', label: 'Dolby TrueHD', aliases: ['truehd'] },
 
   // ---- video --------------------------------------------------------------
   mp4: { cat: 'video', mime: 'video/mp4', label: 'MP4' },
@@ -102,6 +132,17 @@ const FORMATS = {
   // these two exist for the case that asks for the codec itself.
   av1: { cat: 'video', mime: 'video/av1', label: 'AV1 video (IVF)' },
   vp9: { cat: 'video', mime: 'video/vp9', label: 'VP9 video (IVF)' },
+  // More movie containers and raw video streams the bundled ffmpeg encodes
+  // and decodes. The raw streams hold one video track and no sound.
+  nut: { cat: 'video', mime: 'video/x-nut', label: 'NUT' },
+  swf: { cat: 'video', mime: 'application/x-shockwave-flash', label: 'Flash (SWF)' },
+  mjpeg: { cat: 'video', mime: 'video/x-mjpeg', label: 'Motion JPEG', aliases: ['mjpg'] },
+  roq: { cat: 'video', mime: 'video/x-roq', label: 'Id RoQ' },
+  h261: { cat: 'video', mime: 'video/h261', label: 'H.261 raw' },
+  h263: { cat: 'video', mime: 'video/h263', label: 'H.263 raw' },
+  m1v: { cat: 'video', mime: 'video/mpeg', label: 'MPEG-1 Video' },
+  gxf: { cat: 'video', mime: 'video/x-gxf', label: 'GXF' },
+  dnxhd: { cat: 'video', mime: 'video/dnxhd', label: 'DNxHD / DNxHR' },
 
   // ---- documents ----------------------------------------------------------
   pdf: { cat: 'doc', mime: 'application/pdf', label: 'PDF' },
@@ -109,6 +150,7 @@ const FORMATS = {
   pptx: { cat: 'doc', mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', label: 'PowerPoint' },
   odt: { cat: 'doc', mime: 'application/vnd.oasis.opendocument.text', label: 'OpenDocument Text' },
   ods: { cat: 'doc', mime: 'application/vnd.oasis.opendocument.spreadsheet', label: 'OpenDocument Sheet' },
+  odp: { cat: 'doc', mime: 'application/vnd.oasis.opendocument.presentation', label: 'OpenDocument Presentation' },
   epub: { cat: 'doc', mime: 'application/epub+zip', label: 'EPUB' },
   mobi: { cat: 'doc', mime: 'application/x-mobipocket-ebook', label: 'Kindle MOBI', aliases: ['prc'] },
   azw3: { cat: 'doc', mime: 'application/vnd.amazon.ebook', label: 'Kindle AZW3', aliases: ['kf8'] },
@@ -146,6 +188,8 @@ const FORMATS = {
   html: { cat: 'text', mime: 'text/html', label: 'HTML', aliases: ['htm'] },
   srt: { cat: 'text', mime: 'application/x-subrip', label: 'SubRip' },
   vtt: { cat: 'text', mime: 'text/vtt', label: 'WebVTT' },
+  // MicroDVD: `{start}{end}` frame numbers, one cue per line.
+  sub: { cat: 'text', mime: 'text/x-microdvd', label: 'MicroDVD' },
   // The rest of the subtitle dialects people actually have on disk. All five
   // convert to each other and to text/markup through the same cue model.
   ass: { cat: 'text', mime: 'text/x-ass', label: 'ASS/SSA subtitle', aliases: ['ssa'] },
@@ -208,7 +252,7 @@ const FLIGHT_BINARY = FLIGHT.filter((k) => FORMATS[k].unsupported);
 // Video containers that carry no audio track, so nothing may be mapped into
 // them. Kept here (rather than in the planner) because both the planner and the
 // ffmpeg engine need the same answer.
-const VIDEO_ONLY = ['m2v', 'y4m', 'h264', 'hevc', 'av1', 'vp9'];
+const VIDEO_ONLY = ['m2v', 'y4m', 'h264', 'hevc', 'av1', 'vp9', 'mjpeg', 'h261', 'h263', 'm1v', 'dnxhd'];
 const VIDEO_WITH_AUDIO = VIDEO.filter((v) => !VIDEO_ONLY.includes(v));
 
 // Formats that can never hold an audio track: images, documents, records, text,
@@ -220,10 +264,10 @@ const SILENT = [...IMAGES, ...DOCS, ...DATA, ...TEXT, ...FLIGHT, ...VIDEO_ONLY, 
 // Targets that only mean anything when the source has words in it. A picture or
 // a movie has no text layer, and chaining one to PDF and extracting anyway
 // produces an empty file rather than text.
-const TEXTUAL_TARGETS = ['txt', 'md', 'html', 'docx', 'odt', 'epub', 'rtf', 'srt', 'vtt', 'ass', 'sbv', 'lrc', 'smi'];
+const TEXTUAL_TARGETS = ['txt', 'md', 'html', 'docx', 'odt', 'epub', 'rtf', 'srt', 'vtt', 'sub', 'ass', 'sbv', 'lrc', 'smi'];
 
 // The subtitle dialects, in the order the planner prefers them.
-const SUBTITLES = ['srt', 'vtt', 'ass', 'sbv', 'lrc', 'smi'];
+const SUBTITLES = ['srt', 'vtt', 'ass', 'sbv', 'lrc', 'smi', 'sub'];
 
 // Every audio format ffmpeg can decode, and the subset it can also encode.
 // A source-only format (`readOnly`) may start a conversion but is never offered
@@ -234,10 +278,10 @@ const VIDEO_WRITE = VIDEO.filter((v) => !FORMATS[v].readOnly);
 
 // Rasters ffmpeg decodes and encodes. libvips cannot read exr or hdr, so the
 // planner treats those as ffmpeg-only instead of promising sharp can touch them.
-const IMAGE_FF_READ = ['png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff', 'tga', 'ppm', 'pgm', 'pbm', 'ico', 'exr', 'hdr'];
-const IMAGE_FF_WRITE = ['png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff', 'tga', 'ppm', 'pgm', 'pbm', 'exr', 'hdr'];
+const IMAGE_FF_READ = ['png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff', 'tga', 'ppm', 'pgm', 'pbm', 'ico', 'exr', 'hdr', 'jp2', 'pcx', 'qoi', 'sgi', 'ras', 'xbm', 'xpm', 'xwd', 'dpx', 'jls', 'pfm', 'wbmp', 'fits', 'psd', 'apng'];
+const IMAGE_FF_WRITE = ['png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff', 'tga', 'ppm', 'pgm', 'pbm', 'exr', 'hdr', 'jp2', 'pcx', 'qoi', 'sgi', 'ras', 'xbm', 'xwd', 'dpx', 'jls', 'pfm', 'wbmp', 'fits'];
 // Rasters that only ffmpeg can read (no libvips decoder in this build).
-const IMAGE_FF_ONLY = ['exr', 'hdr'];
+const IMAGE_FF_ONLY = ['exr', 'hdr', 'jp2', 'pcx', 'qoi', 'sgi', 'ras', 'xbm', 'xpm', 'xwd', 'dpx', 'jls', 'pfm', 'wbmp', 'fits', 'psd', 'apng'];
 
 // Formats ffmpeg can reasonably read and write.
 const FF_IN = new Set([...AUDIO_READ, ...VIDEO, IMAGE_FF_READ, 'svg']);

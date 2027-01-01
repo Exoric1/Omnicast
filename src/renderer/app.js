@@ -48,6 +48,34 @@ function initTheme() {
 
 initTheme();
 
+// Compact rows: a denser queue for large batches, chosen in the View menu.
+const COMPACT_KEY = 'omnicast.compactRows';
+
+function applyCompactRows(on) {
+  const next = Boolean(on);
+  document.body.classList.toggle('compact', next);
+  const item = $('view-compact-rows');
+  if (item) item.setAttribute('aria-checked', next ? 'true' : 'false');
+  try {
+    localStorage.setItem(COMPACT_KEY, next ? '1' : '0');
+  } catch {
+    /* storage unavailable: the choice just will not persist */
+  }
+  return next;
+}
+
+function initCompactRows() {
+  let saved = null;
+  try {
+    saved = localStorage.getItem(COMPACT_KEY);
+  } catch {
+    saved = null;
+  }
+  applyCompactRows(saved === '1');
+}
+
+initCompactRows();
+
 const SETTINGS_DEFAULTS = {
   concurrency: 2,
   defaultOutputDir: '',
@@ -151,6 +179,7 @@ async function init() {
   renderFormatsModal();
   renderEncodingChoices();
   $('about-version').textContent = `Version ${state.info.version}`;
+  renderAboutEngines();
 
   log('info', 'Omnicast ready.');
   window.omnicast.usable?.()?.catch?.(() => {});
@@ -312,10 +341,9 @@ function wireEvents() {
     queueLastOutputDirSave(state.outputDir);
   });
 
+  // This control is a per-batch choice; the saved default stays in Settings.
   $('conflict').addEventListener('change', (e) => {
     state.conflict = e.target.value;
-    state.settings.conflictBehavior = e.target.value;
-    window.omnicast.setSettings?.({ conflictBehavior: e.target.value }).catch?.(() => {});
   });
 
   $('formats-modal').addEventListener('click', (e) => {
@@ -325,6 +353,11 @@ function wireEvents() {
   wireDragAndDrop();
 
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'F11') {
+      e.preventDefault();
+      window.omnicast.zoom?.('fullscreen');
+      return;
+    }
     if (e.key === 'Escape') {
       if (!closeTopModal() && state.busy) cancelConversion();
     }
@@ -360,7 +393,8 @@ function wireEvents() {
     if (!mod) return;
     if (e.key === 'o' || e.key === 'O') {
       e.preventDefault();
-      addViaDialog();
+      if (e.shiftKey) chooseOutputDir();
+      else addViaDialog();
     } else if (e.key === 'i' || e.key === 'I') {
       e.preventDefault();
       const focused = document.activeElement?.closest?.('.queue-item');
@@ -396,6 +430,12 @@ function menuAction(action) {
       break;
     case 'choose-output':
       chooseOutputDir();
+      break;
+    case 'open-output':
+      openOutputFolder();
+      break;
+    case 'compact-rows':
+      applyCompactRows(!document.body.classList.contains('compact'));
       break;
     case 'start':
       startConversion();
@@ -456,7 +496,7 @@ const NAV_BUTTONS = { file: 'nav-file', tools: 'nav-tools', view: 'nav-view' };
 
 /** The menu items a keyboard user can reach right now (expanded groups only). */
 function menuItems(menu) {
-  return [...menu.querySelectorAll('[role="menuitem"]')].filter((el) => el.offsetParent !== null);
+  return [...menu.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"]')].filter((el) => el.offsetParent !== null);
 }
 
 /** Open or close one group inside a menu, keeping aria-expanded in step. */
@@ -555,6 +595,15 @@ function wireNav() {
     if (e.key === 'Escape') closeMenus();
   });
   void NAV_BUTTONS;
+}
+
+function openOutputFolder() {
+  const dir = String(state.outputDir || '').trim();
+  if (!dir) {
+    toast('No output folder', 'No output folder is chosen yet. Click Browse beside Save to.');
+    return;
+  }
+  window.omnicast.openPath?.(dir).catch?.(() => {});
 }
 
 function closeMenus() {
@@ -1398,6 +1447,8 @@ function renderQueue() {
 
   $('queue-wrap').classList.toggle('hidden', !has);
   $('dropzone').classList.toggle('hidden', has);
+  // One way to add files while the empty panel is on screen: the panel itself.
+  $('btn-add').classList.toggle('hidden', !has);
 
   $('queue-count').textContent = `${state.items.length} file${state.items.length === 1 ? '' : 's'}`;
   renderQueueSummary();
@@ -2869,6 +2920,7 @@ function paintUpdate(s) {
     err.textContent = s.error || 'The update could not be downloaded. Check your connection and try again.';
     btnDownload.classList.remove('hidden');
     btnDownload.textContent = 'Try again';
+    hint.classList.add('hidden');
   }
 }
 
@@ -2967,9 +3019,6 @@ function wireSettings() {
 
 function openSettings() {
   $('settings-modal').classList.remove('hidden');
-  if ($('settings-update-hint')) {
-    $('settings-update-hint').textContent = 'Omnicast updates itself and comes back by itself when an update is installed.';
-  }
   renderSettingsControls();
   applyTextDefaults();
   loadDataInfo();
@@ -3323,7 +3372,16 @@ function wireModalA11y() {
   document.querySelectorAll('.modal').forEach((m) => observer.observe(m, { attributes: true, attributeFilter: ['class'] }));
 }
 
+function renderAboutEngines() {
+  const tbody = document.querySelector('#about-engines tbody');
+  if (!tbody || !state.info || !state.info.engineInfo) return;
+  tbody.innerHTML = Object.entries(state.info.engineInfo)
+    .map(([id, meta]) => `<tr><td>${esc(id)}</td><td>${esc(meta.label)}</td><td>${esc(meta.blurb)}</td></tr>`)
+    .join('');
+}
+
 function openAbout() {
+  renderAboutEngines();
   if (state.info) {
     $('about-platform').textContent =
       state.info.platform === 'darwin'

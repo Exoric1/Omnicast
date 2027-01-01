@@ -6,6 +6,7 @@ const path = require('path');
 const os = require('os');
 
 const { resolveBins } = require('../core/bins');
+const extras = require('../core/extras');
 const { runProcess, tempRoot, cleanupTemp } = require('../core/util');
 
 /**
@@ -85,6 +86,35 @@ async function runDoctor(ctx = {}) {
   await record('document engines', () => {
     for (const m of ['mammoth', 'docx', 'exceljs', 'jszip', 'pdf-lib']) require(m);
     return 'mammoth, docx, exceljs, jszip, pdf-lib';
+  });
+
+  await record('bundled engines (qpdf, pdfcpu, Typst, ExifTool, oxipng, resvg, libheif, 7-Zip, OCR, JPEG XL)', () => {
+    const found = extras.available();
+    const missing = [];
+    const need = (name, ok) => {
+      if (!ok) missing.push(name);
+    };
+    const perl = process.platform !== 'darwin' || fs.existsSync('/usr/bin/perl');
+    need('ExifTool', Boolean(found.exiftool) && perl);
+    need('qpdf', Boolean(found.qpdf));
+    need('pdfcpu', Boolean(found.pdfcpu));
+    need('Typst', Boolean(found.typst));
+    need('oxipng', Boolean(found.oxipng));
+    need('resvg', Boolean(found.resvg));
+    const heifDec =
+      process.platform === 'darwin'
+        ? fs.existsSync('/usr/bin/sips')
+        : fs.existsSync(path.join(extras.rootDir(), 'heif-dec.exe'));
+    need('libheif', Boolean(found.heicOutput) && heifDec);
+    for (const m of ['@jsquash/jxl', '7zip-bin', 'tesseract.js']) {
+      try {
+        require.resolve(m);
+      } catch {
+        missing.push(m);
+      }
+    }
+    if (missing.length) throw new Error(`Missing bundled engines: ${missing.join(', ')}`);
+    return 'qpdf, pdfcpu, Typst, ExifTool, oxipng, resvg, libheif, 7-Zip, OCR, JPEG XL';
   });
 
   // --- real conversions, one per subsystem ---------------------------------
@@ -234,7 +264,7 @@ async function runDoctor(ctx = {}) {
         preload: ctx.preloadPath,
         contextIsolation: true,
         nodeIntegration: false,
-        sandbox: false,
+        sandbox: true,
       },
     });
 

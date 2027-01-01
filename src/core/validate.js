@@ -132,13 +132,23 @@ function validateToolPayload(payload) {
   if (payload === undefined || payload === null) return {};
   if (!isPlainObject(payload)) throw new Error('The request is not an object.');
   const clean = cleanPayload(payload);
+  // Every payload field that carries a file or folder path, at any depth: a
+  // relative path would resolve against the app's working folder instead of
+  // the user's chosen location, so it is refused here.
+  const PATH_KEY = /^(path|paths|output|outputDir|dir|folder|defaultPath|file|subtitle|coverPath|source)$/i;
   const checkPaths = (obj) => {
     for (const [key, value] of Object.entries(obj)) {
-      if (/(path|paths|dir|output|outputDir|folder)$/i.test(key)) {
-        if (key === 'paths' && value !== undefined) cleanPathList(value, { field: key });
-        else if (/^(path|dir|output|outputDir|folder|defaultPath)$/i.test(key)) {
-          if (value) cleanPath(value, { field: key });
+      if (value === undefined || value === null) continue;
+      if (PATH_KEY.test(key)) {
+        if (/^paths$/i.test(key)) {
+          cleanPathList(value, { field: key });
+        } else if (typeof value === 'string' && value) {
+          cleanPath(value, { field: key });
         }
+      } else if (Array.isArray(value)) {
+        for (const item of value) if (isPlainObject(item)) checkPaths(item);
+      } else if (isPlainObject(value)) {
+        checkPaths(value);
       }
     }
     return obj;

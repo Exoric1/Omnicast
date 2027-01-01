@@ -626,6 +626,11 @@ body { background: var(--bg); }
 
 /* one rule drives every category tint, on the badge and on the row rule */
 .queue-item { --cat: var(--cat-unknown); }
+
+/* Compact rows (View -> Compact rows): a denser queue for large batches. */
+body.compact .queue-item { padding: 4px 10px; gap: 8px; contain-intrinsic-size: auto 46px; }
+body.compact .queue-item > .file-badge { width: 36px; height: 30px; font-size: 9px; }
+body.compact .queue-item > .drag-handle { font-size: 12px; }
 .cat-image { --cat: var(--cat-image); }
 .cat-audio { --cat: var(--cat-audio); }
 .cat-video { --cat: var(--cat-video); }

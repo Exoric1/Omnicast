@@ -231,7 +231,7 @@ ${body}
 // ---------------------------------------------------------------------------
 
 /** Formats that hold cues rather than prose. */
-const SUB_FORMATS = new Set(['srt', 'vtt', 'ass', 'sbv', 'lrc', 'smi']);
+const SUB_FORMATS = new Set(['srt', 'vtt', 'ass', 'sbv', 'lrc', 'smi', 'sub']);
 
 function isSubtitle(fmt) {
   return SUB_FORMATS.has(fmt);
@@ -243,6 +243,7 @@ function parseSubtitle(text, fmt) {
   if (fmt === 'sbv') return parseSbv(text);
   if (fmt === 'lrc') return parseLrc(text);
   if (fmt === 'smi') return parseSami(text);
+  if (fmt === 'sub') return parseMicroDvd(text);
   return parseSrtVtt(text, fmt);
 }
 
@@ -252,6 +253,7 @@ function writeSubtitle(cues, fmt) {
   if (fmt === 'sbv') return writeSbv(cues);
   if (fmt === 'lrc') return writeLrc(cues);
   if (fmt === 'smi') return writeSami(cues);
+  if (fmt === 'sub') return writeMicroDvd(cues);
   if (fmt === 'vtt') {
     return ['WEBVTT', ...cues.map((c) => `${c.start} --> ${c.end}\n${c.text}`)].join('\n\n') + '\n';
   }
@@ -441,6 +443,40 @@ function parseSami(text) {
       return { start, end, time: `${start} --> ${end}`, text: mark.text };
     })
     .filter(Boolean);
+}
+
+/**
+ * MicroDVD (.sub): "{start}{end}line", with frame numbers at 25 fps and a pipe
+ * between two lines of one cue. Inline `{Y:i}` style tags are not words.
+ */
+function parseMicroDvd(text) {
+  const normalised = String(text).replace(/\r\n?/g, '\n').replace(/^\uFEFF/, '');
+  const cues = [];
+  for (const raw of normalised.split('\n')) {
+    const m = /^\s*\{(\d+)\}\{(\d+)\}(.*)$/.exec(raw);
+    if (!m) continue;
+    const body = stripCueMarkup(
+      m[3]
+        .replace(/\{[a-zA-Z]:[^}]*\}/g, '')
+        .split('|')
+        .join('\n')
+    );
+    if (!body) continue;
+    const start = msToTime(Number(m[1]) * 40);
+    const end = msToTime(Number(m[2]) * 40);
+    cues.push({ start, end, time: `${start} --> ${end}`, text: body });
+  }
+  return cues;
+}
+
+/** Cues -> MicroDVD at 25 fps (the frame rate the format assumes by default). */
+function writeMicroDvd(cues) {
+  const frame = (t) => Math.round(timeToMs(t) / 40);
+  return (
+    cues
+      .map((c) => `{${frame(c.start)}}{${frame(c.end)}}${String(c.text).replace(/\n/g, '|')}`)
+      .join('\n') + '\n'
+  );
 }
 
 /** Cues -> ASS, with a style table every player understands. */

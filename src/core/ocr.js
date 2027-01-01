@@ -20,10 +20,14 @@ const { unpacked, ffmpegPath } = require('./bins');
 const { runProcess } = require('./util');
 const { toolError } = require('./plain-error');
 
+const F = require('./formats');
+
 const PDF_FORMAT = 'pdf';
-const OCR_IMAGE_FORMATS = new Set([
-  'png', 'jpg', 'webp', 'avif', 'gif', 'bmp', 'tiff', 'tga', 'ppm', 'pgm', 'pbm', 'ico', 'exr', 'hdr', 'svg',
-]);
+// Every picture the conversion engines can decode can be read by OCR: sharp
+// handles the common ones, FFmpeg normalises the rest, and HEIC is decoded by
+// the bundled libheif helper. The texture reader, the Apple icon container and
+// JPEG XL input are not decodable here, so they are left out.
+const OCR_IMAGE_FORMATS = new Set(F.IMAGES.filter((k) => !['dds', 'icns', 'jxl'].includes(k)));
 const CANCELLED = 'Stopped at your request.';
 
 function cancelledError() {
@@ -101,9 +105,19 @@ function cleanText(text) {
  * Formats sharp cannot open fall back to the bundled FFmpeg.
  */
 async function prepareImage(input, opts = {}) {
+  const fmt = String(opts.format || path.extname(String(input || '')).slice(1)).toLowerCase();
+  let source = input;
+  let tempDir = null;
   try {
+    // HEIC/HEIF has its own decoder; sharp cannot read the HEVC pixels alone.
+    if (fmt === 'heic' || fmt === 'heif') {
+      tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'omnicast-ocr-'));
+      const png = path.join(tempDir, 'source.png');
+      await require('./images-extra').decodeHeicToPng(String(input), png);
+      source = png;
+    }
     const sharp = require('sharp');
-    let buf = await sharp(input, { failOn: 'none', animated: false })
+    let buf = await sharp(source, { failOn: 'none', animated: false })
       .rotate()
       .flatten({ background: '#ffffff' })
       .png()
@@ -122,6 +136,10 @@ async function prepareImage(input, opts = {}) {
     log.warn('tool_error', { tool: 'ocr', action: 'open the picture', file: path.basename(String(input || '')), error: (err && err.message) || String(err) });
     const name = path.basename(String(input || '')).replace(/[\r\n\t"]/g, ' ').trim();
     const shown = name ? `"${name.length > 80 ? `${name.slice(0, 77)}…` : name}"` : 'the picture';
+    if (fmt === 'heic' || fmt === 'heif') {
+      if (err && err.message && /HEIC/i.test(err.message)) throw err;
+      throw new Error(`Could not open ${shown}; it may be damaged or in an unsupported picture format. Try another copy.`);
+    }
     const bin = ffmpegPath();
     if (!bin) {
       throw new Error(`Could not open ${shown}; it may be damaged or in an unsupported picture format. Try another copy.`);
@@ -142,6 +160,8 @@ async function prepareImage(input, opts = {}) {
     } finally {
       await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
     }
+  } finally {
+    if (tempDir) await fsp.rm(tempDir, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -206,8 +226,7 @@ async function ocrFile(file, opts = {}) {
   const source = path.resolve(String(file || ''));
   if (!fs.existsSync(source)) throw new Error('That file does not exist.');
   let format = String(opts.format || path.extname(source).slice(1)).toLowerCase();
-  if (format === 'tif') format = 'tiff';
-  if (format === 'jpeg') format = 'jpg';
+  format = F.canon(format) || format;
   const isPdf = format === PDF_FORMAT;
   if (!isPdf && !OCR_IMAGE_FORMATS.has(format)) {
     throw new Error('OCR reads pictures and PDFs only. Add a picture or a PDF.');
@@ -225,7 +244,7 @@ async function ocrFile(file, opts = {}) {
       pages = await recognizePdf(source, worker, opts);
     } else {
       opts.onProgress?.(0.1, 'Reading the picture…');
-      const buffer = await prepareImage(source, opts);
+      const buffer = await prepareImage(source, { ...opts, format });
       checkAbort(opts.signal);
       const { text, confidence } = await recognizeBuffer(worker, buffer);
       pages = [{ page: 1, text, confidence }];

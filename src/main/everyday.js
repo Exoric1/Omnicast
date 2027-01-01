@@ -14,6 +14,7 @@ const path = require('path');
 const { inspect, convertJob } = require('../core/convert');
 const { toolError, safeName } = require('../core/plain-error');
 const log = require('../core/log');
+const { tempFile } = require('../core/util');
 
 /**
  * A plain sentence for a file-system failure, with no paths in it. Any other
@@ -403,8 +404,44 @@ function applyFormat(pipeline, format, quality) {
   if (format === 'webp') return pipeline.webp({ quality });
   if (format === 'avif') return pipeline.avif({ quality: Math.max(20, quality) });
   if (format === 'tiff') return pipeline.tiff({ quality });
-  if (format === 'heic') return pipeline.heif({ compression: 'hevc', quality });
   return pipeline.png({ compressionLevel: 9 });
+}
+
+/**
+ * HEIC output goes through the bundled HEIC encoder (heif-enc on Windows,
+ * sips on macOS), because sharp's libvips carries no HEVC encoder. The target
+ * size search writes candidate files to scrap space and measures them.
+ */
+async function encodeHeicWithTarget(pipeline, quality, targetBytes) {
+  const imagesExtra = require('../core/images-extra');
+  const tryQuality = async (q) => {
+    const tmp = tempFile('heic');
+    try {
+      await imagesExtra.writeHeic(pipeline.clone(), tmp, q);
+      return await fsp.readFile(tmp);
+    } finally {
+      await fsp.rm(tmp, { force: true }).catch(() => {});
+    }
+  };
+  let q = Math.max(10, Math.min(100, Number(quality) || 80));
+  if (!targetBytes) return tryQuality(q);
+  let low = 10;
+  let high = 100;
+  let best = null;
+  let output = null;
+  for (let attempt = 0; attempt < 7; attempt += 1) {
+    q = Math.round((low + high) / 2);
+    // eslint-disable-next-line no-await-in-loop
+    output = await tryQuality(q);
+    if (output.length <= targetBytes) {
+      best = output;
+      low = q + 1;
+    } else {
+      high = q - 1;
+    }
+    if (low > high) break;
+  }
+  return best || output;
 }
 
 /** Resize, compress, strip and stamp a batch of pictures. */
@@ -457,13 +494,26 @@ async function imageBatch(payload, run) {
       }
       const sniffed = sniffImage(file, head);
       const info = inspect(file);
+      const isHeic = sniffed === 'heic' || info.format === 'heic';
+      let sourceFile = file;
+      let decodedTemp = null;
       let pipeline;
       try {
-        pipeline = sharp(file, { failOn: 'none' }).rotate();
+        if (isHeic) {
+          // sharp reads the HEIC container but has no HEVC decoder; decode the
+          // pixels to a temporary PNG with the bundled libheif helper first.
+          decodedTemp = tempFile('png');
+          await require('../core/images-extra').decodeHeicToPng(file, decodedTemp);
+          sourceFile = decodedTemp;
+        }
+        pipeline = sharp(sourceFile, { failOn: 'none' }).rotate();
         await pipeline.metadata();
       } catch (err) {
-        const reason = sniffed === 'heic'
-          ? `Could not open "${safeName(file)}"; this build has no HEIC decoder. Save it as PNG or JPEG first.`
+        if (decodedTemp) await fsp.rm(decodedTemp, { force: true }).catch(() => {});
+        const reason = isHeic
+          ? err && err.message && /HEIC/i.test(err.message)
+            ? err.message
+            : `Could not open "${safeName(file)}"; it may be damaged or in an unsupported picture format. Try another copy.`
           : /unsupported image format/i.test(String(err.message || ''))
             ? `Could not open "${safeName(file)}"; the picture is damaged or is not a real image file. Try another copy.`
             : toolError(err, { action: 'open', file, next: 'try another copy or choose another format.', tool: 'pictures' });
@@ -471,8 +521,8 @@ async function imageBatch(payload, run) {
         continue;
       }
 
-      const meta = await sharp(file, { failOn: 'none' }).metadata();
-      const sourceFormat = (meta.format || info.format || 'png').toLowerCase();
+      const meta = await sharp(sourceFile, { failOn: 'none' }).metadata();
+      const sourceFormat = isHeic ? 'heic' : (meta.format || info.format || 'png').toLowerCase();
       const outFormat = format || (sourceFormat === 'heic' ? 'png' : ['png', 'jpg', 'webp', 'avif', 'tiff'].includes(sourceFormat) ? sourceFormat : 'png');
 
       // sharp drops EXIF, GPS and the rest unless it is asked to keep them, so
@@ -487,10 +537,15 @@ async function imageBatch(payload, run) {
         pipeline = sharp(staged.data).composite([{ input: svg, gravity: 'northwest' }]);
       }
 
-      const buffer = await encodeWithTarget(pipeline, outFormat, quality, targetKB ? targetKB * 1024 : 0).catch((err) => {
-        if (outFormat === 'heic') throw new Error('This build has no HEIC encoder (its HEVC codec is not included). Choose PNG, JPEG, WebP or AVIF.');
-        throw err;
-      });
+      let buffer;
+      try {
+        buffer =
+          outFormat === 'heic'
+            ? await encodeHeicWithTarget(pipeline, quality, targetKB ? targetKB * 1024 : 0)
+            : await encodeWithTarget(pipeline, outFormat, quality, targetKB ? targetKB * 1024 : 0);
+      } finally {
+        if (decodedTemp) await fsp.rm(decodedTemp, { force: true }).catch(() => {});
+      }
 
       const dir = outputDir || path.dirname(file);
       await fsp.mkdir(dir, { recursive: true });
