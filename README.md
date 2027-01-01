@@ -455,13 +455,14 @@ The system menu bar is gone. **File**, **Tools** and **View** sit in the app's o
 header, in the same theme as everything else. **File** carries add a folder, choose
 an output folder, clear the queue and quit, plus a **Files** tab that shows each
 loaded file's real name, size, type, a preview or thumbnail where possible, and a
-short list of what it can become. **Tools** carries Inspect a file, the PDF toolkit,
-the Picture toolkit, Many files → PDF or images, and Documents → text. **View**
-carries zoom and full screen; **Formats** stays a button on the top bar, and
-**Settings** and **About** are buttons beside it. The extra panels from 1.4 and the
-five new tools from 1.5.2 live under **Tools** as well. When a menu, the queue,
-Settings or any tool panel is taller than the window, it scrolls so every item
-stays reachable, even in a short window or at high display scaling.
+short list of what it can become. **Tools** starts with **Inspect a file**, then five
+short group buttons: **PDF & pictures**, **Batch & convert**, **Documents & text**,
+**Media**, and **Files & safety**. A click on a group opens its tools in place, and
+only one group is open at a time, so the menu stays short. **View** carries zoom and
+full screen; **Formats** stays a button on the top bar, and **Settings** and **About**
+are buttons beside it. When a menu, the queue, Settings or any tool panel is taller
+than the window, it scrolls so every item stays reachable, even in a short window or
+at high display scaling.
 
 On macOS the platform menu bar stays, because that is where a Mac user looks for
 those. The two menus drive the same functions.
@@ -529,18 +530,18 @@ The everyday tools stay in **Tools**, each in its own panel. The old removed
 tools stay gone: find duplicates, sim toolkit, livery resizer, kneeboard builder,
 supported formats in Tools and the keyboard shortcuts sheet.
 
-* **PDF toolkit** (*Tools → PDF toolkit…*). Merge in order, split into one file per
+* **PDF toolkit** (*Tools → PDF & pictures → PDF toolkit…*). Merge in order, split into one file per
   page or range, extract a range, rotate pages by 90, 180 or 270 degrees, delete
   pages, or shrink a file by rebuilding it. Page count and file size are shown before
   you run, and every result is a new file.
-* **Picture toolkit** (*Tools → Picture toolkit…*). Resize by pixels or percent,
+* **Picture toolkit** (*Tools → PDF & pictures → Picture toolkit…*). Resize by pixels or percent,
   compress to a quality or a target file size, remove camera data (EXIF and GPS),
   add a text watermark in a chosen corner, and change the format. The table shows the
   size before and after each file.
-* **Many files → PDF or images** (*Tools → Many files → PDF or images…*). Mix
+* **Many files → PDF or images** (*Tools → Batch & convert → Many files → PDF or images…*). Mix
   pictures, PDFs, text and documents in one list. Make one PDF in page order (A4,
   Letter or fit to content), or write one image per page or file.
-* **Documents → text** (*Tools → Documents → text…*). Pull readable text out of PDFs,
+* **Documents → text** (*Tools → Documents & text → Documents → text…*). Pull readable text out of PDFs,
   Word files, slides, ebooks, spreadsheets, OpenDocument files and plain text,
   written as `.txt` or `.md` into a folder you choose.
 
@@ -552,51 +553,51 @@ work at once, so the window never freezes.
 A second group in **Tools** adds 13 more panels. Each one has its own controls
 and defaults in **Settings → Extra tools**.
 
-* **Folder batch convert** (*Tools → Folder batch convert…*). Point at a folder,
+* **Folder batch convert** (*Tools → Batch & convert → Folder batch convert…*). Point at a folder,
   pick an output format and convert every supported file inside. Choose
   subfolders on or off, keep the folder tree or flatten it, and see progress plus
   a per-file result list. Original file names are kept.
-* **Explorer and Finder menu** (*Tools → Explorer and Finder menu…*). Adds
+* **Explorer and Finder menu** (*Tools → Files & safety → Explorer and Finder menu…*). Adds
   **Convert with Omnicast** to the Windows Explorer right-click menu or Finder
   Quick Actions on macOS. Selected files and folders open in Omnicast ready to
   convert, and a second launch hands the paths to the window that is already open.
-* **Target size mode** (*Tools → Target size mode…*). Set a maximum size in MB
+* **Target size mode** (*Tools → Batch & convert → Target size mode…*). Set a maximum size in MB
   for an image, audio file, video or PDF. Omnicast estimates the output first,
   then adjusts quality, resolution or bitrate to fit and verifies the real size.
-* **Paste to convert** (*Tools → Paste to convert…* or Ctrl+V / Cmd+V). Copied
+* **Paste to convert** (*Tools → Batch & convert → Paste to convert…* or Ctrl+V / Cmd+V). Copied
   screenshots and images are saved to a temporary file and converted right away.
-* **Merge and split** (*Tools → Merge and split…*). Join PDFs and images into one
+* **Merge and split** (*Tools → PDF & pictures → Merge and split…*). Join PDFs and images into one
   PDF, join images vertically, side by side or in a grid, split a PDF by page
   ranges or extract chosen pages, and split an image into a grid of parts.
-* **Screen recorder** (*Tools → Screen recorder…*). Record the whole screen or
+* **Screen recorder** (*Tools → Media → Screen recorder…*). Record the whole screen or
   one window, preview it, trim the start and end, then export MP4 or an animated
   GIF. Uses Chromium screen capture and the bundled FFmpeg.
-* **Audio studio** (*Tools → Audio studio…*). Cut and join audio, extract the
+* **Audio studio** (*Tools → Media → Audio studio…*). Cut and join audio, extract the
   audio from a video, boost quiet recordings with loudness normalisation, and
   convert between MP3, M4A and WAV.
-* **Archive manager** (*Tools → Archive manager…*). Create ZIP and 7z archives
+* **Archive manager** (*Tools → Files & safety → Archive manager…*). Create ZIP and 7z archives
   from files and folders, preview contents before extracting, and use a password
   (ZIP AES-256 and 7z encrypted headers). Unsafe paths are refused.
-* **PDF editor** (*Tools → PDF editor…*). Rotate, reorder and delete pages, fill
+* **PDF editor** (*Tools → PDF & pictures → PDF editor…*). Rotate, reorder and delete pages, fill
   in form fields, and add a typed or drawn signature. Saves as a new PDF unless
   overwrite is ticked.
-* **Image editor** (*Tools → Image editor…*). Crop, rotate, resize, mark up a
+* **Image editor** (*Tools → PDF & pictures → Image editor…*). Crop, rotate, resize, mark up a
   screenshot with pen, rectangle, arrow or text, and strip EXIF, location and
   camera data before saving.
-* **Batch renamer** (*Tools → Batch renamer…*). Rename a folder with find and
+* **Batch renamer** (*Tools → Files & safety → Batch renamer…*). Rename a folder with find and
   replace or auto numbering. Every new name is previewed first, collisions get a
   number, and existing files are never overwritten.
-* **Video trimmer** (*Tools → Video trimmer…*). Trim a clip by start and end, or
+* **Video trimmer** (*Tools → Media → Video trimmer…*). Trim a clip by start and end, or
   join clips. Stream copy is used when the cut is keyframe-safe or the clips are
   compatible, with a sensible re-encode fallback.
-* **File shredder** (*Tools → File shredder…*). Overwrites each file with random
+* **File shredder** (*Tools → Files & safety → File shredder…*). Overwrites each file with random
   data for one to seven passes, then removes it. This is permanent.
-* **Checksum** (*Tools → Checksum…*). Computes SHA-256 (and SHA-512, SHA-1 or
+* **Checksum** (*Tools → Files & safety → Checksum…*). Computes SHA-256 (and SHA-512, SHA-1 or
   MD5) for a file and compares it with a published value.
 
 ### Tools added in 1.5.2
 
-* **OCR** (*Tools → OCR text from pictures and scans…*). Reads words from
+* **OCR** (*Tools → Documents & text → OCR text from pictures and scans…*). Reads words from
   pictures, scans and image-only PDFs into readable text with the bundled
   offline Tesseract engine and bundled English language data. Save results as
   plain text or Markdown beside each file or in a chosen folder, see the text in
@@ -604,24 +605,24 @@ and defaults in **Settings → Extra tools**.
   no readable words, is reported plainly instead of writing an empty file.
   Pictures also offer **Text**, **Markdown** and **HTML** as queue targets
   through OCR; a PDF with no text layer now becomes text through OCR as well.
-* **Watch folders** (*Tools → Watch folders…*). Choose folders to watch, pick a
+* **Watch folders** (*Tools → Batch & convert → Watch folders…*). Choose folders to watch, pick a
   saved preset and an output folder, then start or stop watching. New supported
   files dropped into a watched folder are converted with that preset and saved
   to the chosen output. The panel lists every watched folder and a log of each
   conversion with a **Show file** button. Files already in the folder are left
   alone, and the output folder is never watched back. The watch list and its
   start/stop state are kept between launches.
-* **Burn subtitles into video** (*Tools → Burn subtitles into video…*). Burn an
+* **Burn subtitles into video** (*Tools → Media → Burn subtitles into video…*). Burn an
   `.srt`, `.vtt` or `.ass` file into a video as visible words, with a chosen font
   and size. The picture is re-encoded and the sound is copied. An empty or
   unreadable subtitle file is refused in plain words.
-* **Music tag editor** (*Tools → Music tag editor…*). View and edit title, artist,
+* **Music tag editor** (*Tools → Media → Music tag editor…*). View and edit title, artist,
   album, track, year and cover art on MP3, M4A, FLAC, OGG, Opus and WAV files.
   Saving copies the audio streams without re-encoding; the file is replaced only
   when the save succeeds. Cover art works in MP3, M4A and FLAC, and can be
   chosen from a picture or removed.
-* **Image cleanup** (*Tools → Image cleanup…*, also reachable from the Image
-  editor). Remove a plain or near-plain background with a tolerance control and
+* **Image cleanup** (*Tools → PDF & pictures → Image cleanup…*, also reachable from the
+  Image editor). Remove a plain or near-plain background with a tolerance control and
   upscale pictures 2×, 3× or 4× with the Lanczos filter and optional gentle
   sharpening. Works offline with the bundled image engine, outputs PNG, JPEG,
   WebP or AVIF, shows how many pixels were cleared and previews the result.
