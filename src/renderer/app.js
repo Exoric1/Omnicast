@@ -2907,7 +2907,7 @@ function wireSettings() {
   });
   $('btn-settings-close').addEventListener('click', closeSettings);
   $('btn-settings-update').addEventListener('click', () => {
-    window.omnicast.checkForUpdate?.().catch(() => {});
+    checkForUpdatesFromSettings();
   });
   $('btn-settings-diagnostics').addEventListener('click', () => {
     window.omnicast.diagnostics?.().catch(() => {});
@@ -2967,9 +2967,72 @@ function wireSettings() {
 
 function openSettings() {
   $('settings-modal').classList.remove('hidden');
+  if ($('settings-update-hint')) {
+    $('settings-update-hint').textContent = 'Omnicast updates itself and comes back by itself when an update is installed.';
+  }
   renderSettingsControls();
   applyTextDefaults();
   loadDataInfo();
+}
+
+/**
+ * The Settings button always answers. It used to only start a check and drop
+ * the result, so "up to date" or a failed check looked like a dead button.
+ * The answer is a toast, and the same line is kept beside the button.
+ */
+async function checkForUpdatesFromSettings() {
+  const btn = $('btn-settings-update');
+  const hint = $('settings-update-hint');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = 'Checking…';
+  try {
+    const s = await window.omnicast.checkForUpdate?.();
+    if (!s || typeof s.status !== 'string') {
+      if (hint) hint.textContent = 'No update information was returned. Try again later.';
+      toast('Check for updates', 'No update information was returned. Try again later.', 'bad');
+      return;
+    }
+    updateState.data = s;
+    if (s.status === 'available') {
+      updateState.dismissed = false;
+      updateState.engaged = false;
+    }
+    // Redraw first, so an old popup or pill never stays on the screen after the
+    // check has found something else.
+    renderUpdate();
+    if (s.status === 'available') {
+      if (hint) hint.textContent = `Omnicast ${s.latestVersion || ''} is available.`.replace(/\s+/g, ' ');
+      if ($('update-modal').classList.contains('hidden')) {
+        toast('Update available', `Omnicast ${s.latestVersion || ''} is ready to download.`, 'ok');
+      }
+      return;
+    }
+    if (s.status === 'current') {
+      const msg = `Omnicast ${s.currentVersion || ''} is up to date.`.replace(/\s+/g, ' ');
+      if (hint) hint.textContent = msg;
+      toast('Up to date', msg, 'ok');
+      return;
+    }
+    if (s.status === 'error') {
+      if (hint) hint.textContent = 'Could not check for updates. Check your internet connection, then try again.';
+      toast('Could not check for updates', s.error || 'Check your internet connection, then try again.', 'bad');
+      return;
+    }
+    if (s.status === 'unsupported') {
+      if (hint) hint.textContent = 'This copy cannot check for updates. Install Omnicast from its installer.';
+      return;
+    }
+    // "downloading", "ready" or "installing": the update popup says the rest.
+    updateState.dismissed = false;
+    renderUpdate();
+  } catch (err) {
+    if (hint) hint.textContent = 'Could not check for updates. Check your internet connection, then try again.';
+    toast('Could not check for updates', 'Check your internet connection, then try again.', 'bad');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Check for updates';
+  }
 }
 
 function closeSettings() {
